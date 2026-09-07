@@ -1,0 +1,234 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { ErrorBanner, Field, Input, Select } from "@/components/ui/field";
+import type { BudgetRecord, LocationRecord, TransactionRecord } from "@/lib/types";
+import { api } from "@/lib/api";
+import { cn } from "@/lib/utils";
+
+type MovementKind = "expense" | "income";
+
+function toLocalInputValue(date: Date): string {
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}`;
+}
+
+export function TransactionForm({
+  locations,
+  budgets,
+  onCreated,
+  onClose,
+}: {
+  locations: LocationRecord[];
+  budgets: BudgetRecord[];
+  onCreated: (transaction: TransactionRecord) => void;
+  onClose: () => void;
+}): JSX.Element {
+  const internalLocation = locations.find((location) => location.type === "internal");
+  const incomeLocation = locations.find((location) => location.type === "income");
+  const expenseLocation = locations.find((location) => location.type === "expense");
+  const firstBudget = budgets[0];
+
+  const [kind, setKind] = useState<MovementKind>("expense");
+  const [amount, setAmount] = useState("");
+  const [dateValue, setDateValue] = useState(() => toLocalInputValue(new Date()));
+  const [description, setDescription] = useState("");
+
+  const [sourceLocation, setSourceLocation] = useState(internalLocation?.id ?? "");
+  const [sourceBudget, setSourceBudget] = useState(firstBudget?.id ?? "");
+  const [destinationLocation, setDestinationLocation] = useState(expenseLocation?.id ?? "");
+  const [destinationBudget, setDestinationBudget] = useState(firstBudget?.id ?? "");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const locationsByType = useMemo(
+    () => ({
+      internal: locations.filter((location) => location.type === "internal"),
+      income: locations.filter((location) => location.type === "income"),
+      expense: locations.filter((location) => location.type === "expense"),
+    }),
+    [locations],
+  );
+
+  useEffect(() => {
+    const budget = budgets[0];
+    if (kind === "expense") {
+      setSourceLocation(internalLocation?.id ?? "");
+      setDestinationLocation(expenseLocation?.id ?? "");
+    } else {
+      setSourceLocation(incomeLocation?.id ?? "");
+      setDestinationLocation(internalLocation?.id ?? "");
+    }
+    if (budget) {
+      setSourceBudget(budget.id);
+      setDestinationBudget(budget.id);
+    }
+  }, [kind, budgets, internalLocation?.id, incomeLocation?.id, expenseLocation?.id]);
+
+  const toggleKind = (next: MovementKind) => {
+    setKind(next);
+    setError(null);
+  };
+
+  const handleSubmit = async () => {
+    const parsedAmount = Number.parseFloat(amount);
+    if (!sourceLocation || !sourceBudget || !destinationLocation || !destinationBudget) {
+      setError("All four ledger nodes (source/destination location & budget) are required.");
+      return;
+    }
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setError("Enter a positive amount.");
+      return;
+    }
+
+    setSubmitting(true);
+    setError(null);
+    try {
+      const created = await api.createTransaction({
+        transaction_date: new Date(dateValue).toISOString(),
+        amount: parsedAmount.toFixed(2),
+        source_location: sourceLocation,
+        source_budget: sourceBudget,
+        destination_location: destinationLocation,
+        destination_budget: destinationBudget,
+        description: description.trim() || null,
+      });
+      onCreated(created);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create transaction");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const locationOptions = (label: string, entries: LocationRecord[]) => (
+    <optgroup label={label}>
+      {entries.map((location) => (
+        <option key={location.id} value={location.id}>
+          {location.name}
+        </option>
+      ))}
+    </optgroup>
+  );
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true">
+      <div className="w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-lg font-semibold text-slate-900">Record a movement</h2>
+          <button className="text-slate-400 hover:text-slate-600" onClick={onClose} aria-label="Close">
+            ✕
+          </button>
+        </div>
+
+        <div className="mb-5 grid grid-cols-2 gap-2 rounded-lg bg-slate-100 p-1">
+          {(["expense", "income"] as const).map((option) => (
+            <button
+              key={option}
+              type="button"
+              onClick={() => toggleKind(option)}
+              className={cn(
+                "rounded-md px-3 py-2 text-sm font-medium capitalize transition",
+                kind === option ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700",
+              )}
+            >
+              {option}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Amount" htmlFor="amount">
+            <Input
+              id="amount"
+              type="number"
+              min="0.01"
+              step="0.01"
+              placeholder="0.00"
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+            />
+          </Field>
+          <Field label="Date" htmlFor="transaction_date">
+            <Input
+              id="transaction_date"
+              type="datetime-local"
+              value={dateValue}
+              onChange={(event) => setDateValue(event.target.value)}
+            />
+          </Field>
+
+          <Field label="Source location" htmlFor="source_location" hint="Where the money leaves from">
+            <Select id="source_location" value={sourceLocation} onChange={(event) => setSourceLocation(event.target.value)}>
+              {locationOptions("Internal accounts", locationsByType.internal)}
+              {locationOptions("Income sources", locationsByType.income)}
+              {locationOptions("Expense sinks", locationsByType.expense)}
+            </Select>
+          </Field>
+          <Field label="Destination location" htmlFor="destination_location" hint="Where the money arrives at">
+            <Select
+              id="destination_location"
+              value={destinationLocation}
+              onChange={(event) => setDestinationLocation(event.target.value)}
+            >
+              {locationOptions("Internal accounts", locationsByType.internal)}
+              {locationOptions("Income sources", locationsByType.income)}
+              {locationOptions("Expense sinks", locationsByType.expense)}
+            </Select>
+          </Field>
+
+          <Field label="Source budget" htmlFor="source_budget" hint="Budget the money is drawn from">
+            <Select id="source_budget" value={sourceBudget} onChange={(event) => setSourceBudget(event.target.value)}>
+              {budgets.map((budget) => (
+                <option key={budget.id} value={budget.id}>
+                  {budget.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Destination budget" htmlFor="destination_budget" hint="Budget the money is credited to">
+            <Select
+              id="destination_budget"
+              value={destinationBudget}
+              onChange={(event) => setDestinationBudget(event.target.value)}
+            >
+              {budgets.map((budget) => (
+                <option key={budget.id} value={budget.id}>
+                  {budget.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+
+          <div className="sm:col-span-2">
+            <Field label="Description (optional)" htmlFor="description">
+              <Input
+                id="description"
+                placeholder="e.g. Grocery run"
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+              />
+            </Field>
+          </div>
+        </div>
+
+        <div className="mt-5">
+          <ErrorBanner message={error} />
+        </div>
+
+        <div className="mt-5 flex justify-end gap-3">
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={handleSubmit} loading={submitting}>
+            Save movement
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

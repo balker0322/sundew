@@ -1,0 +1,236 @@
+"""
+Bootstrap script for PocketBase (collections + API rules + superuser).
+
+This mirrors what the plan's "Step 1" asks for: define the ``locations``,
+``budgets`` and ``transactions`` collections and lock them down with
+multi-tenant API rules before the gateway starts serving traffic.
+
+Usage (from the backend directory, after PocketBase is up):
+
+    export PB_SUPERUSER_EMAIL=admin@example.com
+    export PB_SUPERUSER_PASSWORD='super-secret'
+    POCKETBASE_URL=http://127.0.0.1:8090 uv run python scripts/bootstrap_pb.py
+
+PocketBase version compatibility:
+    * PocketBase >= 0.23 stores superusers in the ``_superusers`` auth
+      collection and expects a ``fields`` collection payload.
+    * Older releases use ``/api/admins`` and a ``schema`` collection payload.
+    This script probes both generations.
+
+Note: the ``budgets.parent`` self-relation is best added once through the Admin
+UI import (see ``pb_schema.json``); creating a self-referencing collection in a
+single REST call is not supported by all PocketBase generations.
+"""
+from __future__ import annotations
+
+import os
+import sys
+import time
+from typing import Any
+
+import httpx
+
+POCKETBASE_URL = os.getenv("POCKETBASE_URL", "http://127.0.0.1:8090").rstrip("/")
+SUPERUSER_EMAIL = os.getenv("PB_SUPERUSER_EMAIL", "admin@example.com")
+SUPERUSER_PASSWORD = os.getenv("PB_SUPERUSER_PASSWORD", "change-me-now")
+REQUEST_TIMEOUT = float(os.getenv("PB_BOOTSTRAP_TIMEOUT", "10"))
+
+# Legacy ("schema") shaped definitions matching the technical specification.
+COLLECTIONS: list[dict[str, Any]] = [
+    {
+        "name": "locations",
+        "type": "base",
+        "schema": [
+            {"name": "user", "type": "relation", "required": True, "options": {"collectionId": "users"}},
+            {"name": "name", "type": "text", "required": True},
+            {"name": "type", "type": "select", "required": True, "options": {"values": ["internal", "income", "expense"]}},
+            {"name": "is_active", "type": "bool", "required": True},
+        ],
+        "listRule": '@request.auth.id != "" && user = @request.auth.id',
+        "viewRule": '@request.auth.id != "" && user = @request.auth.id',
+        "createRule": '@request.auth.id != "" && @request.body.user = @request.auth.id',
+        "updateRule": '@request.auth.id != "" && user = @request.auth.id',
+        "deleteRule": '@request.auth.id != "" && user = @request.auth.id',
+    },
+    {
+        "name": "budgets",
+        "type": "base",
+        "schema": [
+            {"name": "user", "type": "relation", "required": True, "options": {"collectionId": "users"}},
+            {"name": "name", "type": "text", "required": True},
+        ],
+        "listRule": '@request.auth.id != "" && user = @request.auth.id',
+        "viewRule": '@request.auth.id != "" && user = @request.auth.id',
+        "createRule": '@request.auth.id != "" && @request.body.user = @request.auth.id',
+        "updateRule": '@request.auth.id != "" && user = @request.auth.id',
+        "deleteRule": '@request.auth.id != "" && user = @request.auth.id',
+    },
+    {
+        "name": "transactions",
+        "type": "base",
+        "schema": [
+            {"name": "user", "type": "relation", "required": True, "options": {"collectionId": "users"}},
+            {"name": "transaction_date", "type": "date", "required": True},
+            {"name": "amount", "type": "number", "required": True},
+            {"name": "source_location", "type": "relation", "required": True, "options": {"collectionId": "locations"}},
+            {"name": "source_budget", "type": "relation", "required": True, "options": {"collectionId": "budgets"}},
+            {"name": "destination_location", "type": "relation", "required": True, "options": {"collectionId": "locations"}},
+            {"name": "destination_budget", "type": "relation", "required": True, "options": {"collectionId": "budgets"}},
+            {"name": "description", "type": "text", "required": False},
+        ],
+        "listRule": '@request.auth.id != "" && user = @request.auth.id',
+        "viewRule": '@request.auth.id != "" && user = @request.auth.id',
+        "createRule": '@request.auth.id != "" && @request.body.user = @request.auth.id',
+        "updateRule": '@request.auth.id != "" && user = @request.auth.id',
+        "deleteRule": '@request.auth.id != "" && user = @request.auth.id',
+    },
+]
+
+
+def _log(message: str) -> None:
+    print(f"[bootstrap] {message}", flush=True)
+
+
+def _ensure_superuser(client: httpx.Client) -> str:
+    """Create (if missing) and authenticate a superuser; return the auth token."""
+    modern_payload = {
+        "email": SUPERUSER_EMAIL,
+        "password": SUPERUSER_PASSWORD,
+        "passwordConfirm": SUPERUSER_PASSWORD,
+    }
+    client.post("/api/collections/_superusers/records", json=modern_payload, timeout=REQUEST_TIMEOUT)
+
+    # Modern PocketBase >= 0.23 authentication.
+    for _ in range(3):
+        auth = client.post(
+            "/api/collections/_superusers/auth-with-password",
+            json={"identity": SUPERUSER_EMAIL, "password": SUPERUSER_PASSWORD},
+            timeout=REQUEST_TIMEOUT,
+        )
+        if auth.status_code == 200:
+            return auth.json()["token"]
+        time.sleep(1)
+
+    # Legacy PocketBase (< 0.23) fallback.
+    client.post(
+        "/api/admins",
+        json={"email": SUPERUSER_EMAIL, "password": SUPERUSER_PASSWORD},
+        timeout=REQUEST_TIMEOUT,
+    )
+    auth = client.post(
+        "/api/admins/auth-with-password",
+        json={"email": SUPERUSER_EMAIL, "password": SUPERUSER_PASSWORD},
+        timeout=REQUEST_TIMEOUT,
+    )
+    if auth.status_code != 200:
+        raise SystemExit(
+            "Could not authenticate to PocketBase.\n"
+            "PocketBase (>= 0.23) does not allow creating superusers over the REST API, so "
+            "create one first, then re-run this script:\n"
+            f"    docker compose exec pocketbase /usr/local/bin/pocketbase superuser upsert "
+            f"{SUPERUSER_EMAIL} <your-password>\n"
+            "(or create it in the Admin UI at http://localhost:8090/_/ )"
+        )
+    return auth.json()["token"]
+
+
+def _fetch_collection_map(client: httpx.Client, token: str) -> dict[str, str]:
+    """Return a ``{collection_name: collection_id}`` mapping for relation wiring."""
+    try:
+        response = client.get(
+            "/api/collections?perPage=200",
+            headers={"Authorization": token},
+            timeout=REQUEST_TIMEOUT,
+        )
+        if response.status_code == 200:
+            return {item["name"]: item["id"] for item in response.json().get("items", [])}
+    except httpx.HTTPError:
+        pass
+    return {"users": "_pb_users_auth_"}
+
+
+def _resolve_relation(collection_map: dict[str, str], reference: str) -> str:
+    """Translate a relation's collection name into the PocketBase collection id."""
+    if reference in collection_map:
+        return collection_map[reference]
+    if reference == "users":
+        return "_pb_users_auth_"
+    return reference
+
+
+def _modern_payload(definition: dict[str, Any], collection_map: dict[str, str]) -> dict[str, Any]:
+    """Modern PocketBase payload using the ``fields`` key."""
+    fields: list[dict[str, Any]] = []
+    for field in definition["schema"]:
+        field_type = field["type"]
+        entry: dict[str, Any] = {
+            "name": field["name"],
+            "type": field_type,
+            "required": bool(field.get("required", False)),
+        }
+        options = field.get("options", {})
+        if field_type == "relation":
+            entry["maxSelect"] = 1
+            entry["collectionId"] = _resolve_relation(collection_map, options.get("collectionId", "users"))
+        elif field_type == "select":
+            entry["maxSelect"] = 1
+            entry["values"] = options.get("values", [])
+        fields.append(entry)
+    payload = {key: value for key, value in definition.items() if key != "schema"}
+    payload["fields"] = fields
+    return payload
+
+
+def _legacy_payload(definition: dict[str, Any], collection_map: dict[str, str]) -> dict[str, Any]:
+    """Legacy PocketBase payload using the ``schema`` key."""
+    schema: list[dict[str, Any]] = []
+    for field in definition["schema"]:
+        entry: dict[str, Any] = {
+            "name": field["name"],
+            "type": field["type"],
+            "required": bool(field.get("required", False)),
+        }
+        if field["type"] in ("relation", "select"):
+            options = dict(field.get("options", {}))
+            if field["type"] == "relation":
+                options["maxSelect"] = options.get("maxSelect", 1)
+                options["cascadeDelete"] = options.get("cascadeDelete", False)
+                options["collectionId"] = _resolve_relation(collection_map, options.get("collectionId", "users"))
+            else:
+                options["maxSelect"] = options.get("maxSelect", 1)
+            entry["options"] = options
+        schema.append(entry)
+    payload = {key: value for key, value in definition.items() if key != "schema"}
+    payload["schema"] = schema
+    return payload
+
+
+def main() -> None:
+    with httpx.Client(base_url=POCKETBASE_URL) as client:
+        token = _ensure_superuser(client)
+        headers = {"Authorization": token}
+        _log(f"authenticated as {SUPERUSER_EMAIL}")
+
+        for definition in COLLECTIONS:
+            name = definition["name"]
+            collection_map = _fetch_collection_map(client, token)
+            if name in collection_map:
+                _log(f"collection '{name}' already exists - skipping")
+                continue
+
+            modern = _modern_payload(definition, collection_map)
+            response = client.post("/api/collections", json=modern, headers=headers, timeout=REQUEST_TIMEOUT)
+            if response.status_code not in (200, 201):
+                legacy = _legacy_payload(definition, collection_map)
+                response = client.post("/api/collections", json=legacy, headers=headers, timeout=REQUEST_TIMEOUT)
+
+            if response.status_code not in (200, 201):
+                _log(f"failed to create '{name}': {response.status_code} {response.text}")
+                sys.exit(1)
+            _log(f"collection '{name}' created with API rules applied")
+
+        _log("done. collections ready.")
+
+
+if __name__ == "__main__":
+    main()

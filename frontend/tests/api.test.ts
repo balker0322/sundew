@@ -1,0 +1,101 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { API_BASE_URL, ApiError, api, clearSession, getStoredToken, storeSession } from "@/lib/api";
+
+function jsonResponse(status: number, body: unknown): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: {
+      get: (name: string) => (name.toLowerCase() === "content-type" ? "application/json" : null),
+    },
+    json: async () => body,
+  } as unknown as Response;
+}
+
+function emptyResponse(status = 204): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: () => null },
+    json: async () => {
+      throw new Error("no content");
+    },
+  } as unknown as Response;
+}
+
+describe("api client", () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    localStorage.clear();
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("sends login payload and returns the session", async () => {
+    const session = { token: "jwt-token", user: { id: "u1", email: "a@b.com" } };
+    fetchMock.mockResolvedValue(jsonResponse(200, session));
+
+    await expect(api.login("a@b.com", "secret")).resolves.toEqual(session);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${API_BASE_URL}/auth/login`);
+    expect(init.method).toBe("POST");
+    expect(init.headers).toBeInstanceOf(Headers);
+    expect(JSON.parse(String(init.body))).toEqual({ email: "a@b.com", password: "secret" });
+  });
+
+  it("attaches the stored bearer token to authenticated calls", async () => {
+    storeSession("stored-token");
+    fetchMock.mockResolvedValue(jsonResponse(200, []));
+
+    await api.listLocations();
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const headers = new Headers(init.headers);
+    expect(headers.get("Authorization")).toBe("Bearer stored-token");
+    expect(getStoredToken()).toBe("stored-token");
+  });
+
+  it("throws ApiError with the backend detail message", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(400, { detail: "Unknown ledger node(s)" }));
+
+    await expect(
+      api.createTransaction({
+        transaction_date: "2026-09-01T00:00:00.000Z",
+        amount: "5.00",
+        source_location: "a",
+        source_budget: "b",
+        destination_location: "c",
+        destination_budget: "d",
+      }),
+    ).rejects.toMatchObject({ name: "ApiError", status: 400, message: "Unknown ledger node(s)" });
+  });
+
+  it("treats 401 responses as ApiError", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(401, { detail: "Invalid or expired session" }));
+
+    const error = await api.listBudgets().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(401);
+  });
+
+  it("resolves void responses (204) without JSON content", async () => {
+    storeSession("tok");
+    fetchMock.mockResolvedValue(emptyResponse(204));
+
+    await expect(api.deleteLocation("loc-1")).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the stored session", () => {
+    storeSession("tok");
+    expect(getStoredToken()).toBe("tok");
+    clearSession();
+    expect(getStoredToken()).toBeNull();
+  });
+});
