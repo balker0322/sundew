@@ -32,7 +32,7 @@ describe("TransactionForm", () => {
     ).toBeInTheDocument();
   });
 
-  it("requires a positive amount when nodes are configured", () => {
+  it("requires a non-zero amount when nodes are configured", () => {
     const locations = [
       location("internal-1", "Checking", "internal"),
       location("income-1", "Salary", "income"),
@@ -44,7 +44,7 @@ describe("TransactionForm", () => {
       <TransactionForm locations={locations} budgets={budgets} onCreated={vi.fn()} onClose={vi.fn()} />,
     );
     fireEvent.click(screen.getByRole("button", { name: /save movement/i }));
-    expect(screen.getByText("Enter a positive amount.")).toBeInTheDocument();
+    expect(screen.getByText("Enter a non-zero amount (positive or negative).")).toBeInTheDocument();
   });
 
   it("creates a double-entry expense movement on submit", async () => {

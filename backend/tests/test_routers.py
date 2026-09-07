@@ -170,6 +170,44 @@ def test_transaction_validation_via_api(api_client: TestClient, seeded_pb, seede
     assert "at least one internal location" in response.json()["detail"]
 
 
+def test_negative_amount_transaction_is_accepted_and_balances_invert(api_client: TestClient, seeded_pb, seeded_user: dict[str, str]) -> None:
+    nodes = seeded_user
+    # A -100 income movement (salary -> checking) nets the same as +100 the
+    # other direction.
+    response = api_client.post(
+        "/api/v1/transactions",
+        json={
+            "transaction_date": "2026-09-03T09:00:00Z",
+            "amount": "-100.00",
+            "source_location": nodes["salary"],
+            "source_budget": nodes["available"],
+            "destination_location": nodes["checking"],
+            "destination_budget": nodes["available"],
+        },
+    )
+    assert response.status_code == 201
+    assert response.json()["amount"] == "-100.00"
+    overview = api_client.get("/api/v1/analytics/overview").json()
+    assert overview["total_income"] == "-100.00"
+    assert overview["net_worth"] == "-100.00"
+
+
+def test_zero_amount_transaction_is_rejected(api_client: TestClient, seeded_pb, seeded_user: dict[str, str]) -> None:
+    nodes = seeded_user
+    response = api_client.post(
+        "/api/v1/transactions",
+        json={
+            "transaction_date": "2026-09-03T09:00:00Z",
+            "amount": "0.00",
+            "source_location": nodes["salary"],
+            "source_budget": nodes["available"],
+            "destination_location": nodes["checking"],
+            "destination_budget": nodes["available"],
+        },
+    )
+    assert response.status_code == 422
+
+
 def test_delete_transaction_via_api(api_client: TestClient, pb) -> None:
     seed_transaction(pb, "tx-1", "10.00", "loc-a", "loc-b")
     assert api_client.delete("/api/v1/transactions/tx-1").status_code == 204

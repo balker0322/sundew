@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.models.domain import LocationType
 
@@ -101,22 +101,36 @@ class BudgetRead(BaseModel):
 # --------------------------------------------------------------------------- #
 class TransactionCreate(BaseModel):
     transaction_date: datetime
-    amount: Decimal = Field(gt=0)
+    amount: Decimal
     source_location: str
     source_budget: str
     destination_location: str
     destination_budget: str
     description: str | None = Field(default=None, max_length=500)
 
+    @field_validator("amount")
+    @classmethod
+    def amount_must_be_nonzero(cls, value: Decimal) -> Decimal:
+        if value == 0:
+            raise ValueError("amount must not be zero")
+        return value
+
 
 class TransactionUpdate(BaseModel):
     transaction_date: datetime | None = None
-    amount: Decimal | None = Field(default=None, gt=0)
+    amount: Decimal | None = None
     source_location: str | None = None
     source_budget: str | None = None
     destination_location: str | None = None
     destination_budget: str | None = None
     description: str | None = Field(default=None, max_length=500)
+
+    @field_validator("amount")
+    @classmethod
+    def amount_must_be_nonzero(cls, value: Decimal | None) -> Decimal | None:
+        if value == 0:
+            raise ValueError("amount must not be zero")
+        return value
 
 
 class TransactionRead(BaseModel):

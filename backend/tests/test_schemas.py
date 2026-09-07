@@ -19,6 +19,7 @@ from app.models.schemas import (
     LocationRead,
     TransactionCreate,
     TransactionRead,
+    TransactionUpdate,
     format_money,
 )
 
@@ -87,7 +88,7 @@ def test_budget_create_optional_parent() -> None:
 # --------------------------------------------------------------------------- #
 # Transactions
 # --------------------------------------------------------------------------- #
-def test_transaction_create_requires_positive_amount() -> None:
+def test_transaction_create_allows_positive_and_negative_amounts() -> None:
     base = {
         "transaction_date": datetime(2026, 1, 1),
         "source_location": "loc-a",
@@ -96,10 +97,16 @@ def test_transaction_create_requires_positive_amount() -> None:
         "destination_budget": "bud-b",
     }
     TransactionCreate(amount="12.34", **base)
+    refund = TransactionCreate(amount="-5.00", **base)
+    assert refund.amount == Decimal("-5.00")
     with pytest.raises(ValidationError):
         TransactionCreate(amount="0.00", **base)
+
+
+def test_transaction_update_rejects_zero_amount() -> None:
+    assert TransactionUpdate(amount="-3.00").amount == Decimal("-3.00")
     with pytest.raises(ValidationError):
-        TransactionCreate(amount="-5", **base)
+        TransactionUpdate(amount="0")
 
 
 def test_transaction_create_requires_all_four_nodes() -> None:

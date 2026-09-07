@@ -79,8 +79,8 @@ export function TransactionForm({
       setError("All four ledger nodes (source/destination location & budget) are required.");
       return;
     }
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      setError("Enter a positive amount.");
+    if (!Number.isFinite(parsedAmount) || parsedAmount === 0) {
+      setError("Enter a non-zero amount (positive or negative).");
       return;
     }
 
@@ -146,7 +146,6 @@ export function TransactionForm({
             <Input
               id="amount"
               type="number"
-              min="0.01"
               step="0.01"
               placeholder="0.00"
               value={amount}

@@ -128,6 +128,11 @@ def test_create_transaction_maps_money_and_dates(service: LedgerService, ledger:
     assert created.transaction_date.tzinfo is not None
 
 
+def test_create_negative_amount_refund_is_allowed(service: LedgerService, ledger: dict) -> None:
+    refund = service.create_transaction(transaction_payload(ledger, amount="-50.00"))
+    assert refund.amount == "-50.00"
+
+
 def test_create_transaction_requires_known_nodes(service: LedgerService, ledger: dict) -> None:
     with pytest.raises(HTTPException) as exc:
         service.create_transaction(transaction_payload(ledger, destination_budget="missing-budget"))
