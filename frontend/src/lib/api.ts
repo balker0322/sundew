@@ -155,6 +155,20 @@ export const api = {
     return upload<ImportResult>("/transactions/import", form);
   },
 
+  // ---- Money Manager workbook import -------------------------------------
+  previewMoneyManagerImport(file: File): Promise<ImportPreview> {
+    const form = new FormData();
+    form.append("file", file);
+    return upload<ImportPreview>("/transactions/import/money-manager/preview", form);
+  },
+  importMoneyManager(file: File, locationTypes: Record<string, LocationType>): Promise<ImportResult> {
+    const form = new FormData();
+    form.append("file", file);
+    const names = Object.keys(locationTypes);
+    if (names.length > 0) form.append("location_types", JSON.stringify(locationTypes));
+    return upload<ImportResult>("/transactions/import/money-manager", form);
+  },
+
   // ---- Analytics -----------------------------------------------------------
   overview(): Promise<AnalyticsOverview> {
     return request("/analytics/overview");

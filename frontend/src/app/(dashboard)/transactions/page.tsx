@@ -28,7 +28,7 @@ export default function TransactionsPage(): JSX.Element {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
+  const [importVariant, setImportVariant] = useState<"csv" | "money-manager" | null>(null);
   const [exporting, setExporting] = useState(false);
 
   const load = useCallback(async () => {
@@ -108,8 +108,15 @@ export default function TransactionsPage(): JSX.Element {
           <Button variant="secondary" onClick={() => void exportCsv()} loading={exporting} title="Download all movements as a CSV file">
             Export CSV
           </Button>
-          <Button variant="secondary" onClick={() => setImportOpen(true)} title="Import movements from a CSV file">
+          <Button variant="secondary" onClick={() => setImportVariant("csv")} title="Import movements from a CSV file">
             Import CSV
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => setImportVariant("money-manager")}
+            title="Import transactions from a Money Manager .xlsx export"
+          >
+            Import Money Manager
           </Button>
           <Button onClick={() => setModalOpen(true)} disabled={!canOpenForm} title={canOpenForm ? undefined : "Create a location and a budget first"}>
             Record movement
@@ -218,8 +225,12 @@ export default function TransactionsPage(): JSX.Element {
         />
       ) : null}
 
-      {importOpen ? (
-        <ImportMovementsModal onClose={() => setImportOpen(false)} onImported={() => void load()} />
+      {importVariant ? (
+        <ImportMovementsModal
+          variant={importVariant}
+          onClose={() => setImportVariant(null)}
+          onImported={() => void load()}
+        />
       ) : null}
     </div>
   );

@@ -147,6 +147,31 @@ Behaviour:
 - Date-only rows are stored at **noon UTC** so the calendar day never shifts
   in the browser, and date columns export as `YYYY-MM-DD`.
 
+## Money Manager workbook import
+
+The Transactions page also offers **Import Money Manager**, which ingests the
+`.xlsx` workbooks exported by the Money Manager (Realbyte) app. Its worksheet
+layout is parsed positionally:
+
+```
+Period, Accounts, Category, Subcategory, Note, PHP, Income/Expense, ...
+```
+
+Each row is transformed to a double-entry movement, mirroring the legacy sync
+script's semantics:
+
+- `Exp.`         → money spent from `Accounts` (a location) under `Category` (a
+  budget) into the `Expense` sink.
+- `Income`       → money received into `Accounts`, from the `Income` source
+  under the `Payroll` budget, landing in `Unallocated`.
+- `Transfer-Out` → money moved between two accounts; `Category` names the
+  receiving account and both sides stay in `Unallocated`. The matching
+  `Transfer-In` mirror row is **skipped** so each transfer is recorded once.
+- Category icons (`🍜 Weekly Budget`) are stripped by name cleaning, missing
+  locations/budgets are auto-created (suggested types overridable in the
+  preview), and existing movements are skipped — importing the same workbook
+  again is a no-op.
+
 ## Name cleaning
 
 Location and budget names are normalised on create, rename and CSV import:
@@ -218,10 +243,10 @@ npm run dev
 ## Tests
 
 ```bash
-# Backend (100 tests, hermetic — no PocketBase needed)
+# Backend (110 tests, hermetic — no PocketBase needed)
 cd backend && uv run pytest
 
-# Frontend (26 tests)
+# Frontend (30 tests)
 cd frontend && npm test        # or: npx vitest run
 ```
 

@@ -109,4 +109,30 @@ describe("api CSV helpers", () => {
     const form = init.body as FormData;
     expect(form.has("location_types")).toBe(false);
   });
+
+  it("uploads an xlsx to the Money Manager preview endpoint", async () => {
+    fetchMock.mockResolvedValue(responseWith(PREVIEW, "application/json"));
+    const file = new File(["xlsx"], "money.xlsx", { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+
+    await expect(api.previewMoneyManagerImport(file)).resolves.toEqual(PREVIEW);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${API_BASE_URL}/transactions/import/money-manager/preview`);
+    expect(init.method).toBe("POST");
+    const form = init.body as FormData;
+    expect(form.get("file")).toBe(file);
+  });
+
+  it("commits xlsx through the Money Manager import endpoint", async () => {
+    fetchMock.mockResolvedValue(responseWith(RESULT, "application/json"));
+    const file = new File(["xlsx"], "money.xlsx", { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+
+    await expect(api.importMoneyManager(file, { Gcash: "internal" })).resolves.toEqual(RESULT);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${API_BASE_URL}/transactions/import/money-manager`);
+    const form = init.body as FormData;
+    expect(form.get("file")).toBe(file);
+    expect(JSON.parse(String(form.get("location_types")))).toEqual({ Gcash: "internal" });
+  });
 });

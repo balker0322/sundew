@@ -73,6 +73,18 @@ async def preview_transactions_import(
 
 
 @router.post(
+    "/import/money-manager/preview",
+    response_model=ImportPreviewResponse,
+    summary="Dry-run a Money Manager workbook import without persisting any changes",
+)
+async def preview_money_manager_import(
+    file: UploadFile = File(...), service: LedgerService = Depends(_service)
+) -> ImportPreviewResponse:
+    content = await file.read()
+    return service.money_manager_preview(content, file.filename or "money-manager.xlsx")
+
+
+@router.post(
     "/import",
     response_model=ImportResult,
     summary="Import transactions from CSV, auto-creating missing locations and budgets",
@@ -101,6 +113,37 @@ async def import_transactions(
         overrides = {str(name): str(location_type) for name, location_type in parsed.items()}
 
     return service.import_csv(content, overrides)
+
+
+@router.post(
+    "/import/money-manager",
+    response_model=ImportResult,
+    summary="Import transactions from a Money Manager workbook, auto-creating missing locations and budgets",
+)
+async def import_money_manager(
+    file: UploadFile = File(...),
+    location_types: str | None = Form(default=None),
+    service: LedgerService = Depends(_service),
+) -> ImportResult:
+    content = await file.read()
+
+    overrides: dict[str, str] = {}
+    if location_types:
+        try:
+            parsed = json.loads(location_types)
+        except json.JSONDecodeError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="location_types must be a JSON object mapping location names to types",
+            ) from exc
+        if not isinstance(parsed, dict):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="location_types must be a JSON object mapping location names to types",
+            )
+        overrides = {str(name): str(location_type) for name, location_type in parsed.items()}
+
+    return service.import_money_manager(content, overrides)
 
 
 @router.get("/{transaction_id}", response_model=TransactionRead, summary="Fetch a single transaction")

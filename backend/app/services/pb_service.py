@@ -40,11 +40,16 @@ from app.models.schemas import (
 from app.services.csv_io import (
     CsvParseError,
     ExportRow,
+    ParsedCsv,
     decode_csv_bytes,
     natural_key,
     parse_transactions_csv,
     serialise_transactions_csv,
     suggest_location_type,
+)
+from app.services.money_manager_io import (
+    MoneyManagerParseError,
+    parse_money_manager_xlsx,
 )
 
 LOCATIONS_COLLECTION = "locations"
@@ -454,12 +459,19 @@ class LedgerService:
             )
         return keys
 
-    def _parse_csv(self, content: bytes) -> Any:
+    def _parse_csv(self, content: bytes) -> ParsedCsv:
         """Parse uploaded bytes, translating structural errors to HTTP 400."""
         try:
             text = decode_csv_bytes(content)
             return parse_transactions_csv(text)
         except CsvParseError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    def _parse_money_manager(self, content: bytes) -> ParsedCsv:
+        """Parse a Money Manager export workbook, translating errors to HTTP 400."""
+        try:
+            return parse_money_manager_xlsx(content)
+        except MoneyManagerParseError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
     def export_transactions_csv(self) -> str:
@@ -486,7 +498,12 @@ class LedgerService:
         return serialise_transactions_csv(rows)
 
     def import_preview(self, content: bytes, file_name: str) -> ImportPreviewResponse:
-        parsed = self._parse_csv(content)
+        return self._preview_parsed(self._parse_csv(content), file_name)
+
+    def money_manager_preview(self, content: bytes, file_name: str) -> ImportPreviewResponse:
+        return self._preview_parsed(self._parse_money_manager(content), file_name)
+
+    def _preview_parsed(self, parsed: ParsedCsv, file_name: str) -> ImportPreviewResponse:
         existing_keys = self._existing_ledger_keys()
         rows_to_create = [row for row in parsed.rows if natural_key(row) not in existing_keys]
 
@@ -528,7 +545,12 @@ class LedgerService:
         )
 
     def import_csv(self, content: bytes, location_types: dict[str, str] | None = None) -> ImportResult:
-        parsed = self._parse_csv(content)
+        return self._import_parsed(self._parse_csv(content), location_types)
+
+    def import_money_manager(self, content: bytes, location_types: dict[str, str] | None = None) -> ImportResult:
+        return self._import_parsed(self._parse_money_manager(content), location_types)
+
+    def _import_parsed(self, parsed: ParsedCsv, location_types: dict[str, str] | None = None) -> ImportResult:
         existing_keys = self._existing_ledger_keys()
         rows_to_create = [row for row in parsed.rows if natural_key(row) not in existing_keys]
         duplicates_skipped = len(parsed.rows) - len(rows_to_create)
