@@ -92,6 +92,20 @@ describe("api client", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("sends a PATCH update transaction payload", async () => {
+    const updated = { id: "tx-1" };
+    fetchMock.mockResolvedValue(jsonResponse(200, updated));
+
+    await expect(
+      api.updateTransaction("tx-1", { amount: "99.00", description: "corrected" }),
+    ).resolves.toEqual(updated);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${API_BASE_URL}/transactions/tx-1`);
+    expect(init.method).toBe("PATCH");
+    expect(JSON.parse(String(init.body))).toEqual({ amount: "99.00", description: "corrected" });
+  });
+
   it("clears the stored session", () => {
     storeSession("tok");
     expect(getStoredToken()).toBe("tok");

@@ -134,6 +134,9 @@ export const api = {
   createTransaction(payload: TransactionPayload): Promise<TransactionRecord> {
     return request("/transactions", json("POST", payload));
   },
+  updateTransaction(id: string, payload: Partial<TransactionPayload>): Promise<TransactionRecord> {
+    return request(`/transactions/${id}`, json("PATCH", payload));
+  },
   deleteTransaction(id: string): Promise<void> {
     return request(`/transactions/${id}`, { method: "DELETE" });
   },

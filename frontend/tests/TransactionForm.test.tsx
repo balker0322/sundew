@@ -29,6 +29,20 @@ const budget = (id: string, name: string, is_active = true): BudgetRecord => ({
   updated: "2026-01-01T00:00:00.000Z",
 });
 
+const transaction = (overrides: Partial<TransactionRecord> = {}): TransactionRecord => ({
+  id: "tx-1",
+  transaction_date: "2026-09-01T04:00:00.000Z",
+  amount: "12.34",
+  source_location: "internal-1",
+  source_budget: "bud-1",
+  destination_location: "expense-1",
+  destination_budget: "bud-1",
+  description: "coffee",
+  created: "2026-09-01T04:00:00.000Z",
+  updated: "2026-09-01T04:00:00.000Z",
+  ...overrides,
+});
+
 describe("TransactionForm", () => {
   it("requires all four ledger nodes when none exist yet", () => {
     render(<TransactionForm locations={[]} budgets={[]} onCreated={vi.fn()} onClose={vi.fn()} />);
@@ -60,18 +74,7 @@ describe("TransactionForm", () => {
       location("expense-1", "Shops", "expense"),
     ];
     const budgets = [budget("bud-1", "Available"), budget("bud-2", "Food")];
-    const created: TransactionRecord = {
-      id: "tx-1",
-      transaction_date: "2026-09-01T09:00:00.000Z",
-      amount: "12.34",
-      source_location: "internal-1",
-      source_budget: "bud-1",
-      destination_location: "expense-1",
-      destination_budget: "bud-1",
-      description: "coffee",
-      created: "2026-09-01T09:00:00.000Z",
-      updated: "2026-09-01T09:00:00.000Z",
-    };
+    const created: TransactionRecord = transaction({ id: "tx-1", description: "coffee" });
     const createSpy = vi.spyOn(api, "createTransaction").mockResolvedValue(created);
     const onCreated = vi.fn();
     const onClose = vi.fn();
@@ -117,5 +120,55 @@ describe("TransactionForm", () => {
 
     fireEvent.click(screen.getByRole("checkbox", { name: /include excluded/i }));
     expect(optionNames()).toContain("Reconciler");
+  });
+
+  it("pre-fills fields and updates an existing transaction on submit", async () => {
+    const locations = [
+      location("internal-1", "Checking", "internal"),
+      location("income-1", "Salary", "income"),
+      location("expense-1", "Shops", "expense"),
+    ];
+    const budgets = [budget("bud-1", "Available")];
+    const existing = transaction();
+    const updated: TransactionRecord = { ...existing, amount: "9.99", description: "lunch" };
+    const updateSpy = vi.spyOn(api, "updateTransaction").mockResolvedValue(updated);
+    const onUpdated = vi.fn();
+    const onClose = vi.fn();
+
+    render(
+      <TransactionForm
+        locations={locations}
+        budgets={budgets}
+        transaction={existing}
+        onCreated={vi.fn()}
+        onUpdated={onUpdated}
+        onClose={onClose}
+      />,
+    );
+
+    expect(screen.getByRole("heading", { name: /edit movement/i })).toBeInTheDocument();
+    expect(screen.getByLabelText("Amount")).toHaveValue(12.34);
+    expect(screen.getByLabelText("Source location")).toHaveValue("internal-1");
+    expect(screen.getByLabelText("Destination location")).toHaveValue("expense-1");
+    expect(screen.getByLabelText("Description (optional)")).toHaveValue("coffee");
+
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "9.99" } });
+    fireEvent.change(screen.getByLabelText("Description (optional)"), { target: { value: "lunch" } });
+    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+
+    await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(updated));
+    expect(onClose).toHaveBeenCalled();
+    expect(updateSpy).toHaveBeenCalledWith(
+      "tx-1",
+      expect.objectContaining({
+        amount: "9.99",
+        description: "lunch",
+        source_location: "internal-1",
+        source_budget: "bud-1",
+        destination_location: "expense-1",
+        destination_budget: "bud-1",
+      }),
+    );
+    expect(updateSpy).not.toHaveBeenCalledWith("tx-1", expect.objectContaining({ transaction_date: undefined }));
   });
 });

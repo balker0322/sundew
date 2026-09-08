@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ErrorBanner, Field, Input, Select } from "@/components/ui/field";
-import type { BudgetRecord, LocationRecord, TransactionRecord } from "@/lib/types";
+import type { BudgetRecord, LocationRecord, TransactionPayload, TransactionRecord } from "@/lib/types";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -19,15 +19,33 @@ function toLocalInputValue(date: Date): string {
 export function TransactionForm({
   locations,
   budgets,
+  transaction = null,
   onCreated,
+  onUpdated,
   onClose,
 }: {
   locations: LocationRecord[];
   budgets: BudgetRecord[];
+  transaction?: TransactionRecord | null;
   onCreated: (transaction: TransactionRecord) => void;
+  onUpdated?: (transaction: TransactionRecord) => void;
   onClose: () => void;
 }): JSX.Element {
-  const [includeExcluded, setIncludeExcluded] = useState(false);
+  const isEditing = transaction !== null;
+
+  const locationTypeOf = useMemo(
+    () => (locationId: string) => locations.find((location) => location.id === locationId)?.type,
+    [locations],
+  );
+
+  const editingLocationIds = isEditing ? [transaction.source_location, transaction.destination_location] : [];
+  const editingBudgetIds = isEditing ? [transaction.source_budget, transaction.destination_budget] : [];
+  const needsExcludedNodes = isEditing
+    ? editingLocationIds.some((id) => locations.find((location) => location.id === id)?.is_active === false) ||
+      editingBudgetIds.some((id) => budgets.find((budget) => budget.id === id)?.is_active === false)
+    : false;
+
+  const [includeExcluded, setIncludeExcluded] = useState(needsExcludedNodes);
   const selectableLocations = useMemo(
     () => (includeExcluded ? locations : locations.filter((location) => location.is_active !== false)),
     [locations, includeExcluded],
@@ -42,15 +60,33 @@ export function TransactionForm({
   const expenseLocation = selectableLocations.find((location) => location.type === "expense");
   const firstBudget = selectableBudgets[0];
 
-  const [kind, setKind] = useState<MovementKind>("expense");
-  const [amount, setAmount] = useState("");
-  const [dateValue, setDateValue] = useState(() => toLocalInputValue(new Date()));
-  const [description, setDescription] = useState("");
+  const sourceType = transaction ? locationTypeOf(transaction.source_location) : undefined;
+  const destinationType = transaction ? locationTypeOf(transaction.destination_location) : undefined;
+  const editingKind: MovementKind =
+    destinationType === "expense" ? "expense" : sourceType === "income" ? "income" : "expense";
 
-  const [sourceLocation, setSourceLocation] = useState(internalLocation?.id ?? "");
-  const [sourceBudget, setSourceBudget] = useState(firstBudget?.id ?? "");
-  const [destinationLocation, setDestinationLocation] = useState(expenseLocation?.id ?? "");
-  const [destinationBudget, setDestinationBudget] = useState(firstBudget?.id ?? "");
+  const nowValue = toLocalInputValue(new Date());
+  const initialDateValue = transaction
+    ? toLocalInputValue(new Date(transaction.transaction_date))
+    : nowValue;
+
+  const [kind, setKind] = useState<MovementKind>(editingKind);
+  const [amount, setAmount] = useState(transaction?.amount ?? "");
+  const [dateValue, setDateValue] = useState(initialDateValue);
+  const [description, setDescription] = useState(transaction?.description ?? "");
+
+  const [sourceLocation, setSourceLocation] = useState(
+    transaction?.source_location ?? internalLocation?.id ?? "",
+  );
+  const [sourceBudget, setSourceBudget] = useState(
+    transaction?.source_budget ?? firstBudget?.id ?? "",
+  );
+  const [destinationLocation, setDestinationLocation] = useState(
+    transaction?.destination_location ?? expenseLocation?.id ?? "",
+  );
+  const [destinationBudget, setDestinationBudget] = useState(
+    transaction?.destination_budget ?? firstBudget?.id ?? "",
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -64,6 +100,7 @@ export function TransactionForm({
   );
 
   useEffect(() => {
+    if (isEditing) return;
     const budget = selectableBudgets[0];
     if (kind === "expense") {
       setSourceLocation(internalLocation?.id ?? "");
@@ -76,7 +113,7 @@ export function TransactionForm({
       setSourceBudget(budget.id);
       setDestinationBudget(budget.id);
     }
-  }, [kind, selectableBudgets, internalLocation?.id, incomeLocation?.id, expenseLocation?.id]);
+  }, [kind, selectableBudgets, internalLocation?.id, incomeLocation?.id, expenseLocation?.id, isEditing]);
 
   const toggleKind = (next: MovementKind) => {
     setKind(next);
@@ -94,22 +131,29 @@ export function TransactionForm({
       return;
     }
 
+    const payload: TransactionPayload = {
+      transaction_date: new Date(dateValue).toISOString(),
+      amount: parsedAmount.toFixed(2),
+      source_location: sourceLocation,
+      source_budget: sourceBudget,
+      destination_location: destinationLocation,
+      destination_budget: destinationBudget,
+      description: description.trim() || null,
+    };
+
     setSubmitting(true);
     setError(null);
     try {
-      const created = await api.createTransaction({
-        transaction_date: new Date(dateValue).toISOString(),
-        amount: parsedAmount.toFixed(2),
-        source_location: sourceLocation,
-        source_budget: sourceBudget,
-        destination_location: destinationLocation,
-        destination_budget: destinationBudget,
-        description: description.trim() || null,
-      });
-      onCreated(created);
+      if (isEditing) {
+        const updated = await api.updateTransaction(transaction.id, payload);
+        onUpdated?.(updated);
+      } else {
+        const created = await api.createTransaction(payload);
+        onCreated(created);
+      }
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create transaction");
+      setError(err instanceof Error ? err.message : `Failed to ${isEditing ? "update" : "create"} transaction`);
     } finally {
       setSubmitting(false);
     }
@@ -129,27 +173,29 @@ export function TransactionForm({
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true">
       <div className="w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-slate-900">Record a movement</h2>
+          <h2 className="text-lg font-semibold text-slate-900">{isEditing ? "Edit movement" : "Record a movement"}</h2>
           <button className="text-slate-400 hover:text-slate-600" onClick={onClose} aria-label="Close">
             ✕
           </button>
         </div>
 
-        <div className="mb-5 grid grid-cols-2 gap-2 rounded-lg bg-slate-100 p-1">
-          {(["expense", "income"] as const).map((option) => (
-            <button
-              key={option}
-              type="button"
-              onClick={() => toggleKind(option)}
-              className={cn(
-                "rounded-md px-3 py-2 text-sm font-medium capitalize transition",
-                kind === option ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700",
-              )}
-            >
-              {option}
-            </button>
-          ))}
-        </div>
+        {!isEditing ? (
+          <div className="mb-5 grid grid-cols-2 gap-2 rounded-lg bg-slate-100 p-1">
+            {(["expense", "income"] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                onClick={() => toggleKind(option)}
+                className={cn(
+                  "rounded-md px-3 py-2 text-sm font-medium capitalize transition",
+                  kind === option ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700",
+                )}
+              >
+                {option}
+              </button>
+            ))}
+          </div>
+        ) : null}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label="Amount" htmlFor="amount">
@@ -229,22 +275,24 @@ export function TransactionForm({
           <ErrorBanner message={error} />
         </div>
 
-        <label className="mt-4 flex items-center gap-2 text-sm text-slate-600">
-          <input
-            type="checkbox"
-            className="h-4 w-4 rounded border-slate-300 text-indigo-600"
-            checked={includeExcluded}
-            onChange={(event) => setIncludeExcluded(event.target.checked)}
-          />
-          Include excluded (hidden) locations &amp; budgets
-        </label>
+        {!isEditing ? (
+          <label className="mt-4 flex items-center gap-2 text-sm text-slate-600">
+            <input
+              type="checkbox"
+              className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+              checked={includeExcluded}
+              onChange={(event) => setIncludeExcluded(event.target.checked)}
+            />
+            Include excluded (hidden) locations &amp; budgets
+          </label>
+        ) : null}
 
         <div className="mt-5 flex justify-end gap-3">
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
           <Button onClick={handleSubmit} loading={submitting}>
-            Save movement
+            {isEditing ? "Save changes" : "Save movement"}
           </Button>
         </div>
       </div>

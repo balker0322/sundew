@@ -246,7 +246,7 @@ npm run dev
 # Backend (110 tests, hermetic — no PocketBase needed)
 cd backend && uv run pytest
 
-# Frontend (30 tests)
+# Frontend (52 tests)
 cd frontend && npm test        # or: npx vitest run
 ```
 
