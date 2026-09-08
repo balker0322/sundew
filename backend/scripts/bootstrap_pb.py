@@ -44,7 +44,9 @@ COLLECTIONS: list[dict[str, Any]] = [
             {"name": "user", "type": "relation", "required": True, "options": {"collectionId": "users"}},
             {"name": "name", "type": "text", "required": True},
             {"name": "type", "type": "select", "required": True, "options": {"values": ["internal", "income", "expense"]}},
-            {"name": "is_active", "type": "bool", "required": True},
+            # bool is NOT required so that PocketBase accepts an explicit
+            # `false` (its required-bool validation rejects false as "blank").
+            {"name": "is_active", "type": "bool"},
         ],
         "listRule": '@request.auth.id != "" && user = @request.auth.id',
         "viewRule": '@request.auth.id != "" && user = @request.auth.id',
@@ -58,6 +60,9 @@ COLLECTIONS: list[dict[str, Any]] = [
         "schema": [
             {"name": "user", "type": "relation", "required": True, "options": {"collectionId": "users"}},
             {"name": "name", "type": "text", "required": True},
+            # Inverted flag so existing records default to "visible" when the
+            # column is first added (PocketBase bools default to false).
+            {"name": "hidden", "type": "bool"},
         ],
         "listRule": '@request.auth.id != "" && user = @request.auth.id',
         "viewRule": '@request.auth.id != "" && user = @request.auth.id',
@@ -205,6 +210,100 @@ def _legacy_payload(definition: dict[str, Any], collection_map: dict[str, str]) 
     return payload
 
 
+def _ensure_new_fields(client: httpx.Client, headers: dict[str, str]) -> None:
+    """Add any missing schema fields to already-existing collections.
+
+    PocketBase has no per-field patch, so this reads the current collection and
+    sends back the existing fields plus the ones from the local definition that
+    are missing (modern ``fields`` API only).
+    """
+    collection_map = _fetch_collection_map(client, headers.get("Authorization", ""))
+    for definition in COLLECTIONS:
+        name = definition["name"]
+        if name not in collection_map:
+            continue
+        collection_id = collection_map[name]
+        detail = client.get(
+            f"/api/collections/{collection_id}",
+            headers=headers,
+            timeout=REQUEST_TIMEOUT,
+        )
+        if detail.status_code != 200:
+            _log(f"could not inspect '{name}' - skipping field sync")
+            continue
+        payload = detail.json()
+        if "fields" not in payload:
+            _log(f"collection '{name}' is not using the modern fields API - skipping field sync")
+            continue
+
+        existing = {field.get("name") for field in payload.get("fields", [])}
+        additions = []
+        for field in definition["schema"]:
+            if field["name"] not in existing:
+                entry = {
+                    "name": field["name"],
+                    "type": field["type"],
+                    "required": bool(field.get("required", False)),
+                }
+                options = field.get("options", {})
+                if field["type"] == "relation":
+                    entry["maxSelect"] = 1
+                    entry["collectionId"] = _resolve_relation(collection_map, options.get("collectionId", "users"))
+                elif field["type"] == "select":
+                    entry["maxSelect"] = 1
+                    entry["values"] = options.get("values", [])
+                additions.append(entry)
+
+        if not additions:
+            continue
+
+        payload["fields"] = payload.get("fields", []) + additions
+        response = client.patch(
+            f"/api/collections/{collection_id}",
+            json=payload,
+            headers=headers,
+            timeout=REQUEST_TIMEOUT,
+        )
+        if response.status_code in (200, 201):
+            _log(f"collection '{name}': added missing field(s): {[f['name'] for f in additions]}")
+        else:
+            _log(f"collection '{name}': field sync failed: {response.status_code} {response.text}")
+
+
+def _relax_required_bools(client: httpx.Client, headers: dict[str, str]) -> None:
+    """Make boolean fields non-required on existing collections.
+
+    PocketBase's required-bool validation rejects an explicit ``false`` as a
+    blank value, so ``is_active``/``hidden`` must not be required.
+    """
+    collection_map = _fetch_collection_map(client, headers.get("Authorization", ""))
+    bool_names = {
+        field["name"]
+        for definition in COLLECTIONS
+        for field in definition["schema"]
+        if field["type"] == "bool"
+    }
+    for name, collection_id in collection_map.items():
+        if name not in {definition["name"] for definition in COLLECTIONS}:
+            continue
+        detail = client.get(f"/api/collections/{collection_id}", headers=headers, timeout=REQUEST_TIMEOUT)
+        if detail.status_code != 200 or "fields" not in detail.json():
+            continue
+        payload = detail.json()
+        changed = False
+        for field in payload.get("fields", []):
+            if field.get("name") in bool_names and field.get("required") is True:
+                field["required"] = False
+                changed = True
+        if not changed:
+            continue
+        response = client.patch(f"/api/collections/{collection_id}", json=payload, headers=headers, timeout=REQUEST_TIMEOUT)
+        if response.status_code in (200, 201):
+            _log(f"collection '{name}': boolean fields are no longer required")
+        else:
+            _log(f"collection '{name}': relax-bool sync failed: {response.status_code} {response.text}")
+
+
 def main() -> None:
     with httpx.Client(base_url=POCKETBASE_URL) as client:
         token = _ensure_superuser(client)
@@ -229,6 +328,8 @@ def main() -> None:
                 sys.exit(1)
             _log(f"collection '{name}' created with API rules applied")
 
+        _ensure_new_fields(client, headers)
+        _relax_required_bools(client, headers)
         _log("done. collections ready.")
 
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cn, formatDate, formatMoney } from "@/lib/utils";
+import { cleanName, cn, formatDate, formatMoney } from "@/lib/utils";
 
 describe("formatMoney", () => {
   it("formats as USD with two decimals", () => {
@@ -28,5 +28,28 @@ describe("formatDate", () => {
 describe("cn", () => {
   it("joins truthy classes and drops falsy ones", () => {
     expect(cn("a", "", null, undefined, false, "b")).toBe("a b");
+  });
+});
+
+describe("cleanName", () => {
+  it("keeps valid names unchanged", () => {
+    expect(cleanName("BPI Credit Card")).toBe("BPI Credit Card");
+    expect(cleanName("Weekly Budget")).toBe("Weekly Budget");
+  });
+
+  it("trims edges and collapses whitespace", () => {
+    expect(cleanName("  Gcash  ")).toBe("Gcash");
+    expect(cleanName("Wigo   Recurring  Budget")).toBe("Wigo Recurring Budget");
+  });
+
+  it("removes non-alphanumeric characters", () => {
+    expect(cleanName("Splitwise!!")).toBe("Splitwise");
+    expect(cleanName("BPI - Credit / Card")).toBe("BPI Credit Card");
+    expect(cleanName("café")).toBe("caf");
+  });
+
+  it("yields an empty string when nothing valid remains", () => {
+    expect(cleanName("   ")).toBe("");
+    expect(cleanName("!!!")).toBe("");
   });
 });

@@ -119,6 +119,62 @@ PocketBase data is stored on the host via a bind mount at `$PB_DATA_DIR`
    budgets → transactions. The dashboard shows net worth, income/expense and
    real-time balances.
 
+## CSV import / export
+
+The Transactions page offers **Export CSV** and **Import CSV**. The format is
+compatible with the legacy `transaction_list.csv` layout used by the previous
+version of this app, so historical ledgers round-trip losslessly:
+
+```
+DATE,AMOUNT,SOURCE BUDGET,SOURCE LOCATION,DESTINATION BUDGET,DESTINATION LOCATION,NOTE
+2022-11-22,43403.41,Adjustment,Adjustment Source,Unallocated,BDO,
+```
+
+Behaviour:
+
+- **Export** downloads every movement owned by the signed-in user, newest
+  first, with location/budget names resolved and amounts formatted to two
+  decimals.
+- **Import is previewed first** and nothing is saved until you confirm. Zero-
+  amount rows and structurally invalid rows are reported and skipped; rows
+  that already exist (same date, amount, four nodes and note) are skipped so
+  re-importing a file is a no-op.
+- Missing **locations and budgets are auto-created**. Because the CSV has no
+  location-type column, any location name not already in your ledger gets a
+  suggested type (from its name) that you can override in the import dialog
+  (`internal` account, `income` source or `expense` sink). If a name already
+  exists its type is reused; conflicting overrides are rejected.
+- Date-only rows are stored at **noon UTC** so the calendar day never shifts
+  in the browser, and date columns export as `YYYY-MM-DD`.
+
+## Name cleaning
+
+Location and budget names are normalised on create, rename and CSV import:
+whitespace runs collapse to one space, characters outside `A-Z a-z 0-9` are
+removed (ASCII only), edges are trimmed, and names that clean to empty are
+rejected. E.g. `"  BPI   Credit - Card "` is stored as `"BPI Credit Card"`.
+Existing records are not rewritten retroactively.
+
+## Visible ledger & off-books
+
+Money lives at `(location, budget)` slots. The overview shows the **tracked**
+region: money whose location is an active **internal** account *and* whose
+budget tree is active. `Σ tracked location cells == Σ tracked budget cells`
+holds by construction, and a "Books balanced" indicator asserts it.
+
+- Locations and budgets each carry an include/exclude (active) flag. Excluded
+  or non-internal nodes are **off-books**: their per-slot balances never appear
+  in the tracked totals or the income/expense charts, but they are listed in
+  the dashboard's *Off-books* panel so nothing disappears.
+- This is the reconciliation mechanism: seed a non-zero start or park a forced
+  adjustment by moving money into an excluded internal "Reconciler" location or
+  an excluded budget. Such movements affect tracked balances without showing as
+  income/expense.
+- Income/expense stay type-based (`income` source / `expense` sink) and roll up
+  to top-level budgets. Flows through excluded nodes are not income/expense.
+- The transaction form hides excluded nodes by default; tick *Include excluded*
+  to record an adjustment against them.
+
 ## Environment configuration
 
 There is **one** `.env` at the repository root (see `.env.example`):
@@ -162,10 +218,10 @@ npm run dev
 ## Tests
 
 ```bash
-# Backend (49 tests, hermetic — no PocketBase needed)
+# Backend (100 tests, hermetic — no PocketBase needed)
 cd backend && uv run pytest
 
-# Frontend (14 tests)
+# Frontend (26 tests)
 cd frontend && npm test        # or: npx vitest run
 ```
 

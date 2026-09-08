@@ -29,6 +29,7 @@ export interface BudgetRecord {
   user: string;
   name: string;
   parent: string | null;
+  is_active?: boolean;
   created: string;
   updated: string;
 }
@@ -46,12 +47,15 @@ export interface TransactionRecord {
   updated: string;
 }
 
-export interface LocationBalance {
-  id: string;
-  name: string;
-  type: LocationType;
-  is_active: boolean;
-  balance: string;
+export interface LedgerCell {
+  location_id: string;
+  location_name: string;
+  location_type: LocationType;
+  location_active: boolean;
+  budget_id: string;
+  budget_name: string;
+  amount: string;
+  tracked: boolean;
 }
 
 export interface BudgetTotal {
@@ -60,12 +64,18 @@ export interface BudgetTotal {
   total: string;
 }
 
-export interface AnalyticsOverview {
+export interface AnalyticsBalances {
+  tracked_total: string;
+  hidden_total: string;
+  books_balanced: boolean;
+  cells: LedgerCell[];
+  budgets: BudgetTotal[];
+}
+
+export interface AnalyticsOverview extends AnalyticsBalances {
   transaction_count: number;
-  net_worth: string;
   total_income: string;
   total_expense: string;
-  location_balances: LocationBalance[];
   income_by_budget: BudgetTotal[];
   expense_by_budget: BudgetTotal[];
 }
@@ -79,6 +89,7 @@ export interface LocationPayload {
 export interface BudgetPayload {
   name: string;
   parent?: string | null;
+  is_active?: boolean;
 }
 
 export interface TransactionPayload {
@@ -89,4 +100,41 @@ export interface TransactionPayload {
   destination_location: string;
   destination_budget: string;
   description?: string | null;
+}
+
+// ---- CSV import / export ---------------------------------------------------
+export interface CsvRowIssue {
+  row_number: number;
+  reason: string;
+}
+
+export interface ExistingLocationPlan {
+  name: string;
+  type: LocationType;
+}
+
+export interface NewLocationPlan {
+  name: string;
+  suggested_type: LocationType;
+}
+
+export interface ImportPreview {
+  file_name: string;
+  total_rows: number;
+  rows_to_create: number;
+  rows_to_skip_duplicates: number;
+  rows_to_skip_zero: number;
+  invalid_rows: CsvRowIssue[];
+  existing_locations: ExistingLocationPlan[];
+  new_locations: NewLocationPlan[];
+  budgets_to_create: string[];
+}
+
+export interface ImportResult {
+  created: number;
+  skipped_duplicates: number;
+  skipped_zero: number;
+  failed: CsvRowIssue[];
+  created_locations: string[];
+  created_budgets: string[];
 }

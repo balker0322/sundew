@@ -1,0 +1,221 @@
+"use client";
+
+import { useState } from "react";
+import { Button, Spinner } from "@/components/ui/button";
+import { ErrorBanner, Select } from "@/components/ui/field";
+import { api } from "@/lib/api";
+import type { ImportPreview, ImportResult, LocationType } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+const TYPE_LABELS: Array<{ value: LocationType; label: string }> = [
+  { value: "internal", label: "Internal account" },
+  { value: "income", label: "Income source" },
+  { value: "expense", label: "Expense sink" },
+];
+
+function countSummary(preview: ImportPreview): string {
+  const parts: string[] = [];
+  if (preview.rows_to_create > 0) parts.push(`${preview.rows_to_create} to import`);
+  if (preview.rows_to_skip_duplicates > 0)
+    parts.push(`${preview.rows_to_skip_duplicates} already present`);
+  if (preview.rows_to_skip_zero > 0) parts.push(`${preview.rows_to_skip_zero} zero amounts`);
+  if (preview.invalid_rows.length > 0) parts.push(`${preview.invalid_rows.length} invalid`);
+  return parts.length > 0 ? parts.join(", ") : "Nothing to import";
+}
+
+export function ImportMovementsModal({
+  onClose,
+  onImported,
+}: {
+  onClose: () => void;
+  onImported: () => void;
+}): JSX.Element {
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [overrides, setOverrides] = useState<Record<string, LocationType>>({});
+  const [result, setResult] = useState<ImportResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = event.target.files?.[0] ?? null;
+    event.target.value = "";
+    if (!selected) return;
+
+    setFile(selected);
+    setResult(null);
+    setPreview(null);
+    setOverrides({});
+    setError(null);
+    setBusy(true);
+    try {
+      const next = await api.previewTransactionsImport(selected);
+      setPreview(next);
+      setOverrides(
+        Object.fromEntries(next.new_locations.map((location) => [location.name, location.suggested_type])),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to read the CSV file");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const commit = async () => {
+    if (!file || !preview) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await api.importTransactions(file, overrides);
+      setResult(next);
+      onImported();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Import failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const close = () => {
+    if (!busy) onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true">
+      <div className="w-full max-w-3xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-lg font-semibold text-slate-900">Import movements (CSV)</h2>
+          <button className="text-slate-400 hover:text-slate-600" onClick={close} aria-label="Close">
+            ✕
+          </button>
+        </div>
+
+        <ErrorBanner message={error} />
+
+        {!preview && !result ? (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-500">
+              Upload a CSV with the header{" "}
+              <code className="rounded bg-slate-100 px-1 py-0.5 text-xs text-slate-700">
+                DATE,AMOUNT,SOURCE BUDGET,SOURCE LOCATION,DESTINATION BUDGET,DESTINATION LOCATION,NOTE
+              </code>
+              . Movements are validated before anything is saved; missing locations and budgets are created for you.
+            </p>
+            <label className="flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-300 px-6 py-10 text-center hover:border-indigo-400">
+              <input type="file" accept=".csv,text/csv" className="sr-only" onChange={(event) => void handleFileChange(event)} />
+              <Spinner className={cn("mb-3 h-6 w-6", busy ? "text-indigo-600" : "text-slate-300")} />
+              <span className="text-sm font-medium text-slate-700">
+                {busy ? "Reading file…" : file ? "Choose a different file" : "Choose a CSV file"}
+              </span>
+              <span className="mt-1 text-xs text-slate-400">
+                {busy ? "Preparing preview" : "Only the exact header above is accepted"}
+              </span>
+            </label>
+          </div>
+        ) : null}
+
+        {preview && !result ? (
+          <div className="space-y-5">
+            <p className="text-sm text-slate-600">
+              <span className="font-medium">{preview.file_name}</span> — {countSummary(preview)}.
+            </p>
+
+            {preview.invalid_rows.length > 0 ? (
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-red-700">Rows that will be skipped:</p>
+                <ul className="max-h-28 space-y-1 overflow-y-auto text-xs text-red-600">
+                  {preview.invalid_rows.map((issue) => (
+                    <li key={`${issue.row_number}-${issue.reason}`}>
+                      Row {issue.row_number}: {issue.reason}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            {preview.existing_locations.length > 0 ? (
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-slate-700">Reused locations:</p>
+                <p className="text-xs text-slate-500">
+                  {preview.existing_locations
+                    .map((location) => `${location.name} (${location.type})`)
+                    .join(", ")}
+                </p>
+              </div>
+            ) : null}
+
+            {preview.new_locations.length > 0 ? (
+              <div className="space-y-2">
+                <p className="text-sm font-medium text-slate-700">Locations to create — choose their type:</p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {preview.new_locations.map((location) => (
+                    <label key={location.name} className="flex items-center gap-2">
+                      <span className="w-1/2 truncate text-sm text-slate-700">{location.name}</span>
+                      <Select
+                        className="w-1/2"
+                        aria-label={`Type for ${location.name}`}
+                        value={overrides[location.name] ?? location.suggested_type}
+                        onChange={(event) => setOverrides((current) => ({ ...current, [location.name]: event.target.value as LocationType }))}
+                      >
+                        {TYPE_LABELS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {preview.budgets_to_create.length > 0 ? (
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-slate-700">Budgets to create:</p>
+                <p className="text-xs text-slate-500">{preview.budgets_to_create.join(", ")}</p>
+              </div>
+            ) : null}
+
+            <div className="flex justify-end gap-3">
+              <Button variant="secondary" onClick={() => setPreview(null)}>
+                Choose another file
+              </Button>
+              <Button onClick={() => void commit()} disabled={preview.rows_to_create === 0} loading={busy}>
+                {preview.rows_to_create === 0 ? "Nothing to import" : `Import ${preview.rows_to_create} movement${preview.rows_to_create === 1 ? "" : "s"}`}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        {result ? (
+          <div className="space-y-4">
+            <div className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800 ring-1 ring-inset ring-emerald-200">
+              Created {result.created} movement{result.created === 1 ? "" : "s"}.
+              {result.created_locations.length > 0 ? ` Locations created: ${result.created_locations.join(", ")}.` : ""}
+              {result.created_budgets.length > 0 ? ` Budgets created: ${result.created_budgets.join(", ")}.` : ""}
+            </div>
+            <p className="text-xs text-slate-500">
+              {result.skipped_duplicates > 0 ? `${result.skipped_duplicates} duplicate(s) skipped. ` : ""}
+              {result.skipped_zero > 0 ? `${result.skipped_zero} zero-amount row(s) skipped. ` : ""}
+              {result.failed.length > 0 ? `${result.failed.length} row(s) failed.` : ""}
+            </p>
+            {result.failed.length > 0 ? (
+              <ul className="max-h-40 space-y-1 overflow-y-auto text-xs text-red-600">
+                {result.failed.map((issue) => (
+                  <li key={`${issue.row_number}-${issue.reason}`}>
+                    Row {issue.row_number}: {issue.reason}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <div className="flex justify-end">
+              <Button variant="secondary" onClick={onClose}>
+                Done
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,226 @@
+"""Service and API tests for CSV import/export of transactions."""
+from __future__ import annotations
+
+import json
+
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+
+from app.services.pb_service import LedgerService
+from tests.fakes import USER_ID, seed_transaction
+
+HEADER = "DATE,AMOUNT,SOURCE BUDGET,SOURCE LOCATION,DESTINATION BUDGET,DESTINATION LOCATION,NOTE"
+
+
+def _csv(*rows: str) -> bytes:
+    return (HEADER + "\n" + "\n".join(rows)).encode("utf-8")
+
+
+def _service(pb) -> LedgerService:
+    return LedgerService(client=pb, user_id=USER_ID)
+
+
+def test_import_preview_reports_new_nodes(pb) -> None:
+    content = _csv(
+        "2024-06-23,50.0,Weekly Budget,Gcash,Weekly Budget,Expense,alfamart",
+        "2024-06-23,2000.0,Payroll,Income,Payroll,Gcash,salary",
+    )
+    preview = _service(pb).import_preview(content, "transactions.csv")
+
+    assert preview.file_name == "transactions.csv"
+    assert preview.total_rows == 2
+    assert preview.rows_to_create == 2
+    assert preview.rows_to_skip_duplicates == 0
+    assert preview.rows_to_skip_zero == 0
+    assert preview.invalid_rows == []
+    assert preview.existing_locations == []
+    assert [(plan.name, plan.suggested_type.value) for plan in preview.new_locations] == [
+        ("Gcash", "internal"),
+        ("Expense", "expense"),
+        ("Income", "income"),
+    ]
+    assert preview.budgets_to_create == ["Weekly Budget", "Payroll"]
+
+
+def test_import_commit_creates_nodes_and_transactions(pb) -> None:
+    content = _csv(
+        "2024-06-23,50.0,Weekly Budget,Gcash,Weekly Budget,Expense,alfamart",
+        "2024-06-23,2000.0,Payroll,Income,Payroll,Gcash,salary",
+    )
+    service = _service(pb)
+    result = service.import_csv(content)
+
+    assert result.created == 2
+    assert result.failed == []
+    assert result.skipped_zero == 0
+    assert result.skipped_duplicates == 0
+    assert result.created_locations == ["Gcash", "Expense", "Income"]
+    assert result.created_budgets == ["Weekly Budget", "Payroll"]
+
+    types = {record["name"]: record["type"] for record in pb.collection("locations").get_full_list()}
+    assert types == {"Gcash": "internal", "Expense": "expense", "Income": "income"}
+    assert len(pb.collection("transactions").get_full_list()) == 2
+
+    # Re-importing the same content is a no-op thanks to the natural key.
+    second = service.import_csv(content)
+    assert second.created == 0
+    assert second.skipped_duplicates == 2
+    assert second.created_locations == []
+    assert second.created_budgets == []
+    assert len(pb.collection("transactions").get_full_list()) == 2
+
+
+def test_import_respects_type_overrides(pb) -> None:
+    content = _csv("2022-11-22,43403.41,Adjustment,Adjustment Source,Unallocated,BDO,")
+    result = _service(pb).import_csv(content, {"Adjustment Source": "income"})
+    assert result.created == 1
+    assert result.failed == []
+
+    records = {record["name"]: record["type"] for record in pb.collection("locations").get_full_list()}
+    assert records == {"Adjustment Source": "income", "BDO": "internal"}
+
+
+def test_import_rejects_conflicting_type_override(seeded_pb) -> None:
+    content = _csv("2024-06-23,10.0,Weekly Budget,Checking,Weekly Budget,Shops,lunch")
+    with pytest.raises(HTTPException) as exc:
+        _service(seeded_pb).import_csv(content, {"Checking": "income"})
+    assert exc.value.status_code == 400
+    assert "already exists" in str(exc.value.detail)
+
+
+def test_import_rejects_unknown_type_override(pb) -> None:
+    content = _csv("2024-06-23,10.0,Weekly Budget,Gcash,Weekly Budget,Expense,lunch")
+    with pytest.raises(HTTPException) as exc:
+        _service(pb).import_csv(content, {"Gcash": "vault"})
+    assert exc.value.status_code == 400
+    assert "Unknown location type" in str(exc.value.detail)
+
+
+def test_import_skips_zero_rows_and_reports_invalid(pb) -> None:
+    content = _csv(
+        "2024-06-23,50.0,Weekly Budget,Gcash,Weekly Budget,Expense,alfamart",
+        "2024-04-28,0.0,Unallocated,Gcash,Unallocated,Splitwise,lunch",
+        "2024-06-23,10.0,Weekly Budget,Gcash,Weekly Budget,,",
+    )
+    result = _service(pb).import_csv(content)
+
+    assert result.created == 1
+    assert result.skipped_zero == 1
+    assert len(result.failed) == 1
+    assert result.failed[0].row_number == 4
+    assert "missing DESTINATION LOCATION" in result.failed[0].reason
+
+
+def test_import_cleans_location_and_budget_names_from_csv(pb) -> None:
+    content = _csv("2024-06-23,50.0,Weekly   Budget,Gcash   ,Weekly   Budget,Expense !!,alfamart")
+    service = _service(pb)
+
+    preview = service.import_preview(content, "dirty.csv")
+    assert [(plan.name, plan.suggested_type.value) for plan in preview.new_locations] == [
+        ("Gcash", "internal"),
+        ("Expense", "expense"),
+    ]
+    assert preview.budgets_to_create == ["Weekly Budget"]
+
+    result = service.import_csv(content)
+    assert result.created == 1
+    names = {record["name"] for record in pb.collection("locations").get_full_list()}
+    assert names == {"Gcash", "Expense"}
+    assert {record["name"] for record in pb.collection("budgets").get_full_list()} == {"Weekly Budget"}
+
+    # Re-importing the same (dirty) file is recognised thanks to cleaned keys.
+    second = service.import_csv(content)
+    assert second.created == 0
+    assert second.skipped_duplicates == 1
+
+
+def test_import_reports_ledger_invalid_rows(pb) -> None:
+    # Income -> expense without touching an internal account is not a movement.
+    content = _csv("2024-06-23,100.0,Weekly Budget,Income,Weekly Budget,Expense,lunch")
+    result = _service(pb).import_csv(content, {"Income": "income", "Expense": "expense"})
+    assert result.created == 0
+    assert len(result.failed) == 1
+    assert "internal" in result.failed[0].reason
+
+
+def test_export_round_trip_via_service(seeded_pb, seeded_user: dict[str, str]) -> None:
+    pb = seeded_pb
+    seed_transaction(
+        pb,
+        "tx-a",
+        "10.00",
+        seeded_user["checking"],
+        seeded_user["shops"],
+        transaction_date="2026-01-10 00:00:00.000Z",
+        source_budget=seeded_user["available"],
+        destination_budget=seeded_user["food"],
+    )
+    seed_transaction(
+        pb,
+        "tx-b",
+        "12.50",
+        seeded_user["checking"],
+        seeded_user["shops"],
+        transaction_date="2026-01-20 00:00:00.000Z",
+        source_budget=seeded_user["available"],
+        destination_budget=seeded_user["food"],
+    )
+    # A different tenant's transaction must never leak into the export.
+    seed_transaction(pb, "tx-foreign", "99.00", "loc-foreign", "loc-foreign", user="user-other", source_budget="bud-foreign")
+
+    text = _service(pb).export_transactions_csv()
+    lines = text.splitlines()
+    assert lines[0] == HEADER
+    assert len(lines) == 3  # header + two rows
+
+    from app.services.csv_io import parse_transactions_csv
+
+    parsed = parse_transactions_csv(text)
+    # Newest transaction_date first.
+    assert [row.transaction_date.date().isoformat() for row in parsed.rows] == ["2026-01-20", "2026-01-10"]
+    assert parsed.rows[0].source_location == "Checking"
+    assert parsed.rows[0].destination_location == "Shops"
+    assert [row.description for row in parsed.rows] == [None, None]
+
+
+def test_export_and_import_round_trip_through_api(api_client: TestClient, pb) -> None:
+    content = _csv(
+        "2024-06-23,50.0,Weekly Budget,Gcash,Weekly Budget,Expense,alfamart",
+        "2024-06-23,2000.0,Payroll,Income,Payroll,Gcash,salary",
+    )
+    preview = api_client.post(
+        "/api/v1/transactions/import/preview", files={"file": ("migration.csv", content, "text/csv")}
+    )
+    assert preview.status_code == 200
+    body = preview.json()
+    assert body["rows_to_create"] == 2
+    assert [plan["name"] for plan in body["new_locations"]] == ["Gcash", "Expense", "Income"]
+
+    imported = api_client.post(
+        "/api/v1/transactions/import",
+        files={"file": ("migration.csv", content, "text/csv")},
+        data={"location_types": json.dumps({"Income": "income", "Expense": "expense"})},
+    )
+    assert imported.status_code == 200
+    assert imported.json()["created"] == 2
+    assert imported.json()["failed"] == []
+
+    exported = api_client.get("/api/v1/transactions/export")
+    assert exported.status_code == 200
+    assert exported.headers["content-type"].startswith("text/csv")
+    assert "attachment" in exported.headers["content-disposition"]
+    assert exported.text.splitlines()[0] == HEADER
+    assert len(exported.text.splitlines()) == 3
+
+    listed = api_client.get("/api/v1/transactions").json()
+    assert len(listed) == 2
+    assert {transaction["description"] for transaction in listed} == {"alfamart", "salary"}
+
+
+def test_import_structural_error_via_api(api_client: TestClient) -> None:
+    response = api_client.post(
+        "/api/v1/transactions/import/preview", files={"file": ("bad.csv", b"col1,col2\n1,2\n", "text/csv")}
+    )
+    assert response.status_code == 400
+    assert "header" in response.json()["detail"]

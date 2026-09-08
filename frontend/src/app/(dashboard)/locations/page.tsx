@@ -5,7 +5,7 @@ import { Button, Spinner } from "@/components/ui/button";
 import { Card, CardHeader, ErrorBanner, Field, Input, Select } from "@/components/ui/field";
 import { api } from "@/lib/api";
 import type { LocationRecord, LocationType } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cleanName, cn } from "@/lib/utils";
 
 const typeStyles: Record<LocationType, string> = {
   internal: "bg-slate-100 text-slate-600",
@@ -39,11 +39,15 @@ export default function LocationsPage(): JSX.Element {
 
   const handleCreate = async (event: FormEvent) => {
     event.preventDefault();
-    if (!name.trim()) return;
+    const cleaned = cleanName(name);
+    if (!cleaned) {
+      setError("Name contains no valid characters");
+      return;
+    }
     setCreating(true);
     setError(null);
     try {
-      const created = await api.createLocation({ name: name.trim(), type, is_active: true });
+      const created = await api.createLocation({ name: cleaned, type, is_active: true });
       setLocations((current) => [...current, created]);
       setName("");
     } catch (err) {
@@ -131,7 +135,7 @@ export default function LocationsPage(): JSX.Element {
                       {location.type}
                     </span>
                     {!location.is_active ? (
-                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">inactive</span>
+                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">excluded</span>
                     ) : null}
                   </div>
                   <div className="flex items-center gap-2">
@@ -139,7 +143,7 @@ export default function LocationsPage(): JSX.Element {
                       className="text-xs font-medium text-slate-500 transition hover:text-indigo-600"
                       onClick={() => void toggleActive(location)}
                     >
-                      {location.is_active ? "Deactivate" : "Activate"}
+                      {location.is_active ? "Exclude" : "Include"}
                     </button>
                     <button
                       className="text-xs font-medium text-slate-400 transition hover:text-red-600"

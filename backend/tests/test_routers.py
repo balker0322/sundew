@@ -84,6 +84,28 @@ def test_create_location_validation(api_client: TestClient) -> None:
     assert api_client.post("/api/v1/locations", json={"name": "X", "type": "vault"}).status_code == 422
 
 
+def test_create_location_and_budget_clean_names(api_client: TestClient, seeded_pb) -> None:
+    location = api_client.post(
+        "/api/v1/locations", json={"name": "  Savings   !!  ", "type": "internal"}
+    )
+    assert location.status_code == 201
+    assert location.json()["name"] == "Savings"
+
+    budget = api_client.post("/api/v1/budgets", json={"name": "  Weekly   Budget  "})
+    assert budget.status_code == 201
+    assert budget.json()["name"] == "Weekly Budget"
+
+    # Renaming also goes through the cleaner.
+    renamed = api_client.patch(f"/api/v1/locations/{location.json()['id']}", json={"name": "  Savings Account  "})
+    assert renamed.status_code == 200
+    assert renamed.json()["name"] == "Savings Account"
+
+
+def test_name_that_cleans_to_empty_is_rejected_via_api(api_client: TestClient) -> None:
+    assert api_client.post("/api/v1/locations", json={"name": "!!!", "type": "internal"}).status_code == 422
+    assert api_client.post("/api/v1/budgets", json={"name": "   "}).status_code == 422
+
+
 # --------------------------------------------------------------------------- #
 # Budgets
 # --------------------------------------------------------------------------- #
@@ -138,15 +160,24 @@ def test_full_double_entry_flow_and_analytics(api_client: TestClient, seeded_pb,
 
     overview = api_client.get("/api/v1/analytics/overview").json()
     assert overview["transaction_count"] == 2
-    assert overview["net_worth"] == "700.00"
+    assert overview["tracked_total"] == "700.00"
+    assert overview["hidden_total"] == "-700.00"
+    assert overview["books_balanced"] is True
     assert overview["total_income"] == "1000.00"
     assert overview["total_expense"] == "300.00"
-    assert {entry["name"] for entry in overview["location_balances"]} == {"Checking"}
-    assert overview["location_balances"][0]["balance"] == "700.00"
-    assert overview["expense_by_budget"][0]["name"] == "Food"
+    assert {entry["name"] for entry in overview["budgets"]} == {"Available", "Food"}
+    by_name = {entry["name"]: entry["total"] for entry in overview["budgets"]}
+    assert by_name["Available"] == "1000.00"
+    assert by_name["Food"] == "-300.00"
+
+    tracked_cells = [cell for cell in overview["cells"] if cell["tracked"]]
+    checking = {cell["budget_name"]: cell["amount"] for cell in tracked_cells if cell["location_name"] == "Checking"}
+    assert checking == {"Available": "1000.00", "Food": "-300.00"}
+    assert {cell["location_name"] for cell in overview["cells"]} == {"Salary", "Shops", "Checking"}
 
     balances = api_client.get("/api/v1/analytics/balances").json()
-    assert balances["net_worth"] == "700.00"
+    assert balances["tracked_total"] == "700.00"
+    assert balances["books_balanced"] is True
 
     cash_flow = api_client.get("/api/v1/analytics/cashflow").json()
     assert cash_flow["total_income"] == "1000.00"
@@ -189,7 +220,7 @@ def test_negative_amount_transaction_is_accepted_and_balances_invert(api_client:
     assert response.json()["amount"] == "-100.00"
     overview = api_client.get("/api/v1/analytics/overview").json()
     assert overview["total_income"] == "-100.00"
-    assert overview["net_worth"] == "-100.00"
+    assert overview["tracked_total"] == "-100.00"
 
 
 def test_zero_amount_transaction_is_rejected(api_client: TestClient, seeded_pb, seeded_user: dict[str, str]) -> None:
@@ -219,3 +250,60 @@ def test_foreign_user_data_never_surfaces(api_client: TestClient, pb) -> None:
     pb.seed("locations", id="their-loc", user=OTHER_USER_ID, name="Theirs", type="internal", is_active=True)
     response = api_client.get("/api/v1/locations")
     assert response.json() == []
+
+
+def test_budget_active_flag_lifecycle_via_api(api_client: TestClient) -> None:
+    created = api_client.post("/api/v1/budgets", json={"name": "Retired", "is_active": False})
+    assert created.status_code == 201
+    assert created.json()["is_active"] is False
+
+    budget_id = created.json()["id"]
+    toggled = api_client.patch(f"/api/v1/budgets/{budget_id}", json={"is_active": True})
+    assert toggled.status_code == 200
+    assert toggled.json()["is_active"] is True
+
+    listed = api_client.get("/api/v1/budgets").json()
+    assert [entry["name"] for entry in listed] == ["Retired"]
+
+
+def test_hidden_internal_location_keeps_money_off_books_via_api(
+    api_client: TestClient, seeded_pb, seeded_user: dict[str, str]
+) -> None:
+    nodes = seeded_user
+    hidden = api_client.post(
+        "/api/v1/locations", json={"name": "Reconciler", "type": "internal", "is_active": False}
+    ).json()
+
+    income = api_client.post(
+        "/api/v1/transactions",
+        json={
+            "transaction_date": "2026-09-01T09:00:00.000Z",
+            "amount": "1000.00",
+            "source_location": nodes["salary"],
+            "source_budget": nodes["available"],
+            "destination_location": nodes["checking"],
+            "destination_budget": nodes["available"],
+        },
+    )
+    assert income.status_code == 201
+
+    # A forced "adjustment": park 300 out of the tracked economy.
+    parked = api_client.post(
+        "/api/v1/transactions",
+        json={
+            "transaction_date": "2026-09-02T09:00:00.000Z",
+            "amount": "300.00",
+            "source_location": nodes["checking"],
+            "source_budget": nodes["available"],
+            "destination_location": hidden["id"],
+            "destination_budget": nodes["available"],
+        },
+    )
+    assert parked.status_code == 201
+
+    overview = api_client.get("/api/v1/analytics/overview").json()
+    assert overview["tracked_total"] == "700.00"
+    assert overview["hidden_total"] == "-700.00"
+    assert overview["books_balanced"] is True
+    assert overview["total_income"] == "1000.00"  # adjustments are not income
+    assert overview["total_expense"] == "0.00"

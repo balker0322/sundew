@@ -39,11 +39,17 @@ class Location:
 
 @dataclass(frozen=True)
 class Budget:
-    """A virtual allocation / categorisation node."""
+    """A virtual allocation / categorisation node.
+
+    ``is_active`` controls whether money parked under this budget counts toward
+    the tracked summary (Option-1 visible ledger); inactive budgets are shown
+    as off-books.
+    """
 
     id: str
     name: str
     parent_id: str | None = None
+    is_active: bool = True
 
 
 @dataclass(frozen=True)
@@ -71,6 +77,36 @@ class LocationBalance:
 
     location: Location
     balance: Decimal
+
+
+@dataclass(frozen=True)
+class LedgerCell:
+    """
+    The money parked in a single (location, top-level budget) slot.
+
+    ``tracked`` marks slots whose location is an active internal account and
+    whose budget tree is active; every other slot is shown as off-books.
+    ``amount`` aggregates the slot across the budget tree's leaves.
+    """
+
+    location: Location
+    budget: Budget
+    amount: Decimal
+    tracked: bool
+
+
+@dataclass(frozen=True)
+class VisibleLedgerReport:
+    """The Option-1 slot view of the ledger.
+
+    ``Σ tracked location cells == Σ tracked budget cells == tracked_total`` by
+    construction; ``hidden_total`` mirrors ``tracked_total`` (closed ledger).
+    """
+
+    cells: list[LedgerCell] = field(default_factory=list)
+    tracked_total: Decimal = Decimal("0.00")
+    hidden_total: Decimal = Decimal("0.00")
+    books_balanced: bool = True
 
 
 @dataclass(frozen=True)

@@ -23,13 +23,28 @@ from app.models.schemas import (
     BudgetCreate,
     BudgetRead,
     BudgetUpdate,
+    CsvRowIssue,
+    ExistingLocationPlan,
+    ImportPreviewResponse,
+    ImportResult,
     LocationCreate,
     LocationRead,
     LocationUpdate,
+    NewLocationPlan,
     TransactionCreate,
     TransactionRead,
     TransactionUpdate,
+    clean_name,
     format_money,
+)
+from app.services.csv_io import (
+    CsvParseError,
+    ExportRow,
+    decode_csv_bytes,
+    natural_key,
+    parse_transactions_csv,
+    serialise_transactions_csv,
+    suggest_location_type,
 )
 
 LOCATIONS_COLLECTION = "locations"
@@ -105,13 +120,19 @@ class LedgerService:
             user=_field(record, "user"),
             name=_field(record, "name"),
             parent=_field(record, "parent"),
+            is_active=not bool(_field(record, "hidden", False)),
             created=_as_datetime(_field(record, "created")),
             updated=_as_datetime(_field(record, "updated")),
         )
 
     @staticmethod
     def _budget_domain(record: Any) -> Budget:
-        return Budget(id=_field(record, "id"), name=_field(record, "name"), parent_id=_field(record, "parent"))
+        return Budget(
+            id=_field(record, "id"),
+            name=_field(record, "name"),
+            parent_id=_field(record, "parent"),
+            is_active=not bool(_field(record, "hidden", False)),
+        )
 
     @staticmethod
     def _transaction_read(record: Any) -> TransactionRead:
@@ -237,7 +258,7 @@ class LedgerService:
     def create_budget(self, payload: BudgetCreate) -> BudgetRead:
         if payload.parent:
             self._fetch_one(BUDGETS_COLLECTION, payload.parent)
-        data: dict[str, Any] = {"user": self.user_id, "name": payload.name}
+        data: dict[str, Any] = {"user": self.user_id, "name": payload.name, "hidden": not payload.is_active}
         if payload.parent:
             data["parent"] = payload.parent
         try:
@@ -255,6 +276,8 @@ class LedgerService:
             data["name"] = payload.name
         if payload.parent is not None:
             data["parent"] = payload.parent
+        if payload.is_active is not None:
+            data["hidden"] = not payload.is_active
         try:
             record = self.client.collection(BUDGETS_COLLECTION).update(budget_id, data)
         except ClientResponseError as exc:
@@ -390,3 +413,206 @@ class LedgerService:
             self.client.collection(TRANSACTIONS_COLLECTION).delete(transaction_id)
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
+
+    # ------------------------------------------------------------------ #
+    # CSV import / export
+    # ------------------------------------------------------------------ #
+    @staticmethod
+    def _detail_text(detail: Any) -> str:
+        if isinstance(detail, str):
+            return detail
+        return str(detail)
+
+    def _location_by_name(self) -> dict[str, Location]:
+        index: dict[str, Location] = {}
+        for location in self.load_locations():
+            index.setdefault(location.name, location)
+        return index
+
+    def _budget_by_name(self) -> dict[str, Budget]:
+        index: dict[str, Budget] = {}
+        for budget in self.load_budgets():
+            index.setdefault(budget.name, budget)
+        return index
+
+    def _existing_ledger_keys(self) -> set[tuple[object, ...]]:
+        location_names = {location.id: location.name for location in self.load_locations()}
+        budget_names = {budget.id: budget.name for budget in self.load_budgets()}
+
+        keys: set[tuple[object, ...]] = set()
+        for transaction in self.load_transactions():
+            keys.add(
+                (
+                    transaction.transaction_date.date(),
+                    format_money(transaction.amount),
+                    location_names.get(transaction.source_location_id, transaction.source_location_id),
+                    budget_names.get(transaction.source_budget_id, transaction.source_budget_id),
+                    location_names.get(transaction.destination_location_id, transaction.destination_location_id),
+                    budget_names.get(transaction.destination_budget_id, transaction.destination_budget_id),
+                    transaction.description or "",
+                )
+            )
+        return keys
+
+    def _parse_csv(self, content: bytes) -> Any:
+        """Parse uploaded bytes, translating structural errors to HTTP 400."""
+        try:
+            text = decode_csv_bytes(content)
+            return parse_transactions_csv(text)
+        except CsvParseError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    def export_transactions_csv(self) -> str:
+        location_names = {location.id: location.name for location in self.load_locations()}
+        budget_names = {budget.id: budget.name for budget in self.load_budgets()}
+
+        rows: list[ExportRow] = []
+        for transaction in self.load_transactions():
+            rows.append(
+                ExportRow(
+                    transaction_date=transaction.transaction_date,
+                    amount=transaction.amount,
+                    source_location_name=location_names.get(transaction.source_location_id, transaction.source_location_id),
+                    source_budget_name=budget_names.get(transaction.source_budget_id, transaction.source_budget_id),
+                    destination_location_name=location_names.get(
+                        transaction.destination_location_id, transaction.destination_location_id
+                    ),
+                    destination_budget_name=budget_names.get(
+                        transaction.destination_budget_id, transaction.destination_budget_id
+                    ),
+                    description=transaction.description,
+                )
+            )
+        return serialise_transactions_csv(rows)
+
+    def import_preview(self, content: bytes, file_name: str) -> ImportPreviewResponse:
+        parsed = self._parse_csv(content)
+        existing_keys = self._existing_ledger_keys()
+        rows_to_create = [row for row in parsed.rows if natural_key(row) not in existing_keys]
+
+        existing_locations = self._location_by_name()
+        existing_budgets = self._budget_by_name()
+
+        location_names: list[str] = []
+        budget_names: list[str] = []
+        for row in rows_to_create:
+            for name in (row.source_location, row.destination_location):
+                if name not in location_names:
+                    location_names.append(name)
+            for name in (row.source_budget, row.destination_budget):
+                if name not in budget_names:
+                    budget_names.append(name)
+
+        existing_location_plans = [
+            ExistingLocationPlan(name=name, type=existing_locations[name].location_type)
+            for name in location_names
+            if name in existing_locations
+        ]
+        new_location_plans = [
+            NewLocationPlan(name=name, suggested_type=suggest_location_type(name))
+            for name in location_names
+            if name not in existing_locations
+        ]
+        budgets_to_create = [name for name in budget_names if name not in existing_budgets]
+
+        return ImportPreviewResponse(
+            file_name=file_name,
+            total_rows=len(parsed.rows) + len(parsed.zero_row_numbers),
+            rows_to_create=len(rows_to_create),
+            rows_to_skip_duplicates=len(parsed.rows) - len(rows_to_create),
+            rows_to_skip_zero=len(parsed.zero_row_numbers),
+            invalid_rows=[CsvRowIssue(row_number=issue.row_number, reason=issue.reason) for issue in parsed.issues],
+            existing_locations=existing_location_plans,
+            new_locations=new_location_plans,
+            budgets_to_create=budgets_to_create,
+        )
+
+    def import_csv(self, content: bytes, location_types: dict[str, str] | None = None) -> ImportResult:
+        parsed = self._parse_csv(content)
+        existing_keys = self._existing_ledger_keys()
+        rows_to_create = [row for row in parsed.rows if natural_key(row) not in existing_keys]
+        duplicates_skipped = len(parsed.rows) - len(rows_to_create)
+
+        resolved_types: dict[str, LocationType] = {}
+        location_types = location_types or {}
+        for raw_name, raw_type in location_types.items():
+            name = clean_name(raw_name)
+            if not name:
+                continue
+            try:
+                location_type = LocationType(str(raw_type).strip().lower())
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Unknown location type {raw_type!r} for {name!r}",
+                ) from exc
+            resolved_types[name] = location_type
+
+        existing_locations = self._location_by_name()
+        for name, location_type in resolved_types.items():
+            current = existing_locations.get(name)
+            if current is not None and current.location_type != location_type:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Location {name!r} already exists as type {current.location_type.value}, "
+                    f"cannot be imported as {location_type.value}",
+                )
+
+        ordered_location_names: list[str] = []
+        ordered_budget_names: list[str] = []
+        for row in rows_to_create:
+            for name in (row.source_location, row.destination_location):
+                if name not in ordered_location_names:
+                    ordered_location_names.append(name)
+            for name in (row.source_budget, row.destination_budget):
+                if name not in ordered_budget_names:
+                    ordered_budget_names.append(name)
+
+        existing_budgets = self._budget_by_name()
+        location_ids = {location.name: location.id for location in existing_locations.values()}
+        budget_ids = {budget.name: budget.id for budget in existing_budgets.values()}
+
+        created_locations: list[str] = []
+        for name in ordered_location_names:
+            if name in location_ids:
+                continue
+            location_type = resolved_types.get(name) or suggest_location_type(name)
+            record = self.create_location(LocationCreate(name=name, type=location_type))
+            location_ids[name] = record.id
+            created_locations.append(name)
+
+        created_budgets: list[str] = []
+        for name in ordered_budget_names:
+            if name in budget_ids:
+                continue
+            record = self.create_budget(BudgetCreate(name=name))
+            budget_ids[name] = record.id
+            created_budgets.append(name)
+
+        created = 0
+        failed: list[CsvRowIssue] = []
+        for row in rows_to_create:
+            try:
+                self.create_transaction(
+                    TransactionCreate(
+                        transaction_date=row.transaction_date,
+                        amount=row.amount,
+                        source_location=location_ids[row.source_location],
+                        source_budget=budget_ids[row.source_budget],
+                        destination_location=location_ids[row.destination_location],
+                        destination_budget=budget_ids[row.destination_budget],
+                        description=row.description,
+                    )
+                )
+                created += 1
+            except HTTPException as exc:
+                failed.append(CsvRowIssue(row_number=row.row_number, reason=self._detail_text(exc.detail)))
+
+        return ImportResult(
+            created=created,
+            skipped_duplicates=duplicates_skipped,
+            skipped_zero=len(parsed.zero_row_numbers),
+            failed=[CsvRowIssue(row_number=issue.row_number, reason=issue.reason) for issue in parsed.issues] + failed,
+            created_locations=created_locations,
+            created_budgets=created_budgets,
+        )

@@ -19,6 +19,31 @@ def format_money(value: Decimal | float | str) -> str:
     return f"{Decimal(str(value)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP):.2f}"
 
 
+def clean_name(value: str) -> str:
+    """
+    Normalise a location/budget name into its canonical stored form.
+
+    Whitespace runs (any kind) collapse to a single ASCII space, every
+    character outside ``A-Z a-z 0-9`` is removed (ASCII only), and any gaps
+    left behind collapse too, with the result trimmed. E.g.
+    ``"  BPI   Credit - Card "`` becomes ``"BPI Credit Card"``.
+    """
+    ascii_word_chars = "".join(
+        ch for ch in " ".join(value.split()) if ch.isascii() and (ch.isalnum() or ch == " ")
+    )
+    return " ".join(ascii_word_chars.split())
+
+
+def clean_and_validate_name(value: str) -> str:
+    """Clean a name and reject values that clean to empty or overflow 120 chars."""
+    cleaned = clean_name(value)
+    if not cleaned:
+        raise ValueError("Name contains no valid characters")
+    if len(cleaned) > 120:
+        raise ValueError("Name must be at most 120 characters")
+    return cleaned
+
+
 # --------------------------------------------------------------------------- #
 # Auth
 # --------------------------------------------------------------------------- #
@@ -57,11 +82,23 @@ class LocationCreate(BaseModel):
     type: LocationType
     is_active: bool = True
 
+    @field_validator("name")
+    @classmethod
+    def clean_location_name(cls, value: str) -> str:
+        return clean_and_validate_name(value)
+
 
 class LocationUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     type: LocationType | None = None
     is_active: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def clean_location_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return clean_and_validate_name(value)
 
 
 class LocationRead(BaseModel):
@@ -80,11 +117,25 @@ class LocationRead(BaseModel):
 class BudgetCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     parent: str | None = None
+    is_active: bool = True
+
+    @field_validator("name")
+    @classmethod
+    def clean_budget_name(cls, value: str) -> str:
+        return clean_and_validate_name(value)
 
 
 class BudgetUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     parent: str | None = None
+    is_active: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def clean_budget_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return clean_and_validate_name(value)
 
 
 class BudgetRead(BaseModel):
@@ -92,6 +143,7 @@ class BudgetRead(BaseModel):
     user: str
     name: str
     parent: str | None = None
+    is_active: bool = True
     created: datetime
     updated: datetime
 
@@ -149,17 +201,17 @@ class TransactionRead(BaseModel):
 # --------------------------------------------------------------------------- #
 # Analytics
 # --------------------------------------------------------------------------- #
-class LocationBalanceRead(BaseModel):
-    id: str
-    name: str
-    type: LocationType
-    is_active: bool
-    balance: str
+class LedgerCellRead(BaseModel):
+    """Money parked in one (location, top-level budget) slot."""
 
-
-class LocationBalancesResponse(BaseModel):
-    net_worth: str
-    location_balances: list[LocationBalanceRead]
+    location_id: str
+    location_name: str
+    location_type: LocationType
+    location_active: bool
+    budget_id: str
+    budget_name: str
+    amount: str
+    tracked: bool
 
 
 class BudgetTotalRead(BaseModel):
@@ -175,11 +227,60 @@ class CashFlowResponse(BaseModel):
     expense_by_budget: list[BudgetTotalRead]
 
 
-class AnalyticsOverviewResponse(BaseModel):
+class AnalyticsBalancesResponse(BaseModel):
+    tracked_total: str
+    hidden_total: str
+    books_balanced: bool
+    cells: list[LedgerCellRead]
+    budgets: list[BudgetTotalRead]
+
+
+class AnalyticsOverviewResponse(AnalyticsBalancesResponse):
     transaction_count: int
-    net_worth: str
     total_income: str
     total_expense: str
-    location_balances: list[LocationBalanceRead]
     income_by_budget: list[BudgetTotalRead]
     expense_by_budget: list[BudgetTotalRead]
+
+
+# --------------------------------------------------------------------------- #
+# CSV import / export
+# --------------------------------------------------------------------------- #
+class CsvRowIssue(BaseModel):
+    row_number: int
+    reason: str
+
+
+class ExistingLocationPlan(BaseModel):
+    """A location name from the file that already belongs to the user."""
+
+    name: str
+    type: LocationType
+
+
+class NewLocationPlan(BaseModel):
+    """A location name from the file that must be created, with a suggestion."""
+
+    name: str
+    suggested_type: LocationType
+
+
+class ImportPreviewResponse(BaseModel):
+    file_name: str
+    total_rows: int
+    rows_to_create: int
+    rows_to_skip_duplicates: int
+    rows_to_skip_zero: int
+    invalid_rows: list[CsvRowIssue]
+    existing_locations: list[ExistingLocationPlan]
+    new_locations: list[NewLocationPlan]
+    budgets_to_create: list[str]
+
+
+class ImportResult(BaseModel):
+    created: int
+    skipped_duplicates: int
+    skipped_zero: int
+    failed: list[CsvRowIssue]
+    created_locations: list[str]
+    created_budgets: list[str]

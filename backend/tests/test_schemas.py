@@ -9,17 +9,20 @@ from pydantic import ValidationError
 
 from app.models.domain import LocationType
 from app.models.schemas import (
+    AnalyticsBalancesResponse,
     AnalyticsOverviewResponse,
     BudgetCreate,
     BudgetTotalRead,
+    BudgetUpdate,
     CashFlowResponse,
-    LocationBalanceRead,
-    LocationBalancesResponse,
+    LedgerCellRead,
     LocationCreate,
     LocationRead,
+    LocationUpdate,
     TransactionCreate,
     TransactionRead,
     TransactionUpdate,
+    clean_name,
     format_money,
 )
 
@@ -39,6 +42,60 @@ from app.models.schemas import (
 )
 def test_format_money_rounds_to_two_decimals(value, expected) -> None:
     assert format_money(value) == expected
+
+
+# --------------------------------------------------------------------------- #
+# Name cleaning (locations & budgets)
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("BPI Credit Card", "BPI Credit Card"),
+        ("  Gcash  ", "Gcash"),
+        ("Wigo   Recurring  Budget", "Wigo Recurring Budget"),
+        ("Splitwise!!", "Splitwise"),
+        ("BPI - Credit / Card", "BPI Credit Card"),
+        ("\tPayroll\t\n", "Payroll"),
+        ("café", "caf"),  # ASCII-only: non-ASCII letters are dropped
+        ("Cash\tSplitwise", "Cash Splitwise"),
+    ],
+)
+def test_clean_name_normalises(raw: str, expected: str) -> None:
+    assert clean_name(raw) == expected
+
+
+@pytest.mark.parametrize("raw", ["", "   ", "!!!", "---", "ééé"])
+def test_clean_name_can_leave_value_empty(raw: str) -> None:
+    assert clean_name(raw) == ""
+
+
+def test_location_create_cleans_name() -> None:
+    assert LocationCreate(name="  BPI   Credit Card  ", type="internal").name == "BPI Credit Card"
+
+
+def test_location_update_cleans_name() -> None:
+    assert LocationUpdate(name="  Checking  ").name == "Checking"
+    assert LocationUpdate(name=None).name is None
+
+
+def test_budget_create_cleans_name() -> None:
+    assert BudgetCreate(name="  Weekly   Budget  ").name == "Weekly Budget"
+
+
+def test_budget_update_cleans_name() -> None:
+    assert BudgetUpdate(name="  Payroll ").name == "Payroll"
+    assert BudgetUpdate(name=None).name is None
+
+
+def test_name_that_cleans_to_empty_is_rejected() -> None:
+    with pytest.raises(ValidationError, match="no valid characters"):
+        LocationCreate(name="!!!", type="internal")
+    with pytest.raises(ValidationError, match="no valid characters"):
+        BudgetCreate(name="   ")
+    with pytest.raises(ValidationError, match="no valid characters"):
+        LocationUpdate(name="---")
+    with pytest.raises(ValidationError, match="no valid characters"):
+        BudgetUpdate(name="\t ")
 
 
 # --------------------------------------------------------------------------- #
@@ -143,11 +200,25 @@ def test_transaction_read_carries_money_as_string() -> None:
 # Analytics responses
 # --------------------------------------------------------------------------- #
 def test_analytics_response_models_serialise() -> None:
-    balances = LocationBalancesResponse(
-        net_worth="650.00",
-        location_balances=[LocationBalanceRead(id="l", name="Cash", type="internal", is_active=True, balance="650.00")],
+    cell = LedgerCellRead(
+        location_id="loc-1",
+        location_name="Checking",
+        location_type="internal",
+        location_active=True,
+        budget_id="bud-1",
+        budget_name="Available",
+        amount="650.00",
+        tracked=True,
     )
-    assert balances.model_dump(mode="json")["net_worth"] == "650.00"
+    balances = AnalyticsBalancesResponse(
+        tracked_total="650.00",
+        hidden_total="-650.00",
+        books_balanced=True,
+        cells=[cell],
+        budgets=[BudgetTotalRead(id="bud-1", name="Available", total="650.00")],
+    )
+    assert balances.model_dump(mode="json")["tracked_total"] == "650.00"
+    assert balances.cells[0].amount == "650.00"
 
     cash_flow = CashFlowResponse(
         total_income="1000.00",
@@ -159,11 +230,15 @@ def test_analytics_response_models_serialise() -> None:
 
     overview = AnalyticsOverviewResponse(
         transaction_count=2,
-        net_worth="700.00",
+        tracked_total="700.00",
+        hidden_total="-700.00",
+        books_balanced=True,
         total_income="1000.00",
         total_expense="300.00",
-        location_balances=balances.location_balances,
+        cells=[cell],
+        budgets=[],
         income_by_budget=cash_flow.income_by_budget,
         expense_by_budget=cash_flow.expense_by_budget,
     )
     assert overview.transaction_count == 2
+    assert overview.hidden_total == "-700.00"

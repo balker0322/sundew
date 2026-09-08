@@ -4,9 +4,22 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Spinner } from "@/components/ui/button";
 import { Card, ErrorBanner } from "@/components/ui/field";
 import { TransactionForm } from "@/components/forms/TransactionForm";
+import { ImportMovementsModal } from "@/components/forms/ImportMovementsModal";
 import { api } from "@/lib/api";
 import type { BudgetRecord, LocationRecord, TransactionRecord } from "@/lib/types";
 import { cn, formatDate, formatMoney } from "@/lib/utils";
+
+function downloadCsv(content: string): void {
+  const blob = new Blob([content], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `transactions_export_${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
 
 export default function TransactionsPage(): JSX.Element {
   const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
@@ -15,6 +28,8 @@ export default function TransactionsPage(): JSX.Element {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -54,6 +69,18 @@ export default function TransactionsPage(): JSX.Element {
     }
   };
 
+  const exportCsv = async () => {
+    setExporting(true);
+    setError(null);
+    try {
+      downloadCsv(await api.exportTransactionsCsv());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to export movements");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const movementKind = (transaction: TransactionRecord): "income" | "expense" | "transfer" => {
     const destination = nameByLocationId.get(transaction.destination_location);
     const source = nameByLocationId.get(transaction.source_location);
@@ -77,9 +104,17 @@ export default function TransactionsPage(): JSX.Element {
           <h1 className="text-xl font-semibold text-slate-900">Transactions</h1>
           <p className="text-sm text-slate-500">Atomic double-entry movements</p>
         </div>
-        <Button onClick={() => setModalOpen(true)} disabled={!canOpenForm} title={canOpenForm ? undefined : "Create a location and a budget first"}>
-          Record movement
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" onClick={() => void exportCsv()} loading={exporting} title="Download all movements as a CSV file">
+            Export CSV
+          </Button>
+          <Button variant="secondary" onClick={() => setImportOpen(true)} title="Import movements from a CSV file">
+            Import CSV
+          </Button>
+          <Button onClick={() => setModalOpen(true)} disabled={!canOpenForm} title={canOpenForm ? undefined : "Create a location and a budget first"}>
+            Record movement
+          </Button>
+        </div>
       </div>
 
       {!canOpenForm ? (
@@ -181,6 +216,10 @@ export default function TransactionsPage(): JSX.Element {
           onCreated={() => void load()}
           onClose={() => setModalOpen(false)}
         />
+      ) : null}
+
+      {importOpen ? (
+        <ImportMovementsModal onClose={() => setImportOpen(false)} onImported={() => void load()} />
       ) : null}
     </div>
   );

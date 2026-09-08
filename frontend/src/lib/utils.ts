@@ -2,6 +2,18 @@ export function cn(...classes: Array<string | false | null | undefined>): string
   return classes.filter(Boolean).join(" ");
 }
 
+/**
+ * Mirror of the backend's name cleaner: collapse whitespace, drop any
+ * character outside A-Z a-z 0-9, then collapse leftover gaps and trim.
+ */
+export function cleanName(value: string): string {
+  const collapsed = value.replace(/\s+/g, " ").trim();
+  return collapsed
+    .replace(/[^A-Za-z0-9 ]/g, "")
+    .replace(/ {2,}/g, " ")
+    .trim();
+}
+
 export function formatMoney(value: string | number): string {
   const numeric = typeof value === "string" ? Number.parseFloat(value) : value;
   if (Number.isNaN(numeric)) {

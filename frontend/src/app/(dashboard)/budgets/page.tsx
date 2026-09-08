@@ -5,6 +5,7 @@ import { Button, Spinner } from "@/components/ui/button";
 import { Card, CardHeader, ErrorBanner, Field, Input, Select } from "@/components/ui/field";
 import { api } from "@/lib/api";
 import type { BudgetRecord } from "@/lib/types";
+import { cleanName } from "@/lib/utils";
 
 export default function BudgetsPage(): JSX.Element {
   const [budgets, setBudgets] = useState<BudgetRecord[]>([]);
@@ -32,11 +33,15 @@ export default function BudgetsPage(): JSX.Element {
 
   const handleCreate = async (event: FormEvent) => {
     event.preventDefault();
-    if (!name.trim()) return;
+    const cleaned = cleanName(name);
+    if (!cleaned) {
+      setError("Name contains no valid characters");
+      return;
+    }
     setCreating(true);
     setError(null);
     try {
-      const created = await api.createBudget({ name: name.trim(), parent: parent || null });
+      const created = await api.createBudget({ name: cleaned, parent: parent || null });
       setBudgets((current) => [...current, created]);
       setName("");
     } catch (err) {
@@ -53,6 +58,15 @@ export default function BudgetsPage(): JSX.Element {
       setBudgets((current) => current.filter((entry) => entry.id !== budget.id));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete budget");
+    }
+  };
+
+  const toggleActive = async (budget: BudgetRecord) => {
+    try {
+      const updated = await api.updateBudget(budget.id, { is_active: !(budget.is_active ?? true) });
+      setBudgets((current) => current.map((entry) => (entry.id === updated.id ? updated : entry)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update budget");
     }
   };
 
@@ -112,16 +126,29 @@ export default function BudgetsPage(): JSX.Element {
                 const parentName = budget.parent ? budgets.find((entry) => entry.id === budget.parent)?.name : null;
                 return (
                   <li key={budget.id} className="flex items-center justify-between gap-3 py-3">
-                    <div>
+                    <div className="flex items-center gap-2">
                       <span className="font-medium text-slate-800">{budget.name}</span>
-                      {parentName ? <span className="ml-2 text-xs text-slate-400">under {parentName}</span> : null}
+                      {parentName ? <span className="ml-1 text-xs text-slate-400">under {parentName}</span> : null}
+                      {budget.is_active === false ? (
+                        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
+                          excluded
+                        </span>
+                      ) : null}
                     </div>
-                    <button
-                      className="text-xs font-medium text-slate-400 transition hover:text-red-600"
-                      onClick={() => void remove(budget)}
-                    >
-                      Delete
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        className="text-xs font-medium text-slate-500 transition hover:text-indigo-600"
+                        onClick={() => void toggleActive(budget)}
+                      >
+                        {budget.is_active === false ? "Include" : "Exclude"}
+                      </button>
+                      <button
+                        className="text-xs font-medium text-slate-400 transition hover:text-red-600"
+                        onClick={() => void remove(budget)}
+                      >
+                        Delete
+                      </button>
+                    </div>
                   </li>
                 );
               })}

@@ -1,10 +1,28 @@
 """CRUD endpoints for ``transactions`` (atomic double-entry ledger entries)."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, status
+import json
+from datetime import UTC, datetime
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Response,
+    UploadFile,
+    status,
+)
 
 from app.core.pb_client import AuthenticatedUser, resolve_current_user
-from app.models.schemas import TransactionCreate, TransactionRead, TransactionUpdate
+from app.models.schemas import (
+    ImportPreviewResponse,
+    ImportResult,
+    TransactionCreate,
+    TransactionRead,
+    TransactionUpdate,
+)
 from app.services.pb_service import LedgerService
 
 router = APIRouter(prefix="/transactions", tags=["transactions"])
@@ -29,6 +47,60 @@ def create_transaction(
     payload: TransactionCreate, service: LedgerService = Depends(_service)
 ) -> TransactionRead:
     return service.create_transaction(payload)
+
+
+@router.get("/export", summary="Export all transactions as CSV")
+def export_transactions(service: LedgerService = Depends(_service)) -> Response:
+    content = service.export_transactions_csv()
+    filename = f"transactions_export_{datetime.now(UTC).date().isoformat()}.csv"
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post(
+    "/import/preview",
+    response_model=ImportPreviewResponse,
+    summary="Dry-run a CSV import without persisting any changes",
+)
+async def preview_transactions_import(
+    file: UploadFile = File(...), service: LedgerService = Depends(_service)
+) -> ImportPreviewResponse:
+    content = await file.read()
+    return service.import_preview(content, file.filename or "transactions.csv")
+
+
+@router.post(
+    "/import",
+    response_model=ImportResult,
+    summary="Import transactions from CSV, auto-creating missing locations and budgets",
+)
+async def import_transactions(
+    file: UploadFile = File(...),
+    location_types: str | None = Form(default=None),
+    service: LedgerService = Depends(_service),
+) -> ImportResult:
+    content = await file.read()
+
+    overrides: dict[str, str] = {}
+    if location_types:
+        try:
+            parsed = json.loads(location_types)
+        except json.JSONDecodeError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="location_types must be a JSON object mapping location names to types",
+            ) from exc
+        if not isinstance(parsed, dict):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="location_types must be a JSON object mapping location names to types",
+            )
+        overrides = {str(name): str(location_type) for name, location_type in parsed.items()}
+
+    return service.import_csv(content, overrides)
 
 
 @router.get("/{transaction_id}", response_model=TransactionRead, summary="Fetch a single transaction")

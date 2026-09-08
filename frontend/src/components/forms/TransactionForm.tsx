@@ -27,10 +27,20 @@ export function TransactionForm({
   onCreated: (transaction: TransactionRecord) => void;
   onClose: () => void;
 }): JSX.Element {
-  const internalLocation = locations.find((location) => location.type === "internal");
-  const incomeLocation = locations.find((location) => location.type === "income");
-  const expenseLocation = locations.find((location) => location.type === "expense");
-  const firstBudget = budgets[0];
+  const [includeExcluded, setIncludeExcluded] = useState(false);
+  const selectableLocations = useMemo(
+    () => (includeExcluded ? locations : locations.filter((location) => location.is_active !== false)),
+    [locations, includeExcluded],
+  );
+  const selectableBudgets = useMemo(
+    () => (includeExcluded ? budgets : budgets.filter((budget) => budget.is_active !== false)),
+    [budgets, includeExcluded],
+  );
+
+  const internalLocation = selectableLocations.find((location) => location.type === "internal");
+  const incomeLocation = selectableLocations.find((location) => location.type === "income");
+  const expenseLocation = selectableLocations.find((location) => location.type === "expense");
+  const firstBudget = selectableBudgets[0];
 
   const [kind, setKind] = useState<MovementKind>("expense");
   const [amount, setAmount] = useState("");
@@ -46,15 +56,15 @@ export function TransactionForm({
 
   const locationsByType = useMemo(
     () => ({
-      internal: locations.filter((location) => location.type === "internal"),
-      income: locations.filter((location) => location.type === "income"),
-      expense: locations.filter((location) => location.type === "expense"),
+      internal: selectableLocations.filter((location) => location.type === "internal"),
+      income: selectableLocations.filter((location) => location.type === "income"),
+      expense: selectableLocations.filter((location) => location.type === "expense"),
     }),
-    [locations],
+    [selectableLocations],
   );
 
   useEffect(() => {
-    const budget = budgets[0];
+    const budget = selectableBudgets[0];
     if (kind === "expense") {
       setSourceLocation(internalLocation?.id ?? "");
       setDestinationLocation(expenseLocation?.id ?? "");
@@ -66,7 +76,7 @@ export function TransactionForm({
       setSourceBudget(budget.id);
       setDestinationBudget(budget.id);
     }
-  }, [kind, budgets, internalLocation?.id, incomeLocation?.id, expenseLocation?.id]);
+  }, [kind, selectableBudgets, internalLocation?.id, incomeLocation?.id, expenseLocation?.id]);
 
   const toggleKind = (next: MovementKind) => {
     setKind(next);
@@ -182,7 +192,7 @@ export function TransactionForm({
 
           <Field label="Source budget" htmlFor="source_budget" hint="Budget the money is drawn from">
             <Select id="source_budget" value={sourceBudget} onChange={(event) => setSourceBudget(event.target.value)}>
-              {budgets.map((budget) => (
+              {selectableBudgets.map((budget) => (
                 <option key={budget.id} value={budget.id}>
                   {budget.name}
                 </option>
@@ -195,7 +205,7 @@ export function TransactionForm({
               value={destinationBudget}
               onChange={(event) => setDestinationBudget(event.target.value)}
             >
-              {budgets.map((budget) => (
+              {selectableBudgets.map((budget) => (
                 <option key={budget.id} value={budget.id}>
                   {budget.name}
                 </option>
@@ -218,6 +228,16 @@ export function TransactionForm({
         <div className="mt-5">
           <ErrorBanner message={error} />
         </div>
+
+        <label className="mt-4 flex items-center gap-2 text-sm text-slate-600">
+          <input
+            type="checkbox"
+            className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+            checked={includeExcluded}
+            onChange={(event) => setIncludeExcluded(event.target.checked)}
+          />
+          Include excluded (hidden) locations &amp; budgets
+        </label>
 
         <div className="mt-5 flex justify-end gap-3">
           <Button variant="secondary" onClick={onClose}>
