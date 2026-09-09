@@ -21,6 +21,92 @@ def _service(pb) -> LedgerService:
     return LedgerService(client=pb, user_id=USER_ID)
 
 
+def test_gate_default_skips_rows_on_or_before_the_last_ledger_date(pb) -> None:
+    seed_transaction(pb, "existing", "10.00", "loc-1", "loc-2", transaction_date="2024-06-23 00:00:00.000Z")
+    content = _csv(
+        "2024-06-23,50.0,Weekly Budget,Gcash,Weekly Budget,Expense,alfamart",  # same day as last
+        "2024-06-24,30.0,Weekly Budget,Gcash,Weekly Budget,Expense,lunch",  # next day: importable
+    )
+    service = _service(pb)
+
+    preview = service.import_preview(content, "transactions.csv")
+    assert preview.last_transaction_date is not None
+    assert preview.last_transaction_date.date().isoformat() == "2024-06-23"
+    assert preview.rows_to_create == 1
+    assert preview.rows_to_skip_before_last == 1
+    assert preview.rows_to_skip_duplicates == 0
+
+    result = service.import_csv(content)
+    assert result.created == 1
+    assert result.skipped_before_last == 1
+    assert result.skipped_duplicates == 0
+    imported = [row for row in pb.collection("transactions").get_full_list() if row["id"] != "existing"]
+    assert [row["description"] for row in imported] == ["lunch"]
+
+
+def test_gate_disabled_imports_rows_before_the_last_ledger_date(pb) -> None:
+    seed_transaction(pb, "existing", "10.00", "loc-1", "loc-2", transaction_date="2024-06-23 00:00:00.000Z")
+    content = _csv("2024-06-20,50.0,Weekly Budget,Gcash,Weekly Budget,Expense,alfamart")
+    service = _service(pb)
+
+    preview = service.import_preview(content, "transactions.csv", only_after_last=False)
+    assert preview.rows_to_create == 1
+    assert preview.rows_to_skip_before_last == 0
+    assert preview.last_transaction_date is None
+
+    result = service.import_csv(content, only_after_last=False)
+    assert result.created == 1
+    assert result.skipped_before_last == 0
+
+
+def test_gate_is_a_no_op_when_the_ledger_is_empty(pb) -> None:
+    content = _csv("2024-06-23,50.0,Weekly Budget,Gcash,Weekly Budget,Expense,alfamart")
+    preview = _service(pb).import_preview(content, "transactions.csv")
+    assert preview.rows_to_create == 1
+    assert preview.rows_to_skip_before_last == 0
+    assert preview.last_transaction_date is None
+
+    result = _service(pb).import_csv(content)
+    assert result.created == 1
+    assert result.skipped_before_last == 0
+
+
+def test_gate_only_after_last_compares_calendar_dates(pb) -> None:
+    # The latest ledger entry is late on Jun 23; an entry earlier the same
+    # day must still be excluded because the whole last day is dropped.
+    seed_transaction(pb, "existing", "10.00", "loc-1", "loc-2", transaction_date="2024-06-23 23:59:00.000Z")
+    content = _csv("2024-06-23,50.0,Weekly Budget,Gcash,Weekly Budget,Expense,alfamart")
+    result = _service(pb).import_csv(content)
+    assert result.created == 0
+    assert result.skipped_before_last == 1
+
+
+def test_import_preview_defaults_the_gate_on_through_the_api(api_client: TestClient, pb) -> None:
+    seed_transaction(pb, "existing", "10.00", "loc-1", "loc-2", transaction_date="2024-06-23 00:00:00.000Z")
+    content = _csv("2024-06-23,50.0,Weekly Budget,Gcash,Weekly Budget,Expense,alfamart")
+    response = api_client.post(
+        "/api/v1/transactions/import/preview", files={"file": ("migration.csv", content, "text/csv")}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["rows_to_create"] == 0
+    assert body["rows_to_skip_before_last"] == 1
+    assert body["last_transaction_date"].startswith("2024-06-23")
+
+
+def test_import_api_flag_disables_the_gate(api_client: TestClient, pb) -> None:
+    seed_transaction(pb, "existing", "10.00", "loc-1", "loc-2", transaction_date="2024-06-23 00:00:00.000Z")
+    content = _csv("2024-06-20,50.0,Weekly Budget,Gcash,Weekly Budget,Expense,alfamart")
+    imported = api_client.post(
+        "/api/v1/transactions/import",
+        files={"file": ("migration.csv", content, "text/csv")},
+        data={"only_after_last": "false"},
+    )
+    assert imported.status_code == 200
+    assert imported.json()["created"] == 1
+    assert imported.json()["skipped_before_last"] == 0
+
+
 def test_import_preview_reports_new_nodes(pb) -> None:
     content = _csv(
         "2024-06-23,50.0,Weekly Budget,Gcash,Weekly Budget,Expense,alfamart",
@@ -63,9 +149,11 @@ def test_import_commit_creates_nodes_and_transactions(pb) -> None:
     assert len(pb.collection("transactions").get_full_list()) == 2
 
     # Re-importing the same content is a no-op thanks to the natural key.
-    second = service.import_csv(content)
+    # The date gate is disabled so duplicate detection is what's exercised.
+    second = service.import_csv(content, only_after_last=False)
     assert second.created == 0
     assert second.skipped_duplicates == 2
+    assert second.skipped_before_last == 0
     assert second.created_locations == []
     assert second.created_budgets == []
     assert len(pb.collection("transactions").get_full_list()) == 2
@@ -130,7 +218,7 @@ def test_import_cleans_location_and_budget_names_from_csv(pb) -> None:
     assert {record["name"] for record in pb.collection("budgets").get_full_list()} == {"Weekly Budget"}
 
     # Re-importing the same (dirty) file is recognised thanks to cleaned keys.
-    second = service.import_csv(content)
+    second = service.import_csv(content, only_after_last=False)
     assert second.created == 0
     assert second.skipped_duplicates == 1
 

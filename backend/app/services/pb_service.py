@@ -40,6 +40,7 @@ from app.models.schemas import (
 from app.services.csv_io import (
     CsvParseError,
     ExportRow,
+    ImportRow,
     ParsedCsv,
     decode_csv_bytes,
     natural_key,
@@ -497,15 +498,55 @@ class LedgerService:
             )
         return serialise_transactions_csv(rows)
 
-    def import_preview(self, content: bytes, file_name: str) -> ImportPreviewResponse:
-        return self._preview_parsed(self._parse_csv(content), file_name)
+    def import_preview(
+        self, content: bytes, file_name: str, only_after_last: bool = True
+    ) -> ImportPreviewResponse:
+        return self._preview_parsed(self._parse_csv(content), file_name, only_after_last)
 
-    def money_manager_preview(self, content: bytes, file_name: str) -> ImportPreviewResponse:
-        return self._preview_parsed(self._parse_money_manager(content), file_name)
+    def money_manager_preview(
+        self, content: bytes, file_name: str, only_after_last: bool = True
+    ) -> ImportPreviewResponse:
+        return self._preview_parsed(self._parse_money_manager(content), file_name, only_after_last)
 
-    def _preview_parsed(self, parsed: ParsedCsv, file_name: str) -> ImportPreviewResponse:
+    def _latest_transaction_date(self) -> datetime | None:
+        """Most recent transaction_date across the user's ledger (or None)."""
+        dates = [transaction.transaction_date for transaction in self.load_transactions()]
+        return max(dates) if dates else None
+
+    def _gate_rows_to_after_last(
+        self, rows: list[ImportRow], only_after_last: bool
+    ) -> tuple[list[ImportRow], int, datetime | None]:
+        """
+        Restrict parsed rows to those strictly newer than the latest ledger day.
+
+        When ``only_after_last`` is true, any row dated on or before the latest
+        existing transaction is excluded (the whole last day is dropped) and
+        counted separately. Returns ``(kept_rows, skipped_count, last_date)``.
+        With an empty ledger there is no reference date and nothing is skipped.
+        """
+        if not only_after_last:
+            return rows, 0, None
+        last_date = self._latest_transaction_date()
+        if last_date is None:
+            return rows, 0, None
+        cutoff = last_date.date()
+        kept: list[ImportRow] = []
+        skipped = 0
+        for row in rows:
+            if row.transaction_date.date() <= cutoff:
+                skipped += 1
+            else:
+                kept.append(row)
+        return kept, skipped, last_date
+
+    def _preview_parsed(
+        self, parsed: ParsedCsv, file_name: str, only_after_last: bool = True
+    ) -> ImportPreviewResponse:
         existing_keys = self._existing_ledger_keys()
-        rows_to_create = [row for row in parsed.rows if natural_key(row) not in existing_keys]
+        gated_rows, skipped_before_last, last_date = self._gate_rows_to_after_last(
+            parsed.rows, only_after_last
+        )
+        rows_to_create = [row for row in gated_rows if natural_key(row) not in existing_keys]
 
         existing_locations = self._location_by_name()
         existing_budgets = self._budget_by_name()
@@ -536,24 +577,44 @@ class LedgerService:
             file_name=file_name,
             total_rows=len(parsed.rows) + len(parsed.zero_row_numbers),
             rows_to_create=len(rows_to_create),
-            rows_to_skip_duplicates=len(parsed.rows) - len(rows_to_create),
+            rows_to_skip_duplicates=len(gated_rows) - len(rows_to_create),
+            rows_to_skip_before_last=skipped_before_last,
             rows_to_skip_zero=len(parsed.zero_row_numbers),
+            last_transaction_date=last_date,
             invalid_rows=[CsvRowIssue(row_number=issue.row_number, reason=issue.reason) for issue in parsed.issues],
             existing_locations=existing_location_plans,
             new_locations=new_location_plans,
             budgets_to_create=budgets_to_create,
         )
 
-    def import_csv(self, content: bytes, location_types: dict[str, str] | None = None) -> ImportResult:
-        return self._import_parsed(self._parse_csv(content), location_types)
+    def import_csv(
+        self,
+        content: bytes,
+        location_types: dict[str, str] | None = None,
+        only_after_last: bool = True,
+    ) -> ImportResult:
+        return self._import_parsed(self._parse_csv(content), location_types, only_after_last)
 
-    def import_money_manager(self, content: bytes, location_types: dict[str, str] | None = None) -> ImportResult:
-        return self._import_parsed(self._parse_money_manager(content), location_types)
+    def import_money_manager(
+        self,
+        content: bytes,
+        location_types: dict[str, str] | None = None,
+        only_after_last: bool = True,
+    ) -> ImportResult:
+        return self._import_parsed(self._parse_money_manager(content), location_types, only_after_last)
 
-    def _import_parsed(self, parsed: ParsedCsv, location_types: dict[str, str] | None = None) -> ImportResult:
+    def _import_parsed(
+        self,
+        parsed: ParsedCsv,
+        location_types: dict[str, str] | None = None,
+        only_after_last: bool = True,
+    ) -> ImportResult:
         existing_keys = self._existing_ledger_keys()
-        rows_to_create = [row for row in parsed.rows if natural_key(row) not in existing_keys]
-        duplicates_skipped = len(parsed.rows) - len(rows_to_create)
+        gated_rows, skipped_before_last, last_date = self._gate_rows_to_after_last(
+            parsed.rows, only_after_last
+        )
+        rows_to_create = [row for row in gated_rows if natural_key(row) not in existing_keys]
+        duplicates_skipped = len(gated_rows) - len(rows_to_create)
 
         resolved_types: dict[str, LocationType] = {}
         location_types = location_types or {}
@@ -633,8 +694,10 @@ class LedgerService:
         return ImportResult(
             created=created,
             skipped_duplicates=duplicates_skipped,
+            skipped_before_last=skipped_before_last,
             skipped_zero=len(parsed.zero_row_numbers),
             failed=[CsvRowIssue(row_number=issue.row_number, reason=issue.reason) for issue in parsed.issues] + failed,
             created_locations=created_locations,
             created_budgets=created_budgets,
+            last_transaction_date=last_date,
         )

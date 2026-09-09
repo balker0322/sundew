@@ -270,7 +270,9 @@ class ImportPreviewResponse(BaseModel):
     total_rows: int
     rows_to_create: int
     rows_to_skip_duplicates: int
+    rows_to_skip_before_last: int = 0
     rows_to_skip_zero: int
+    last_transaction_date: datetime | None = None
     invalid_rows: list[CsvRowIssue]
     existing_locations: list[ExistingLocationPlan]
     new_locations: list[NewLocationPlan]
@@ -280,7 +282,9 @@ class ImportPreviewResponse(BaseModel):
 class ImportResult(BaseModel):
     created: int
     skipped_duplicates: int
+    skipped_before_last: int = 0
     skipped_zero: int
     failed: list[CsvRowIssue]
     created_locations: list[str]
     created_budgets: list[str]
+    last_transaction_date: datetime | None = None

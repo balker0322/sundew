@@ -19,7 +19,9 @@ const PREVIEW: ImportPreview = {
   total_rows: 2,
   rows_to_create: 2,
   rows_to_skip_duplicates: 0,
+  rows_to_skip_before_last: 0,
   rows_to_skip_zero: 0,
+  last_transaction_date: null,
   invalid_rows: [],
   existing_locations: [],
   new_locations: [
@@ -32,10 +34,12 @@ const PREVIEW: ImportPreview = {
 const RESULT: ImportResult = {
   created: 2,
   skipped_duplicates: 0,
+  skipped_before_last: 0,
   skipped_zero: 0,
   failed: [],
   created_locations: ["Gcash", "Expense"],
   created_budgets: ["Weekly Budget"],
+  last_transaction_date: null,
 };
 
 describe("api CSV helpers", () => {
@@ -76,9 +80,21 @@ describe("api CSV helpers", () => {
     expect(init.method).toBe("POST");
     const form = init.body as FormData;
     expect(form.get("file")).toBe(file);
+    expect(form.get("only_after_last")).toBe("true");
     const headers = new Headers(init.headers);
     expect(headers.get("content-type")).toBeNull(); // multipart boundary is auto-set
     expect(headers.get("Authorization")).toBe("Bearer stored-token");
+  });
+
+  it("forwards an only_after_last=false flag when requested", async () => {
+    fetchMock.mockResolvedValue(responseWith(PREVIEW, "application/json"));
+    const file = new File(["csv"], "migration.csv", { type: "text/csv" });
+
+    await api.previewTransactionsImport(file, false);
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const form = init.body as FormData;
+    expect(form.get("only_after_last")).toBe("false");
   });
 
   it("sends chosen location types alongside the file on commit", async () => {
@@ -93,6 +109,7 @@ describe("api CSV helpers", () => {
     expect(url).toBe(`${API_BASE_URL}/transactions/import`);
     const form = init.body as FormData;
     expect(form.get("file")).toBe(file);
+    expect(form.get("only_after_last")).toBe("true");
     expect(JSON.parse(String(form.get("location_types")))).toEqual({
       Gcash: "internal",
       Expense: "expense",
@@ -121,6 +138,7 @@ describe("api CSV helpers", () => {
     expect(init.method).toBe("POST");
     const form = init.body as FormData;
     expect(form.get("file")).toBe(file);
+    expect(form.get("only_after_last")).toBe("true");
   });
 
   it("commits xlsx through the Money Manager import endpoint", async () => {
@@ -133,6 +151,7 @@ describe("api CSV helpers", () => {
     expect(url).toBe(`${API_BASE_URL}/transactions/import/money-manager`);
     const form = init.body as FormData;
     expect(form.get("file")).toBe(file);
+    expect(form.get("only_after_last")).toBe("true");
     expect(JSON.parse(String(form.get("location_types")))).toEqual({ Gcash: "internal" });
   });
 });

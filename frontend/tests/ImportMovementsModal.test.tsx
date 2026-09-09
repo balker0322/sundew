@@ -9,7 +9,9 @@ const PREVIEW: ImportPreview = {
   total_rows: 2,
   rows_to_create: 2,
   rows_to_skip_duplicates: 0,
+  rows_to_skip_before_last: 0,
   rows_to_skip_zero: 0,
+  last_transaction_date: null,
   invalid_rows: [],
   existing_locations: [],
   new_locations: [
@@ -23,10 +25,12 @@ const PREVIEW: ImportPreview = {
 const RESULT: ImportResult = {
   created: 2,
   skipped_duplicates: 0,
+  skipped_before_last: 0,
   skipped_zero: 0,
   failed: [],
   created_locations: ["Gcash", "Expense"],
   created_budgets: ["Weekly Budget"],
+  last_transaction_date: null,
 };
 
 describe("ImportMovementsModal", () => {
@@ -47,7 +51,7 @@ describe("ImportMovementsModal", () => {
     expect(input).not.toBeNull();
     fireEvent.change(input as HTMLInputElement, { target: { files: [file] } });
 
-    await waitFor(() => expect(previewSpy).toHaveBeenCalledWith(file));
+    await waitFor(() => expect(previewSpy).toHaveBeenCalledWith(file, true));
     expect(screen.getByText(/2 to import/i)).toBeInTheDocument();
     expect(screen.getByText(/Weekly Budget, Payroll/i)).toBeInTheDocument();
     expect(screen.getByLabelText("Type for Gcash")).toHaveValue("internal");
@@ -58,11 +62,15 @@ describe("ImportMovementsModal", () => {
     fireEvent.click(screen.getByRole("button", { name: /import 2 movements/i }));
 
     await waitFor(() =>
-      expect(importSpy).toHaveBeenCalledWith(file, {
-        Gcash: "internal",
-        Expense: "expense",
-        Income: "internal",
-      }),
+      expect(importSpy).toHaveBeenCalledWith(
+        file,
+        {
+          Gcash: "internal",
+          Expense: "expense",
+          Income: "internal",
+        },
+        true,
+      ),
     );
     expect(onImported).toHaveBeenCalled();
     expect(await screen.findByText(/created 2 movements/i)).toBeInTheDocument();
@@ -90,6 +98,46 @@ describe("ImportMovementsModal", () => {
     expect(screen.getByText("Row 4: invalid AMOUNT")).toBeInTheDocument();
     const button = screen.getByRole("button", { name: /import 1 movement/i });
     expect(button).toBeEnabled();
+  });
+
+  it("shows the before-last notice and re-previews when the toggle is turned off", async () => {
+    const gatedPreview: ImportPreview = {
+      ...PREVIEW,
+      file_name: "migration.csv",
+      rows_to_create: 1,
+      rows_to_skip_duplicates: 0,
+      rows_to_skip_before_last: 2,
+      last_transaction_date: "2024-06-23T00:00:00.000Z",
+      new_locations: [],
+      budgets_to_create: [],
+    };
+    const fullPreview: ImportPreview = {
+      ...PREVIEW,
+      rows_to_create: 3,
+      rows_to_skip_before_last: 0,
+      last_transaction_date: null,
+    };
+    const previewSpy = vi
+      .spyOn(api, "previewTransactionsImport")
+      .mockResolvedValueOnce(gatedPreview)
+      .mockResolvedValueOnce(fullPreview);
+    const importSpy = vi.spyOn(api, "importTransactions").mockResolvedValue(RESULT);
+
+    render(<ImportMovementsModal onClose={vi.fn()} onImported={vi.fn()} />);
+
+    expect(screen.getByRole("checkbox", { name: /only import movements after my last recorded one/i })).toBeChecked();
+
+    const input = screen.getByText(/choose a csv file/i).closest("label")?.querySelector("input[type='file']");
+    fireEvent.change(input as HTMLInputElement, { target: { files: [file] } });
+
+    expect(await screen.findByText(/will be skipped to keep the import from duplicating old history/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /import 1 movement/i })).toBeEnabled();
+    expect(previewSpy).toHaveBeenNthCalledWith(1, file, true);
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /only import movements after my last recorded one/i }));
+    await waitFor(() => expect(previewSpy).toHaveBeenNthCalledWith(2, file, false));
+    expect(await screen.findByRole("button", { name: /import 3 movements/i })).toBeEnabled();
+    expect(importSpy).not.toHaveBeenCalled();
   });
 
   it("disables importing when there is nothing to create", async () => {

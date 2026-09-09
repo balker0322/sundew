@@ -172,6 +172,29 @@ script's semantics:
   preview), and existing movements are skipped — importing the same workbook
   again is a no-op.
 
+## "Only after last" import gate
+
+Both importers (CSV and Money Manager) share an **append-only gate** that is
+**on by default**. When enabled, the preview and commit only consider rows
+dated *strictly after* the user's latest recorded transaction:
+
+- Rows dated **on or before** the latest transaction day are dropped and
+  reported in a separate `rows_to_skip_before_last` bucket (preview shows an
+  amber notice with the reference date, and the result summary reports the
+  count).
+- The whole last calendar day is excluded, so re-importing a period file that
+  overlaps your ledger never recreates or alters old history — even rows whose
+  note/amount changed locally.
+- An empty ledger has no reference date, so the gate is a no-op and the whole
+  file imports.
+- Turn the toggle **off** in the import dialog to import a full file, relying
+  on the natural-key duplicate skip described above.
+
+The flag travels as `only_after_last=true|false` on the `/import/preview` and
+`/import` form payloads (default `true`); responses expose the counts via
+`rows_to_skip_before_last` / `skipped_before_last` and the reference date via
+`last_transaction_date`.
+
 ## Name cleaning
 
 Location and budget names are normalised on create, rename and CSV import:
@@ -243,10 +266,10 @@ npm run dev
 ## Tests
 
 ```bash
-# Backend (110 tests, hermetic — no PocketBase needed)
+# Backend (117 tests, hermetic — no PocketBase needed)
 cd backend && uv run pytest
 
-# Frontend (52 tests)
+# Frontend (54 tests)
 cd frontend && npm test        # or: npx vitest run
 ```
 

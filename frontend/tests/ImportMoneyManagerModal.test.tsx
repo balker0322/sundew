@@ -9,7 +9,9 @@ const PREVIEW: ImportPreview = {
   total_rows: 3,
   rows_to_create: 2,
   rows_to_skip_duplicates: 1,
+  rows_to_skip_before_last: 0,
   rows_to_skip_zero: 0,
+  last_transaction_date: null,
   invalid_rows: [],
   existing_locations: [],
   new_locations: [
@@ -22,10 +24,12 @@ const PREVIEW: ImportPreview = {
 const RESULT: ImportResult = {
   created: 2,
   skipped_duplicates: 1,
+  skipped_before_last: 0,
   skipped_zero: 0,
   failed: [],
   created_locations: ["Gcash", "Expense"],
   created_budgets: ["Weekly Budget"],
+  last_transaction_date: null,
 };
 
 describe("ImportMovementsModal money-manager variant", () => {
@@ -52,7 +56,7 @@ describe("ImportMovementsModal money-manager variant", () => {
     expect(input).not.toBeNull();
     fireEvent.change(input as HTMLInputElement, { target: { files: [file] } });
 
-    await waitFor(() => expect(previewSpy).toHaveBeenCalledWith(file));
+    await waitFor(() => expect(previewSpy).toHaveBeenCalledWith(file, true));
     expect(screen.getByText(/2 to import/i)).toBeInTheDocument();
     expect(screen.getByText(/1 already present/i)).toBeInTheDocument();
     expect(screen.getByLabelText("Type for Gcash")).toHaveValue("internal");
@@ -60,7 +64,11 @@ describe("ImportMovementsModal money-manager variant", () => {
     fireEvent.click(screen.getByRole("button", { name: /import 2 movements/i }));
 
     await waitFor(() =>
-      expect(importSpy).toHaveBeenCalledWith(file, { Gcash: "internal", Expense: "expense" }),
+      expect(importSpy).toHaveBeenCalledWith(
+        file,
+        { Gcash: "internal", Expense: "expense" },
+        true,
+      ),
     );
     expect(onImported).toHaveBeenCalled();
     expect(await screen.findByText(/created 2 movements/i)).toBeInTheDocument();

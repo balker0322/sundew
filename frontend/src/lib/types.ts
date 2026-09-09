@@ -123,7 +123,9 @@ export interface ImportPreview {
   total_rows: number;
   rows_to_create: number;
   rows_to_skip_duplicates: number;
+  rows_to_skip_before_last: number;
   rows_to_skip_zero: number;
+  last_transaction_date: string | null;
   invalid_rows: CsvRowIssue[];
   existing_locations: ExistingLocationPlan[];
   new_locations: NewLocationPlan[];
@@ -133,8 +135,10 @@ export interface ImportPreview {
 export interface ImportResult {
   created: number;
   skipped_duplicates: number;
+  skipped_before_last: number;
   skipped_zero: number;
   failed: CsvRowIssue[];
   created_locations: string[];
   created_budgets: string[];
+  last_transaction_date: string | null;
 }

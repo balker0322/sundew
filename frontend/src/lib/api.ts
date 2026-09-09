@@ -145,28 +145,40 @@ export const api = {
   exportTransactionsCsv(): Promise<string> {
     return rawFetch("/transactions/export", { method: "GET" }).then((response) => response.text());
   },
-  previewTransactionsImport(file: File): Promise<ImportPreview> {
+  previewTransactionsImport(file: File, onlyAfterLast = true): Promise<ImportPreview> {
     const form = new FormData();
     form.append("file", file);
+    form.append("only_after_last", String(onlyAfterLast));
     return upload<ImportPreview>("/transactions/import/preview", form);
   },
-  importTransactions(file: File, locationTypes: Record<string, LocationType>): Promise<ImportResult> {
+  importTransactions(
+    file: File,
+    locationTypes: Record<string, LocationType>,
+    onlyAfterLast = true,
+  ): Promise<ImportResult> {
     const form = new FormData();
     form.append("file", file);
+    form.append("only_after_last", String(onlyAfterLast));
     const names = Object.keys(locationTypes);
     if (names.length > 0) form.append("location_types", JSON.stringify(locationTypes));
     return upload<ImportResult>("/transactions/import", form);
   },
 
   // ---- Money Manager workbook import -------------------------------------
-  previewMoneyManagerImport(file: File): Promise<ImportPreview> {
+  previewMoneyManagerImport(file: File, onlyAfterLast = true): Promise<ImportPreview> {
     const form = new FormData();
     form.append("file", file);
+    form.append("only_after_last", String(onlyAfterLast));
     return upload<ImportPreview>("/transactions/import/money-manager/preview", form);
   },
-  importMoneyManager(file: File, locationTypes: Record<string, LocationType>): Promise<ImportResult> {
+  importMoneyManager(
+    file: File,
+    locationTypes: Record<string, LocationType>,
+    onlyAfterLast = true,
+  ): Promise<ImportResult> {
     const form = new FormData();
     form.append("file", file);
+    form.append("only_after_last", String(onlyAfterLast));
     const names = Object.keys(locationTypes);
     if (names.length > 0) form.append("location_types", JSON.stringify(locationTypes));
     return upload<ImportResult>("/transactions/import/money-manager", form);

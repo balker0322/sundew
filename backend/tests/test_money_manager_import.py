@@ -120,6 +120,41 @@ def _service(pb) -> LedgerService:
     return LedgerService(client=pb, user_id=USER_ID)
 
 
+def test_money_manager_gate_only_after_last_by_default(pb) -> None:
+    pb.seed(
+        "transactions",
+        id="existing",
+        user=USER_ID,
+        amount=50.0,
+        transaction_date="2025-05-15 00:00:00.000Z",
+        source_location="loc-expense",
+        source_budget="bud-weekly",
+        destination_location="loc-expense",
+        destination_budget="bud-weekly",
+        description="alfamart",
+    )
+    expense = (
+        "2025-05-14",
+        "Gcash",
+        "Weekly Budget",
+        None,
+        "alfamart",
+        50.0,
+        "Exp.",
+    )
+    content = _xlsx_bytes(expense)
+    service = _service(pb)
+
+    preview = service.money_manager_preview(content, "2025-05.xlsx")
+    assert preview.rows_to_skip_before_last == 1
+    assert preview.rows_to_create == 0
+    assert preview.last_transaction_date.date().isoformat() == "2025-05-15"
+
+    result = service.import_money_manager(content)
+    assert result.created == 0
+    assert result.skipped_before_last == 1
+
+
 def test_money_manager_preview_lists_nodes_to_create(pb) -> None:
     content = _xlsx_bytes(
         (None, *EXPENSE_ROW),
@@ -162,9 +197,11 @@ def test_money_manager_import_creates_nodes_and_transactions(pb) -> None:
     assert transaction_count == 3
 
     # Re-importing the same workbook is a no-op thanks to the natural key.
-    second = service.import_money_manager(content)
+    # The date gate is disabled so duplicate detection is what's exercised.
+    second = service.import_money_manager(content, only_after_last=False)
     assert second.created == 0
     assert second.skipped_duplicates == 3
+    assert second.skipped_before_last == 0
     assert len(pb.collection("transactions").get_full_list()) == 3
 
 
@@ -178,9 +215,11 @@ def test_money_manager_import_pairs_with_csv_duplicate_detection(pb) -> None:
     service.import_csv(csv_content)
 
     xlsx_content = _xlsx_bytes((None, *EXPENSE_ROW))
-    result = service.import_money_manager(xlsx_content)
+    # Disable the date gate so the cross-format natural-key match is what runs.
+    result = service.import_money_manager(xlsx_content, only_after_last=False)
     assert result.created == 0
     assert result.skipped_duplicates == 1
+    assert result.skipped_before_last == 0
 
 
 def test_money_manager_import_rejects_bad_file_via_api(api_client) -> None:

@@ -48,6 +48,13 @@ function countSummary(preview: ImportPreview): string {
   return parts.length > 0 ? parts.join(", ") : "Nothing to import";
 }
 
+function formatCutoffDate(value: string | null): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+}
+
 export function ImportMovementsModal({
   onClose,
   onImported,
@@ -60,31 +67,32 @@ export function ImportMovementsModal({
   const meta = VARIANT_META[variant];
   const isMoneyManager = variant === "money-manager";
 
-  const previewFile = (file: File): Promise<ImportPreview> =>
-    isMoneyManager ? api.previewMoneyManagerImport(file) : api.previewTransactionsImport(file);
-  const importFile = (file: File, overrides: Record<string, LocationType>): Promise<ImportResult> =>
-    isMoneyManager ? api.importMoneyManager(file, overrides) : api.importTransactions(file, overrides);
+  const previewFile = (file: File, onlyAfterLast: boolean): Promise<ImportPreview> =>
+    isMoneyManager
+      ? api.previewMoneyManagerImport(file, onlyAfterLast)
+      : api.previewTransactionsImport(file, onlyAfterLast);
+  const importFile = (
+    file: File,
+    overrides: Record<string, LocationType>,
+    onlyAfterLast: boolean,
+  ): Promise<ImportResult> =>
+    isMoneyManager
+      ? api.importMoneyManager(file, overrides, onlyAfterLast)
+      : api.importTransactions(file, overrides, onlyAfterLast);
 
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [overrides, setOverrides] = useState<Record<string, LocationType>>({});
   const [result, setResult] = useState<ImportResult | null>(null);
+  const [onlyAfterLast, setOnlyAfterLast] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const selected = event.target.files?.[0] ?? null;
-    event.target.value = "";
-    if (!selected) return;
-
-    setFile(selected);
-    setResult(null);
-    setPreview(null);
-    setOverrides({});
-    setError(null);
+  const runPreview = async (selected: File, flag: boolean = onlyAfterLast) => {
     setBusy(true);
+    setError(null);
     try {
-      const next = await previewFile(selected);
+      const next = await previewFile(selected, flag);
       setPreview(next);
       setOverrides(
         Object.fromEntries(next.new_locations.map((location) => [location.name, location.suggested_type])),
@@ -96,12 +104,32 @@ export function ImportMovementsModal({
     }
   };
 
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = event.target.files?.[0] ?? null;
+    event.target.value = "";
+    if (!selected) return;
+
+    setFile(selected);
+    setResult(null);
+    setPreview(null);
+    setOverrides({});
+    setError(null);
+    await runPreview(selected);
+  };
+
+  const toggleOnlyAfterLast = async (enabled: boolean) => {
+    setOnlyAfterLast(enabled);
+    if (file && preview) {
+      await runPreview(file, enabled);
+    }
+  };
+
   const commit = async () => {
     if (!file || !preview) return;
     setBusy(true);
     setError(null);
     try {
-      const next = await importFile(file, overrides);
+      const next = await importFile(file, overrides, onlyAfterLast);
       setResult(next);
       onImported();
     } catch (err) {
@@ -162,11 +190,37 @@ export function ImportMovementsModal({
           </div>
         ) : null}
 
+        {!result ? (
+          <label className="mt-2 flex items-start gap-2 text-sm text-slate-600">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600"
+              checked={onlyAfterLast}
+              disabled={busy}
+              onChange={(event) => void toggleOnlyAfterLast(event.target.checked)}
+            />
+            <span>
+              Only import movements after my last recorded one
+              <span className="block text-xs text-slate-400">
+                Rows on or before your latest transaction are skipped so old history is never re-imported.
+              </span>
+            </span>
+          </label>
+        ) : null}
+
         {preview && !result ? (
           <div className="space-y-5">
             <p className="text-sm text-slate-600">
               <span className="font-medium">{preview.file_name}</span> — {countSummary(preview)}.
             </p>
+
+            {preview.rows_to_skip_before_last > 0 ? (
+              <div className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 ring-1 ring-inset ring-amber-200">
+                {preview.rows_to_skip_before_last} row{preview.rows_to_skip_before_last === 1 ? " is" : "s are"} on or
+                before {formatCutoffDate(preview.last_transaction_date) || "your last transaction"} and will be skipped
+                to keep the import from duplicating old history. Turn the toggle off to import everything.
+              </div>
+            ) : null}
 
             {preview.invalid_rows.length > 0 ? (
               <div className="space-y-1">
@@ -244,6 +298,9 @@ export function ImportMovementsModal({
             </div>
             <p className="text-xs text-slate-500">
               {result.skipped_duplicates > 0 ? `${result.skipped_duplicates} duplicate(s) skipped. ` : ""}
+              {result.skipped_before_last > 0
+                ? `${result.skipped_before_last} row(s) skipped as on/before ${formatCutoffDate(result.last_transaction_date) || "your last transaction"}. `
+                : ""}
               {result.skipped_zero > 0 ? `${result.skipped_zero} zero-amount row(s) skipped. ` : ""}
               {result.failed.length > 0 ? `${result.failed.length} row(s) failed.` : ""}
             </p>
