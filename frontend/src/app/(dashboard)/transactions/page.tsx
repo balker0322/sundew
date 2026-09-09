@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Spinner } from "@/components/ui/button";
-import { Card, ErrorBanner, Input, Select } from "@/components/ui/field";
+import { Card, ErrorBanner, Field, Input, Select } from "@/components/ui/field";
 import { TransactionForm } from "@/components/forms/TransactionForm";
 import { ImportMovementsModal } from "@/components/forms/ImportMovementsModal";
 import { api } from "@/lib/api";
@@ -136,7 +136,27 @@ export default function TransactionsPage(): JSX.Element {
     [filteredAndSorted, page, pageSize],
   );
 
+  const hasActiveFilters = useMemo(
+    () =>
+      query.trim() !== "" ||
+      flow !== "all" ||
+      locationId !== "all" ||
+      budgetId !== "all" ||
+      dateFrom !== "" ||
+      dateTo !== "",
+    [query, flow, locationId, budgetId, dateFrom, dateTo],
+  );
+
   const canOpenForm = locations.length > 0 && budgets.length > 0;
+
+  const clearFilters = () => {
+    setQuery("");
+    setFlow("all");
+    setLocationId("all");
+    setBudgetId("all");
+    setDateFrom("");
+    setDateTo("");
+  };
 
   const removeTransaction = async (transaction: TransactionRecord) => {
     if (!window.confirm("Delete this movement? This cannot be undone.")) return;
@@ -177,7 +197,7 @@ export default function TransactionsPage(): JSX.Element {
           <h1 className="text-xl font-semibold text-slate-900">Transactions</h1>
           <p className="text-sm text-slate-500">Atomic double-entry movements</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" onClick={() => void exportCsv()} loading={exporting} title="Download all movements as a CSV file">
             Export CSV
           </Button>
@@ -225,195 +245,232 @@ export default function TransactionsPage(): JSX.Element {
         </Card>
       ) : (
         <>
-          <Card className="space-y-3">
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-6">
-              <div className="md:col-span-2">
-                <Input
-                  type="search"
-                  placeholder="Search description, accounts, budgets…"
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  aria-label="Search transactions"
-                />
+          <Card>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-800">Filters</h2>
+                <p className="text-xs text-slate-500">Narrow the list to the movements you care about.</p>
               </div>
-              <Select value={flow} onChange={(event) => setFlow(event.target.value as FlowFilter)} aria-label="Filter by flow">
-                {FLOW_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </Select>
-              <Select
-                value={locationId}
-                onChange={(event) => setLocationId(event.target.value)}
-                aria-label="Filter by location"
-              >
-                <option value="all">All locations</option>
-                {locationFilterOptions.map((location) => (
-                  <option key={location.id} value={location.id}>
-                    {location.name}
-                  </option>
-                ))}
-              </Select>
-              <Select
-                value={budgetId}
-                onChange={(event) => setBudgetId(event.target.value)}
-                aria-label="Filter by budget"
-              >
-                <option value="all">All budgets</option>
-                {budgetFilterOptions.map((budget) => (
-                  <option key={budget.id} value={budget.id}>
-                    {budget.name}
-                  </option>
-                ))}
-              </Select>
-              <Input
-                type="date"
-                value={dateFrom}
-                max={dateTo || undefined}
-                onChange={(event) => setDateFrom(event.target.value)}
-                aria-label="From date"
-                title="From date"
-              />
-              <Input
-                type="date"
-                value={dateTo}
-                min={dateFrom || undefined}
-                onChange={(event) => setDateTo(event.target.value)}
-                aria-label="To date"
-                title="To date"
-              />
-              <Select
-                value={sort}
-                onChange={(event) => setSort(event.target.value as SortDirection)}
-                aria-label="Sort order"
-              >
-                <option value="newest">Newest first</option>
-                <option value="oldest">Oldest first</option>
-              </Select>
+              <div className="flex items-center gap-3">
+                {pageInfo.total !== transactions.length ? (
+                  <span className="text-xs text-slate-500">
+                    Showing {pageInfo.total} of {transactions.length} movements
+                  </span>
+                ) : null}
+                {hasActiveFilters ? (
+                  <Button variant="ghost" size="sm" onClick={clearFilters}>
+                    Clear filters
+                  </Button>
+                ) : null}
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
-              <label className="flex items-center gap-2 text-xs text-slate-500">
-                Rows per page
-                <Select
-                  value={pageSize}
-                  onChange={(event) => setPageSize(Number(event.target.value))}
-                  className="w-auto py-1 text-xs"
-                  aria-label="Rows per page"
-                >
-                  {PAGE_SIZES.map((size) => (
-                    <option key={size} value={size}>
-                      {size}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-              <p className="text-xs text-slate-500">
-                Showing {shownFrom}–{pageInfo.pageEnd} of {pageInfo.total}
-              </p>
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={page <= 1}
-                  onClick={() => setPage((current) => Math.max(1, current - 1))}
-                >
-                  Previous
-                </Button>
-                <span className="px-2 text-xs text-slate-500">
-                  Page {pageInfo.page} of {pageInfo.pageCount}
-                </span>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={page >= pageInfo.pageCount}
-                  onClick={() => setPage((current) => Math.min(pageInfo.pageCount, current + 1))}
-                >
-                  Next
-                </Button>
+            <div className="mt-5 space-y-4">
+              <Field label="Search" htmlFor="filter_query">
+                <Input
+                  id="filter_query"
+                  type="search"
+                  placeholder="Search descriptions, accounts or budgets…"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </Field>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <Field label="Flow" htmlFor="filter_flow">
+                  <Select id="filter_flow" value={flow} onChange={(event) => setFlow(event.target.value as FlowFilter)}>
+                    {FLOW_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Location" htmlFor="filter_location">
+                  <Select id="filter_location" value={locationId} onChange={(event) => setLocationId(event.target.value)}>
+                    <option value="all">All locations</option>
+                    {locationFilterOptions.map((location) => (
+                      <option key={location.id} value={location.id}>
+                        {location.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Budget" htmlFor="filter_budget">
+                  <Select id="filter_budget" value={budgetId} onChange={(event) => setBudgetId(event.target.value)}>
+                    <option value="all">All budgets</option>
+                    {budgetFilterOptions.map((budget) => (
+                      <option key={budget.id} value={budget.id}>
+                        {budget.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Sort by" htmlFor="filter_sort">
+                  <Select id="filter_sort" value={sort} onChange={(event) => setSort(event.target.value as SortDirection)}>
+                    <option value="newest">Date · newest first</option>
+                    <option value="oldest">Date · oldest first</option>
+                  </Select>
+                </Field>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <Field label="From date" htmlFor="filter_from">
+                  <Input
+                    id="filter_from"
+                    type="date"
+                    value={dateFrom}
+                    max={dateTo || undefined}
+                    onChange={(event) => setDateFrom(event.target.value)}
+                  />
+                </Field>
+                <Field label="To date" htmlFor="filter_to">
+                  <Input
+                    id="filter_to"
+                    type="date"
+                    value={dateTo}
+                    min={dateFrom || undefined}
+                    onChange={(event) => setDateTo(event.target.value)}
+                  />
+                </Field>
+                <div className="sm:col-span-2 xl:col-span-2" />
               </div>
             </div>
           </Card>
 
           <Card className="p-0">
             {pageInfo.rows.length === 0 ? (
-              <p className="py-12 text-center text-sm text-slate-400">No movements match your filters.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-400">
-                      <th className="px-5 py-3 font-medium">Date</th>
-                      <th className="px-5 py-3 font-medium">Flow</th>
-                      <th className="px-5 py-3 font-medium">Description</th>
-                      <th className="px-5 py-3 text-right font-medium">Amount</th>
-                      <th className="px-5 py-3 text-right font-medium">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {pageInfo.rows.map((transaction) => {
-                      const sourceLocation = nameByLocationId.get(transaction.source_location);
-                      const destinationLocation = nameByLocationId.get(transaction.destination_location);
-                      const sourceBudget = nameByBudgetId.get(transaction.source_budget);
-                      const destinationBudget = nameByBudgetId.get(transaction.destination_budget);
-                      const kind = movementKind(transaction, nameByLocationId);
-
-                      return (
-                        <tr key={transaction.id} className="hover:bg-slate-50">
-                          <td className="whitespace-nowrap px-5 py-3 text-slate-600">
-                            {formatDate(transaction.transaction_date)}
-                          </td>
-                          <td className="px-5 py-3">
-                            <div className="flex items-center gap-2">
-                              <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium capitalize", KIND_STYLES[kind])}>
-                                {kind}
-                              </span>
-                              <span className="text-slate-700">
-                                {sourceLocation?.name ?? "?"}
-                                <span className="mx-1 text-slate-400">→</span>
-                                {destinationLocation?.name ?? "?"}
-                              </span>
-                            </div>
-                            <span className="mt-0.5 block text-xs text-slate-400">
-                              {sourceBudget?.name ?? "?"} / {destinationBudget?.name ?? "?"}
-                            </span>
-                          </td>
-                          <td className="max-w-[220px] truncate px-5 py-3 text-slate-500">
-                            {transaction.description || "—"}
-                          </td>
-                          <td
-                            className={cn(
-                              "whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums",
-                              kind === "income"
-                                ? "text-emerald-600"
-                                : kind === "expense"
-                                  ? "text-rose-600"
-                                  : "text-slate-700",
-                            )}
-                          >
-                            {formatMoney(transaction.amount)}
-                          </td>
-                          <td className="whitespace-nowrap px-5 py-3 text-right">
-                            <button
-                              className="text-xs font-medium text-slate-500 transition hover:text-indigo-600"
-                              onClick={() => setEditingTransaction(transaction)}
-                            >
-                              Edit
-                            </button>
-                            <button
-                              className="ml-3 text-xs font-medium text-slate-400 transition hover:text-red-600"
-                              onClick={() => void removeTransaction(transaction)}
-                            >
-                              Delete
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+              <div className="px-5 py-16 text-center">
+                <p className="text-sm font-medium text-slate-600">No movements match your filters.</p>
+                {hasActiveFilters ? (
+                  <Button variant="secondary" size="sm" className="mt-4" onClick={clearFilters}>
+                    Clear filters
+                  </Button>
+                ) : null}
               </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
+                  <span className="text-xs text-slate-500">
+                    Showing {shownFrom}–{pageInfo.pageEnd} of {pageInfo.total}
+                  </span>
+                  <label className="flex items-center gap-2 text-xs text-slate-500">
+                    Rows per page
+                    <Select
+                      value={pageSize}
+                      onChange={(event) => setPageSize(Number(event.target.value))}
+                      className="w-auto py-1 text-xs"
+                      aria-label="Rows per page"
+                    >
+                      {PAGE_SIZES.map((size) => (
+                        <option key={size} value={size}>
+                          {size}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-400">
+                        <th className="px-5 py-3 font-medium">Date</th>
+                        <th className="px-5 py-3 font-medium">Flow</th>
+                        <th className="px-5 py-3 font-medium">Description</th>
+                        <th className="px-5 py-3 text-right font-medium">Amount</th>
+                        <th className="px-5 py-3 text-right font-medium">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {pageInfo.rows.map((transaction) => {
+                        const sourceLocation = nameByLocationId.get(transaction.source_location);
+                        const destinationLocation = nameByLocationId.get(transaction.destination_location);
+                        const sourceBudget = nameByBudgetId.get(transaction.source_budget);
+                        const destinationBudget = nameByBudgetId.get(transaction.destination_budget);
+                        const kind = movementKind(transaction, nameByLocationId);
+
+                        return (
+                          <tr key={transaction.id} className="hover:bg-slate-50">
+                            <td className="whitespace-nowrap px-5 py-3 text-slate-600">
+                              {formatDate(transaction.transaction_date)}
+                            </td>
+                            <td className="px-5 py-3">
+                              <div className="flex items-center gap-2">
+                                <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium capitalize", KIND_STYLES[kind])}>
+                                  {kind}
+                                </span>
+                                <span className="text-slate-700">
+                                  {sourceLocation?.name ?? "?"}
+                                  <span className="mx-1 text-slate-400">→</span>
+                                  {destinationLocation?.name ?? "?"}
+                                </span>
+                              </div>
+                              <span className="mt-0.5 block text-xs text-slate-400">
+                                {sourceBudget?.name ?? "?"} / {destinationBudget?.name ?? "?"}
+                              </span>
+                            </td>
+                            <td className="max-w-[220px] truncate px-5 py-3 text-slate-500">
+                              {transaction.description || "—"}
+                            </td>
+                            <td
+                              className={cn(
+                                "whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums",
+                                kind === "income"
+                                  ? "text-emerald-600"
+                                  : kind === "expense"
+                                    ? "text-rose-600"
+                                    : "text-slate-700",
+                              )}
+                            >
+                              {formatMoney(transaction.amount)}
+                            </td>
+                            <td className="whitespace-nowrap px-5 py-3 text-right">
+                              <div className="inline-flex items-center justify-end gap-3">
+                                <button
+                                  className="text-xs font-medium text-slate-500 transition hover:text-indigo-600"
+                                  onClick={() => setEditingTransaction(transaction)}
+                                  title="Edit this movement"
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  className="text-xs font-medium text-rose-500 transition hover:text-rose-700"
+                                  onClick={() => void removeTransaction(transaction)}
+                                  title="Delete this movement"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="flex items-center justify-center gap-1 border-t border-slate-200 px-5 py-3 sm:justify-end">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={page <= 1}
+                    onClick={() => setPage((current) => Math.max(1, current - 1))}
+                  >
+                    Previous
+                  </Button>
+                  <span className="px-2 text-xs text-slate-500">
+                    Page {pageInfo.page} of {pageInfo.pageCount}
+                  </span>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={page >= pageInfo.pageCount}
+                    onClick={() => setPage((current) => Math.min(pageInfo.pageCount, current + 1))}
+                  >
+                    Next
+                  </Button>
+                </div>
+              </>
             )}
           </Card>
         </>
