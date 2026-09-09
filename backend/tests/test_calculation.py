@@ -160,16 +160,16 @@ def _tx(record_id: str, amount: str, source_location: str, destination_location:
                             source_budget=source_budget, destination_budget=destination_budget)
 
 
-def test_visible_ledger_tracks_only_active_internal_slots_and_mirrors_off_books() -> None:
+def test_visible_ledger_tracks_internal_slots_and_mirrors_off_books() -> None:
     locations = [
-        Location("checking", "Checking", LocationType.INTERNAL, is_active=True),
-        Location("hidden-acct", "Hidden", LocationType.INTERNAL, is_active=False),
-        Location("salary", "Salary", LocationType.INCOME, is_active=True),
+        Location("checking", "Checking", LocationType.INTERNAL),
+        Location("external-acct", "External", LocationType.EXTERNAL),
+        Location("salary", "Salary", LocationType.INCOME),
     ]
     budgets = [Budget("available", "Available")]
     transactions = [
         _tx("t1", "1000.00", "salary", "checking", "available", "available"),
-        _tx("t2", "200.00", "checking", "hidden-acct", "available", "available"),
+        _tx("t2", "200.00", "checking", "external-acct", "available", "available"),
     ]
 
     report = compute_visible_ledger(transactions, locations, budgets)
@@ -181,7 +181,7 @@ def test_visible_ledger_tracks_only_active_internal_slots_and_mirrors_off_books(
     by_cell = {(c.location.id, c.budget.id, c.tracked): c.amount for c in report.cells}
     assert by_cell[("checking", "available", True)] == Decimal("800.00")
     assert by_cell[("salary", "available", False)] == Decimal("-1000.00")
-    assert by_cell[("hidden-acct", "available", False)] == Decimal("200.00")
+    assert by_cell[("external-acct", "available", False)] == Decimal("200.00")
 
     # Row (location) tracked total == column (budget) tracked total.
     location_total = sum(c.amount for c in report.cells if c.tracked and c.location.id == "checking")
@@ -189,14 +189,14 @@ def test_visible_ledger_tracks_only_active_internal_slots_and_mirrors_off_books(
     assert location_total == budget_total == Decimal("800.00")
 
 
-def test_budget_subtree_rolls_to_top_and_inactive_roots_are_off_books() -> None:
+def test_budgets_are_always_included_and_roll_to_top_level_roots() -> None:
     locations = [Location("checking", "Checking", LocationType.INTERNAL)]
     budgets = [
-        Budget("a", "General", is_active=True),
-        Budget("b", "Available", parent_id="a", is_active=True),
-        Budget("c", "Savings", parent_id="a", is_active=False),
-        Budget("d", "Retired", is_active=False),
-        Budget("e", "Old", parent_id="d", is_active=True),
+        Budget("a", "General"),
+        Budget("b", "Available", parent_id="a"),
+        Budget("c", "Savings", parent_id="a"),
+        Budget("d", "Retired"),
+        Budget("e", "Old", parent_id="d"),
     ]
     transactions = [
         _tx("t1", "500.00", "income-src", "checking", "b", "b"),
@@ -209,32 +209,38 @@ def test_budget_subtree_rolls_to_top_and_inactive_roots_are_off_books() -> None:
 
     report = compute_visible_ledger(transactions, locations, budgets)
     tracked = {(c.budget.id, c.tracked): c.amount for c in report.cells}
-    assert tracked[("a", True)] == Decimal("500.00")  # active leaf 'b' under active root 'a'
-    assert tracked[("a", False)] == Decimal("100.00")  # inactive leaf 'c' -> off-books under same root
-    assert tracked[("d", False)] == Decimal("40.00")  # whole inactive root 'd' -> off-books
-    assert report.tracked_total == Decimal("500.00")
-    assert report.hidden_total == Decimal("-500.00")
+    # Money parked under any budget (leaf or subtree, active or not) is tracked
+    # once its location is internal, and every slot rolls up to its root.
+    assert tracked[("a", True)] == Decimal("600.00")  # leaf 'b' + leaf 'c'
+    assert tracked[("d", True)] == Decimal("40.00")  # whole root 'd'
+    assert report.tracked_total == Decimal("640.00")
+    assert report.hidden_total == Decimal("-640.00")
+    assert report.books_balanced is True
 
 
-def test_cash_flow_excludes_inactive_income_expense_nodes_and_inactive_budgets() -> None:
+def test_cash_flow_ignores_budgets_and_excludes_external_nodes() -> None:
     locations = {
-        "active-income": Location("active-income", "Salary", LocationType.INCOME),
-        "hidden-income": Location("hidden-income", "Hidden", LocationType.INCOME, is_active=False),
-        "active-expense": Location("active-expense", "Shops", LocationType.EXPENSE),
-        "hidden-expense": Location("hidden-expense", "Hidden", LocationType.EXPENSE, is_active=False),
+        "income": Location("income", "Salary", LocationType.INCOME),
+        "external-in": Location("external-in", "External In", LocationType.EXTERNAL),
+        "expense": Location("expense", "Shops", LocationType.EXPENSE),
+        "external-out": Location("external-out", "External Out", LocationType.EXTERNAL),
         "checking": Location("checking", "Checking", LocationType.INTERNAL),
     }
     budgets = {
         "available": Budget("available", "Available"),
-        "hidden-bud": Budget("hidden-bud", "Hidden", is_active=False),
+        "hidden-bud": Budget("hidden-bud", "Hidden"),
     }
     transactions = [
-        _tx("t1", "1000.00", "active-income", "checking", "available", "available"),
-        _tx("t2", "500.00", "hidden-income", "checking", "available", "available"),
-        _tx("t3", "300.00", "checking", "active-expense", "available", "available"),
-        _tx("t4", "200.00", "checking", "hidden-expense", "available", "available"),
-        _tx("t5", "50.00", "active-income", "checking", "hidden-bud", "hidden-bud"),
+        _tx("t1", "1000.00", "income", "checking", "available", "available"),
+        _tx("t2", "500.00", "external-in", "checking", "available", "available"),
+        _tx("t3", "300.00", "checking", "expense", "available", "available"),
+        _tx("t4", "200.00", "checking", "external-out", "available", "available"),
+        _tx("t5", "50.00", "income", "checking", "hidden-bud", "hidden-bud"),
     ]
     report = compute_cash_flow(transactions, locations, budgets)
-    assert report.total_income == Decimal("1000.00")  # t5 hits an inactive budget
-    assert report.total_expense == Decimal("300.00")  # t4 hits an inactive expense node
+    # Every income/expense node counts (budgets are always included), while
+    # flows to/from external nodes are neither income nor expense.
+    assert report.total_income == Decimal("1050.00")  # t2/t4 are external flows
+    assert report.total_expense == Decimal("300.00")
+    by_budget = {entry.budget.id: entry.total for entry in report.income_by_budget}
+    assert by_budget == {"available": Decimal("1000.00"), "hidden-bud": Decimal("50.00")}

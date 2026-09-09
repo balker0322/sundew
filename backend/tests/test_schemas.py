@@ -104,7 +104,7 @@ def test_name_that_cleans_to_empty_is_rejected() -> None:
 def test_location_create_accepts_valid_payload() -> None:
     payload = LocationCreate(name="Checking", type="internal")
     assert payload.type == LocationType.INTERNAL
-    assert payload.is_active is True
+    assert LocationCreate(name="Off-books vault", type="external").type == LocationType.EXTERNAL
 
 
 def test_location_create_rejects_unknown_type() -> None:
@@ -124,14 +124,13 @@ def test_location_read_serialises_as_snake_case() -> None:
             "user": "user-1",
             "name": "Checking",
             "type": "internal",
-            "is_active": True,
             "created": datetime(2026, 1, 1),
             "updated": datetime(2026, 1, 1),
         }
     )
     dumped = location.model_dump(mode="json")
     assert dumped["type"] == "internal"
-    assert dumped["is_active"] is True
+    assert dumped["name"] == "Checking"
 
 
 # --------------------------------------------------------------------------- #
@@ -204,7 +203,6 @@ def test_analytics_response_models_serialise() -> None:
         location_id="loc-1",
         location_name="Checking",
         location_type="internal",
-        location_active=True,
         budget_id="bud-1",
         budget_name="Available",
         amount="650.00",

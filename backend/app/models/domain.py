@@ -17,14 +17,20 @@ class LocationType(str, Enum):
     """
     Classification of a ledger node.
 
-    - ``internal``: a real, user controlled account (bank account, cash, ...).
+    - ``internal``: a real, user controlled account (bank account, cash, ...);
+      only money parked in internal locations counts toward tracked balances.
     - ``income``  : an external sink from which money can only flow inward.
     - ``expense`` : an external sink to which money can only flow outward.
+    - ``external``: any other off-books node (an account deliberately kept out
+      of the tracked economy, a reconciler, ...). It behaves like the old
+      per-location "excluded" flag: money there never appears in the tracked
+      balances and its flows are not income/expense.
     """
 
     INTERNAL = "internal"
     INCOME = "income"
     EXPENSE = "expense"
+    EXTERNAL = "external"
 
 
 @dataclass(frozen=True)
@@ -34,22 +40,19 @@ class Location:
     id: str
     name: str
     location_type: LocationType
-    is_active: bool = True
 
 
 @dataclass(frozen=True)
 class Budget:
     """A virtual allocation / categorisation node.
 
-    ``is_active`` controls whether money parked under this budget counts toward
-    the tracked summary (Option-1 visible ledger); inactive budgets are shown
-    as off-books.
+    Every budget is always included in the tracked summary; there is no
+    per-budget exclude flag.
     """
 
     id: str
     name: str
     parent_id: str | None = None
-    is_active: bool = True
 
 
 @dataclass(frozen=True)
@@ -84,8 +87,9 @@ class LedgerCell:
     """
     The money parked in a single (location, top-level budget) slot.
 
-    ``tracked`` marks slots whose location is an active internal account and
-    whose budget tree is active; every other slot is shown as off-books.
+    ``tracked`` marks slots whose location is an ``internal`` account; every
+    other slot (income / expense / external) is shown as off-books. Budgets are
+    always included, so no slot is ever excluded on the budget axis.
     ``amount`` aggregates the slot across the budget tree's leaves.
     """
 

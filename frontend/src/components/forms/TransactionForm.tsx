@@ -38,22 +38,8 @@ export function TransactionForm({
     [locations],
   );
 
-  const editingLocationIds = isEditing ? [transaction.source_location, transaction.destination_location] : [];
-  const editingBudgetIds = isEditing ? [transaction.source_budget, transaction.destination_budget] : [];
-  const needsExcludedNodes = isEditing
-    ? editingLocationIds.some((id) => locations.find((location) => location.id === id)?.is_active === false) ||
-      editingBudgetIds.some((id) => budgets.find((budget) => budget.id === id)?.is_active === false)
-    : false;
-
-  const [includeExcluded, setIncludeExcluded] = useState(needsExcludedNodes);
-  const selectableLocations = useMemo(
-    () => (includeExcluded ? locations : locations.filter((location) => location.is_active !== false)),
-    [locations, includeExcluded],
-  );
-  const selectableBudgets = useMemo(
-    () => (includeExcluded ? budgets : budgets.filter((budget) => budget.is_active !== false)),
-    [budgets, includeExcluded],
-  );
+  const selectableLocations = locations;
+  const selectableBudgets = budgets;
 
   const internalLocation = selectableLocations.find((location) => location.type === "internal");
   const incomeLocation = selectableLocations.find((location) => location.type === "income");
@@ -92,11 +78,12 @@ export function TransactionForm({
 
   const locationsByType = useMemo(
     () => ({
-      internal: selectableLocations.filter((location) => location.type === "internal"),
-      income: selectableLocations.filter((location) => location.type === "income"),
-      expense: selectableLocations.filter((location) => location.type === "expense"),
+      internal: locations.filter((location) => location.type === "internal"),
+      income: locations.filter((location) => location.type === "income"),
+      expense: locations.filter((location) => location.type === "expense"),
+      external: locations.filter((location) => location.type === "external"),
     }),
-    [selectableLocations],
+    [locations],
   );
 
   useEffect(() => {
@@ -222,6 +209,7 @@ export function TransactionForm({
               {locationOptions("Internal accounts", locationsByType.internal)}
               {locationOptions("Income sources", locationsByType.income)}
               {locationOptions("Expense sinks", locationsByType.expense)}
+              {locationOptions("External (off-books)", locationsByType.external)}
             </Select>
           </Field>
           <Field label="Destination location" htmlFor="destination_location" hint="Where the money arrives at">
@@ -233,6 +221,7 @@ export function TransactionForm({
               {locationOptions("Internal accounts", locationsByType.internal)}
               {locationOptions("Income sources", locationsByType.income)}
               {locationOptions("Expense sinks", locationsByType.expense)}
+              {locationOptions("External (off-books)", locationsByType.external)}
             </Select>
           </Field>
 
@@ -274,18 +263,6 @@ export function TransactionForm({
         <div className="mt-5">
           <ErrorBanner message={error} />
         </div>
-
-        {!isEditing ? (
-          <label className="mt-4 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
-            <input
-              type="checkbox"
-              className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-indigo-600 dark:text-indigo-400"
-              checked={includeExcluded}
-              onChange={(event) => setIncludeExcluded(event.target.checked)}
-            />
-            Include excluded (hidden) locations &amp; budgets
-          </label>
-        ) : null}
 
         <div className="mt-5 flex justify-end gap-3">
           <Button variant="secondary" onClick={onClose}>

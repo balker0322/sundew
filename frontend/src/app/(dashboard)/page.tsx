@@ -16,13 +16,23 @@ interface AmountRow {
 
 const toNumber = (value: string): number => Number.parseFloat(value) || 0;
 
-function AmountList({ entries }: { entries: AmountRow[] }): JSX.Element {
+const SMALL_BALANCE_THRESHOLD = 0.1;
+
+function AmountList({ entries, showSmall }: { entries: AmountRow[]; showSmall: boolean }): JSX.Element {
   if (entries.length === 0) {
     return <p className="py-6 text-center text-sm text-slate-400 dark:text-slate-500">Nothing tracked yet.</p>;
   }
+  const visible = showSmall ? entries : entries.filter((entry) => Math.abs(entry.amount) >= SMALL_BALANCE_THRESHOLD);
+  if (visible.length === 0) {
+    return (
+      <p className="py-6 text-center text-sm text-slate-400 dark:text-slate-500">
+        Every balance is under 0.10 — toggle “Show small balances” to display them.
+      </p>
+    );
+  }
   return (
     <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-      {entries.map((entry) => (
+      {visible.map((entry) => (
         <li key={entry.id} className="flex items-center justify-between gap-3 py-2.5">
           <span className="truncate font-medium text-slate-800 dark:text-slate-200">{entry.name}</span>
           <span
@@ -45,6 +55,7 @@ export default function OverviewPage(): JSX.Element {
   const [overview, setOverview] = useState<AnalyticsOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [showSmall, setShowSmall] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -170,20 +181,39 @@ export default function OverviewPage(): JSX.Element {
         <Card>
           <CardHeader
             title="Balances"
-            action={<span className="text-xs text-slate-400 dark:text-slate-500">{formatMoney(overview.tracked_total)}</span>}
+            action={
+              <div className="flex items-center gap-4">
+                <button
+                  type="button"
+                  onClick={() => setShowSmall((current) => !current)}
+                  aria-pressed={showSmall}
+                  className={cn(
+                    "rounded-md border px-2.5 py-1 text-xs font-medium transition",
+                    showSmall
+                      ? "border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-500/40 dark:bg-indigo-500/10 dark:text-indigo-300"
+                      : "border-slate-200 text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200",
+                  )}
+                >
+                  {showSmall ? "Hide small balances" : "Show small balances"}
+                </button>
+                <span className="text-xs text-slate-400 dark:text-slate-500">
+                  {formatMoney(overview.tracked_total)}
+                </span>
+              </div>
+            }
           />
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <section>
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                 Amount per location
               </h3>
-              <AmountList entries={locationRows} />
+              <AmountList entries={locationRows} showSmall={showSmall} />
             </section>
             <section>
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                 Amount per budget
               </h3>
-              <AmountList entries={budgetRows} />
+              <AmountList entries={budgetRows} showSmall={showSmall} />
             </section>
           </div>
         </Card>

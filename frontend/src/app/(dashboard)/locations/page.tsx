@@ -12,6 +12,7 @@ const typeStyles: Record<LocationType, string> = {
   internal: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
   income: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300",
   expense: "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300",
+  external: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
 };
 
 export default function LocationsPage(): JSX.Element {
@@ -48,7 +49,7 @@ export default function LocationsPage(): JSX.Element {
     setCreating(true);
     setError(null);
     try {
-      const created = await api.createLocation({ name: cleaned, type, is_active: true });
+      const created = await api.createLocation({ name: cleaned, type });
       setLocations((current) => [...current, created]);
       setName("");
     } catch (err) {
@@ -81,7 +82,9 @@ export default function LocationsPage(): JSX.Element {
       <div>
         <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Locations</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          Bank accounts and cash are <em>internal</em>; income sources and expense sinks are external flow nodes.
+          Bank accounts and cash are <em>internal</em> and count toward your net worth; income
+          sources and expense sinks are external flow nodes. An <em>external</em> location is a
+          node you keep off-books — nothing parked there counts toward tracked balances.
         </p>
       </div>
 
@@ -100,11 +103,12 @@ export default function LocationsPage(): JSX.Element {
                 onChange={(event) => setName(event.target.value)}
               />
             </Field>
-            <Field label="Type" htmlFor="location_type" hint="Internal accounts, income sources or expense sinks">
+            <Field label="Type" htmlFor="location_type" hint="Internal, income sources, expense sinks, or external (off-books)">
               <Select id="location_type" value={type} onChange={(event) => setType(event.target.value as LocationType)}>
                 <option value="internal">internal</option>
                 <option value="income">income</option>
                 <option value="expense">expense</option>
+                <option value="external">external</option>
               </Select>
             </Field>
             <Button type="submit" loading={creating}>
@@ -121,7 +125,7 @@ export default function LocationsPage(): JSX.Element {
                 href="/settings#tracking"
                 className="text-xs font-medium text-slate-500 transition hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400"
               >
-                Include / exclude in Settings
+                Change types in Settings
               </Link>
             }
           />
@@ -136,11 +140,6 @@ export default function LocationsPage(): JSX.Element {
                     <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium capitalize", typeStyles[location.type])}>
                       {location.type}
                     </span>
-                    {!location.is_active ? (
-                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
-                        excluded
-                      </span>
-                    ) : null}
                   </div>
                   <button
                     className="text-xs font-medium text-slate-400 transition hover:text-red-600 dark:text-slate-500 dark:hover:text-red-400"

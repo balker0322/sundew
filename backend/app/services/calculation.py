@@ -10,9 +10,9 @@ Two views are produced:
   locations (kept for base-level checks and low-level tests).
 * ``compute_visible_ledger`` — the Option-1 slot view where money lives at
   ``(location, budget)`` slots. A slot is **tracked** when its location is an
-  *active internal* account and its budget tree is *active*; everything else is
-  **off-books**. By construction ``Σ tracked location cells == Σ tracked budget
-  cells == tracked_total``.
+  ``internal`` account (budgets are always included); money in any other slot
+  (income / expense / external) is **off-books**. By construction ``Σ tracked
+  location cells == Σ tracked budget cells == tracked_total``.
 """
 from __future__ import annotations
 
@@ -77,32 +77,6 @@ def compute_location_balances(
 # --------------------------------------------------------------------------- #
 # Active / hierarchy helpers
 # --------------------------------------------------------------------------- #
-def budget_effective_active(budgets: list[Budget]) -> dict[str, bool]:
-    """Map budget id -> effective-active flag.
-
-    A budget is effective-active when it and every ancestor are active, so
-    hiding a top-level budget hides its whole sub-tree.
-    """
-    by_id = {budget.id: budget for budget in budgets}
-    resolved: dict[str, bool] = {}
-
-    def active(budget: Budget) -> bool:
-        if budget.id in resolved:
-            return resolved[budget.id]
-        if not budget.is_active:
-            resolved[budget.id] = False
-            return False
-        if budget.parent_id and budget.parent_id != budget.id and budget.parent_id in by_id:
-            resolved[budget.id] = active(by_id[budget.parent_id])
-        else:
-            resolved[budget.id] = True
-        return resolved[budget.id]
-
-    for budget in budgets:
-        active(budget)
-    return resolved
-
-
 def top_level_of(budgets: list[Budget]) -> dict[str, str]:
     """Map budget id -> its top-level ancestor id (itself when it is a root)."""
     by_id = {budget.id: budget for budget in budgets}
@@ -133,14 +107,13 @@ def compute_visible_ledger(
     """
     Aggregate money into (location, top-level budget) cells.
 
-    A cell is ``tracked`` when the location is an active internal account and
-    the budget tree is effective-active. Money in any other slot (income /
-    expense / inactive nodes or inactive budgets) is returned as an off-books
-    cell so no peso ever disappears from the report.
+    A cell is ``tracked`` when the location is an ``internal`` account. Money in
+    any other slot (income / expense / external locations) is returned as an
+    off-books cell so no peso ever disappears from the report. Budgets are
+    always included.
     """
     location_map = {location.id: location for location in locations}
     budget_map = {budget.id: budget for budget in budgets}
-    active = budget_effective_active(budgets)
     root_id_of = top_level_of(budgets)
 
     # Slots: (location_id, budget_id) -> amount.
@@ -155,11 +128,7 @@ def compute_visible_ledger(
     for (location_id, budget_id), amount in slots.items():
         location = location_map[location_id]
         root_id = root_id_of[budget_id]
-        tracked = (
-            location.location_type == LocationType.INTERNAL
-            and location.is_active
-            and active.get(budget_id, False)
-        )
+        tracked = location.location_type == LocationType.INTERNAL
         cells[(location_id, root_id, tracked)] += amount
 
     report_cells: list[LedgerCell] = [
@@ -190,15 +159,13 @@ def _roll_to_roots(
     accumulator: dict[str, Decimal],
     budgets: list[Budget],
     root_id_of: dict[str, str],
-    active: dict[str, bool],
 ) -> list[BudgetTotal]:
-    """Aggregate leaf budget totals onto their top-level roots (active only)."""
+    """Aggregate leaf budget totals onto their top-level roots."""
     by_id = {budget.id: budget for budget in budgets}
     rolled: dict[str, Decimal] = defaultdict(lambda: ZERO)
     for budget_id, total in accumulator.items():
         root_id = root_id_of.get(budget_id, budget_id)
-        if active.get(root_id, False):
-            rolled[root_id] += total
+        rolled[root_id] += total
     return [
         BudgetTotal(budget=by_id[root_id], total=_quantize(total))
         for root_id, total in rolled.items()
@@ -214,14 +181,13 @@ def compute_cash_flow(
     """
     Summarise money flowing into / out of the internal economy.
 
-    Income = transactions originating at an *active* ``income`` location and
-    ending at an active budget. Expense = transactions terminating at an
-    *active* ``expense`` location from an active budget. Totals are rolled up
+    Income = transactions originating at an ``income`` location. Expense =
+    transactions terminating at an ``expense`` location. Totals are rolled up
     onto top-level budgets, so income/expense charts are grouped by the budget
-    roots the user manages.
+    roots the user manages. Money moving to/from an ``external`` location is
+    neither income nor expense.
     """
     budget_list = list(budgets.values())
-    active = budget_effective_active(budget_list)
     root_id_of = top_level_of(budget_list)
 
     total_income = ZERO
@@ -235,26 +201,17 @@ def compute_cash_flow(
         source_budget = budgets.get(tx.source_budget_id)
         destination_budget = budgets.get(tx.destination_budget_id)
 
-        # A flow counts only when the income/expense node is active. Budget
-        # attribution is optional (a deleted budget is skipped defensively), but
-        # an *existing* inactive budget excludes the flow (hidden adjustments).
-        if source_location is not None and source_location.location_type == LocationType.INCOME and source_location.is_active:
-            budget_ok = destination_budget is None or active.get(tx.destination_budget_id, False)
-            if budget_ok:
-                total_income += tx.amount
-                if destination_budget is not None:
-                    income_by_leaf[tx.destination_budget_id] += tx.amount
+        # Budget attribution is optional (a deleted budget is skipped
+        # defensively); an external counterparty never counts as income/expense.
+        if source_location is not None and source_location.location_type == LocationType.INCOME:
+            total_income += tx.amount
+            if destination_budget is not None:
+                income_by_leaf[tx.destination_budget_id] += tx.amount
 
-        if (
-            destination_location is not None
-            and destination_location.location_type == LocationType.EXPENSE
-            and destination_location.is_active
-        ):
-            budget_ok = source_budget is None or active.get(tx.source_budget_id, False)
-            if budget_ok:
-                total_expense += tx.amount
-                if source_budget is not None:
-                    expense_by_leaf[tx.source_budget_id] += tx.amount
+        if destination_location is not None and destination_location.location_type == LocationType.EXPENSE:
+            total_expense += tx.amount
+            if source_budget is not None:
+                expense_by_leaf[tx.source_budget_id] += tx.amount
 
     def ordered(entries: list[BudgetTotal]) -> list[BudgetTotal]:
         return sorted(entries, key=lambda item: item.total, reverse=True)
@@ -262,6 +219,6 @@ def compute_cash_flow(
     return CashFlowReport(
         total_income=_quantize(total_income),
         total_expense=_quantize(total_expense),
-        income_by_budget=ordered(_roll_to_roots(income_by_leaf, budget_list, root_id_of, active)),
-        expense_by_budget=ordered(_roll_to_roots(expense_by_leaf, budget_list, root_id_of, active)),
+        income_by_budget=ordered(_roll_to_roots(income_by_leaf, budget_list, root_id_of)),
+        expense_by_budget=ordered(_roll_to_roots(expense_by_leaf, budget_list, root_id_of)),
     )

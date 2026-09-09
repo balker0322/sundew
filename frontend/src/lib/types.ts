@@ -1,4 +1,4 @@
-export type LocationType = "internal" | "income" | "expense";
+export type LocationType = "internal" | "income" | "expense" | "external";
 
 export interface AuthUser {
   id: string;
@@ -19,7 +19,6 @@ export interface LocationRecord {
   user: string;
   name: string;
   type: LocationType;
-  is_active: boolean;
   created: string;
   updated: string;
 }
@@ -29,7 +28,6 @@ export interface BudgetRecord {
   user: string;
   name: string;
   parent: string | null;
-  is_active?: boolean;
   created: string;
   updated: string;
 }
@@ -51,7 +49,6 @@ export interface LedgerCell {
   location_id: string;
   location_name: string;
   location_type: LocationType;
-  location_active: boolean;
   budget_id: string;
   budget_name: string;
   amount: string;
@@ -83,13 +80,11 @@ export interface AnalyticsOverview extends AnalyticsBalances {
 export interface LocationPayload {
   name: string;
   type: LocationType;
-  is_active?: boolean;
 }
 
 export interface BudgetPayload {
   name: string;
   parent?: string | null;
-  is_active?: boolean;
 }
 
 export interface TransactionPayload {

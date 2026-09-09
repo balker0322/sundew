@@ -63,7 +63,7 @@ def test_location_lifecycle_via_api(api_client: TestClient, seeded_pb) -> None:
     assert created.status_code == 201
     location = created.json()
     assert location["user"] == USER_ID
-    assert location["is_active"] is True
+    assert location["type"] == "internal"
 
     # The foreign tenant's location seeded in the fixture must not be listed.
     listed = api_client.get("/api/v1/locations").json()
@@ -71,9 +71,10 @@ def test_location_lifecycle_via_api(api_client: TestClient, seeded_pb) -> None:
     assert "Savings" in names
     assert "Other Bank" not in names
 
-    patched = api_client.patch(f"/api/v1/locations/{location['id']}", json={"is_active": False})
+    # Retyping a location to "external" takes it off the tracked books.
+    patched = api_client.patch(f"/api/v1/locations/{location['id']}", json={"type": "external"})
     assert patched.status_code == 200
-    assert patched.json()["is_active"] is False
+    assert patched.json()["type"] == "external"
 
     assert api_client.delete(f"/api/v1/locations/{location['id']}").status_code == 204
     assert api_client.get(f"/api/v1/locations/{location['id']}").status_code == 404
@@ -261,31 +262,29 @@ def test_delete_transaction_via_api(api_client: TestClient, pb) -> None:
 
 
 def test_foreign_user_data_never_surfaces(api_client: TestClient, pb) -> None:
-    pb.seed("locations", id="their-loc", user=OTHER_USER_ID, name="Theirs", type="internal", is_active=True)
+    pb.seed("locations", id="their-loc", user=OTHER_USER_ID, name="Theirs", type="internal")
     response = api_client.get("/api/v1/locations")
     assert response.json() == []
 
 
-def test_budget_active_flag_lifecycle_via_api(api_client: TestClient) -> None:
+def test_budget_type_no_longer_supports_include_exclude(api_client: TestClient) -> None:
+    # "is_active" / "hidden" on budgets is gone: budgets are always included,
+    # and the field is simply ignored if a legacy client still sends it.
     created = api_client.post("/api/v1/budgets", json={"name": "Retired", "is_active": False})
     assert created.status_code == 201
-    assert created.json()["is_active"] is False
-
-    budget_id = created.json()["id"]
-    toggled = api_client.patch(f"/api/v1/budgets/{budget_id}", json={"is_active": True})
-    assert toggled.status_code == 200
-    assert toggled.json()["is_active"] is True
+    assert "is_active" not in created.json()
+    assert created.json()["name"] == "Retired"
 
     listed = api_client.get("/api/v1/budgets").json()
     assert [entry["name"] for entry in listed] == ["Retired"]
 
 
-def test_hidden_internal_location_keeps_money_off_books_via_api(
+def test_external_location_keeps_money_off_books_via_api(
     api_client: TestClient, seeded_pb, seeded_user: dict[str, str]
 ) -> None:
     nodes = seeded_user
-    hidden = api_client.post(
-        "/api/v1/locations", json={"name": "Reconciler", "type": "internal", "is_active": False}
+    external = api_client.post(
+        "/api/v1/locations", json={"name": "Reconciler", "type": "external"}
     ).json()
 
     income = api_client.post(
@@ -309,7 +308,7 @@ def test_hidden_internal_location_keeps_money_off_books_via_api(
             "amount": "300.00",
             "source_location": nodes["checking"],
             "source_budget": nodes["available"],
-            "destination_location": hidden["id"],
+            "destination_location": external["id"],
             "destination_budget": nodes["available"],
         },
     )

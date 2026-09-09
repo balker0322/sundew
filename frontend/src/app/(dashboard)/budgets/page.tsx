@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Button, Spinner } from "@/components/ui/button";
 import { Card, CardHeader, ErrorBanner, Field, Input, Select } from "@/components/ui/field";
@@ -74,7 +73,10 @@ export default function BudgetsPage(): JSX.Element {
     <div className="space-y-5">
       <div>
         <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Budgets</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">Virtual allocations and categorisation nodes.</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Virtual allocations and categorisation nodes. Every budget is always included in your
+          balances — there is no per-budget exclude setting.
+        </p>
       </div>
 
       <ErrorBanner message={error} />
@@ -112,12 +114,9 @@ export default function BudgetsPage(): JSX.Element {
           <CardHeader
             title="Your budgets"
             action={
-              <Link
-                href="/settings#tracking"
-                className="text-xs font-medium text-slate-500 transition hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400"
-              >
-                Include / exclude in Settings
-              </Link>
+              <span className="text-xs text-slate-400 dark:text-slate-500">
+                All budgets are always included
+              </span>
             }
           />
           {budgets.length === 0 ? (
@@ -131,11 +130,6 @@ export default function BudgetsPage(): JSX.Element {
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-slate-800 dark:text-slate-200">{budget.name}</span>
                       {parentName ? <span className="ml-1 text-xs text-slate-400 dark:text-slate-500">under {parentName}</span> : null}
-                      {budget.is_active === false ? (
-                        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
-                          excluded
-                        </span>
-                      ) : null}
                     </div>
                     <button
                       className="text-xs font-medium text-slate-400 transition hover:text-red-600 dark:text-slate-500 dark:hover:text-red-400"

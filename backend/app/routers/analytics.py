@@ -2,10 +2,10 @@
 Analytics endpoints: the Option-1 visible slot view of the ledger.
 
 Money lives at ``(location, budget)`` slots. The summary reports only slots
-whose location is an active internal account and whose budget tree is active;
-every other peso is surfaced as an off-books cell so nothing disappears.
-Income/expense stay type-based (income-source / expense-sink), attributed to
-top-level budgets, and flows through hidden nodes are excluded.
+whose location is an ``internal`` account; every other peso is surfaced as an
+off-books cell so nothing disappears. Budgets are always included. Income/
+expense stay type-based (income-source / expense-sink), attributed to top-level
+budgets, and flows through ``external`` nodes are neither income nor expense.
 """
 from __future__ import annotations
 
@@ -54,7 +54,6 @@ def _to_cell_read(cell) -> LedgerCellRead:
         location_id=cell.location.id,
         location_name=cell.location.name,
         location_type=cell.location.location_type,
-        location_active=cell.location.is_active,
         budget_id=cell.budget.id,
         budget_name=cell.budget.name,
         amount=format_money(cell.amount),
@@ -63,7 +62,7 @@ def _to_cell_read(cell) -> LedgerCellRead:
 
 
 def _sorted_cells(cells: list) -> list[LedgerCellRead]:
-    priority = {"internal": 0, "income": 1, "expense": 2}
+    priority = {"internal": 0, "income": 1, "expense": 2, "external": 3}
     return [
         _to_cell_read(cell)
         for cell in sorted(

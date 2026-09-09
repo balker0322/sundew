@@ -43,10 +43,7 @@ COLLECTIONS: list[dict[str, Any]] = [
         "schema": [
             {"name": "user", "type": "relation", "required": True, "options": {"collectionId": "users"}},
             {"name": "name", "type": "text", "required": True},
-            {"name": "type", "type": "select", "required": True, "options": {"values": ["internal", "income", "expense"]}},
-            # bool is NOT required so that PocketBase accepts an explicit
-            # `false` (its required-bool validation rejects false as "blank").
-            {"name": "is_active", "type": "bool"},
+            {"name": "type", "type": "select", "required": True, "options": {"values": ["internal", "income", "expense", "external"]}},
         ],
         "listRule": '@request.auth.id != "" && user = @request.auth.id',
         "viewRule": '@request.auth.id != "" && user = @request.auth.id',
@@ -60,9 +57,6 @@ COLLECTIONS: list[dict[str, Any]] = [
         "schema": [
             {"name": "user", "type": "relation", "required": True, "options": {"collectionId": "users"}},
             {"name": "name", "type": "text", "required": True},
-            # Inverted flag so existing records default to "visible" when the
-            # column is first added (PocketBase bools default to false).
-            {"name": "hidden", "type": "bool"},
         ],
         "listRule": '@request.auth.id != "" && user = @request.auth.id',
         "viewRule": '@request.auth.id != "" && user = @request.auth.id',
@@ -286,38 +280,48 @@ def _ensure_new_fields(client: httpx.Client, headers: dict[str, str]) -> None:
             _log(f"collection '{name}': field sync failed: {response.status_code} {response.text}")
 
 
-def _relax_required_bools(client: httpx.Client, headers: dict[str, str]) -> None:
-    """Make boolean fields non-required on existing collections.
+def _ensure_select_options(client: httpx.Client, headers: dict[str, str]) -> None:
+    """Union the locally-defined select options into existing collections.
 
-    PocketBase's required-bool validation rejects an explicit ``false`` as a
-    blank value, so ``is_active``/``hidden`` must not be required.
+    PocketBase validates ``select`` fields against their ``values`` list, so an
+    already-created ``locations.type`` must learn the new ``external`` option
+    before the gateway can persist locations of that type.
     """
     collection_map = _fetch_collection_map(client, headers.get("Authorization", ""))
-    bool_names = {
-        field["name"]
+    desired = {
+        definition["name"]: {
+            field["name"]: field["options"]["values"]
+            for field in definition["schema"]
+            if field["type"] == "select"
+        }
         for definition in COLLECTIONS
-        for field in definition["schema"]
-        if field["type"] == "bool"
     }
     for name, collection_id in collection_map.items():
-        if name not in {definition["name"] for definition in COLLECTIONS}:
+        select_fields = desired.get(name, {})
+        if not select_fields:
             continue
         detail = client.get(f"/api/collections/{collection_id}", headers=headers, timeout=REQUEST_TIMEOUT)
         if detail.status_code != 200 or "fields" not in detail.json():
+            _log(f"collection '{name}' is not using the modern fields API - skipping select sync")
             continue
         payload = detail.json()
         changed = False
         for field in payload.get("fields", []):
-            if field.get("name") in bool_names and field.get("required") is True:
-                field["required"] = False
-                changed = True
+            if field.get("type") != "select" or field.get("name") not in select_fields:
+                continue
+            current = set(field.get("values", []))
+            wanted = set(select_fields[field["name"]])
+            if current >= wanted:
+                continue
+            field["values"] = sorted(current | wanted)
+            changed = True
         if not changed:
             continue
         response = client.patch(f"/api/collections/{collection_id}", json=payload, headers=headers, timeout=REQUEST_TIMEOUT)
         if response.status_code in (200, 201):
-            _log(f"collection '{name}': boolean fields are no longer required")
+            _log(f"collection '{name}': synced select field options")
         else:
-            _log(f"collection '{name}': relax-bool sync failed: {response.status_code} {response.text}")
+            _log(f"collection '{name}': select sync failed: {response.status_code} {response.text}")
 
 
 def main() -> None:
@@ -345,7 +349,7 @@ def main() -> None:
             _log(f"collection '{name}' created with API rules applied")
 
         _ensure_new_fields(client, headers)
-        _relax_required_bools(client, headers)
+        _ensure_select_options(client, headers)
         _log("done. collections ready.")
 
 

@@ -105,7 +105,6 @@ class LedgerService:
             user=_field(record, "user"),
             name=_field(record, "name"),
             type=LocationType(_field(record, "type")),
-            is_active=bool(_field(record, "is_active", True)),
             created=_as_datetime(_field(record, "created")),
             updated=_as_datetime(_field(record, "updated")),
         )
@@ -116,7 +115,6 @@ class LedgerService:
             id=_field(record, "id"),
             name=_field(record, "name"),
             location_type=LocationType(_field(record, "type")),
-            is_active=bool(_field(record, "is_active", True)),
         )
 
     @staticmethod
@@ -126,7 +124,6 @@ class LedgerService:
             user=_field(record, "user"),
             name=_field(record, "name"),
             parent=_field(record, "parent"),
-            is_active=not bool(_field(record, "hidden", False)),
             created=_as_datetime(_field(record, "created")),
             updated=_as_datetime(_field(record, "updated")),
         )
@@ -137,7 +134,6 @@ class LedgerService:
             id=_field(record, "id"),
             name=_field(record, "name"),
             parent_id=_field(record, "parent"),
-            is_active=not bool(_field(record, "hidden", False)),
         )
 
     @staticmethod
@@ -219,7 +215,6 @@ class LedgerService:
             "user": self.user_id,
             "name": payload.name,
             "type": payload.type.value,
-            "is_active": payload.is_active,
         }
         try:
             record = self.client.collection(LOCATIONS_COLLECTION).create(data)
@@ -233,8 +228,6 @@ class LedgerService:
             data["name"] = payload.name
         if payload.type is not None:
             data["type"] = payload.type.value
-        if payload.is_active is not None:
-            data["is_active"] = payload.is_active
         self._fetch_one(LOCATIONS_COLLECTION, location_id)
         try:
             record = self.client.collection(LOCATIONS_COLLECTION).update(location_id, data)
@@ -264,7 +257,7 @@ class LedgerService:
     def create_budget(self, payload: BudgetCreate) -> BudgetRead:
         if payload.parent:
             self._fetch_one(BUDGETS_COLLECTION, payload.parent)
-        data: dict[str, Any] = {"user": self.user_id, "name": payload.name, "hidden": not payload.is_active}
+        data: dict[str, Any] = {"user": self.user_id, "name": payload.name}
         if payload.parent:
             data["parent"] = payload.parent
         try:
@@ -282,8 +275,6 @@ class LedgerService:
             data["name"] = payload.name
         if payload.parent is not None:
             data["parent"] = payload.parent
-        if payload.is_active is not None:
-            data["hidden"] = not payload.is_active
         try:
             record = self.client.collection(BUDGETS_COLLECTION).update(budget_id, data)
         except ClientResponseError as exc:

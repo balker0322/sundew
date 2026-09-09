@@ -18,7 +18,7 @@ delivered as pre-computed payloads to the UI.
 
 The web UI is a responsive **app shell with a sidebar** (desktop) and a drawer
 (mobile). It ships with a **Settings** page covering profile, password changes,
-which locations/budgets are tracked, light/dark/system appearance, and
+which locations are tracked, light/dark/system appearance, and
 **personal access tokens** for scripted API access.
 
 ## Architecture
@@ -147,8 +147,9 @@ Behaviour:
 - Missing **locations and budgets are auto-created**. Because the CSV has no
   location-type column, any location name not already in your ledger gets a
   suggested type (from its name) that you can override in the import dialog
-  (`internal` account, `income` source or `expense` sink). If a name already
-  exists its type is reused; conflicting overrides are rejected.
+  (`internal` account, `income` source, `expense` sink or `external` off-books
+  node). If a name already exists its type is reused; conflicting overrides are
+  rejected.
 - Date-only rows are stored at **noon UTC** so the calendar day never shifts
   in the browser, and date columns export as `YYYY-MM-DD`.
 
@@ -211,24 +212,25 @@ Existing records are not rewritten retroactively.
 ## Visible ledger & off-books
 
 Money lives at `(location, budget)` slots. The overview shows the **tracked**
-region: money whose location is an active **internal** account *and* whose
-budget tree is active. `Σ tracked location cells == Σ tracked budget cells`
-holds by construction, and a "Books balanced" indicator asserts it.
+region: money whose location is an `internal` account. Every budget is always
+included, so `Σ tracked location cells == Σ tracked budget cells` holds by
+construction, and a "Books balanced" indicator asserts it.
 
-- Locations and budgets each carry an include/exclude (active) flag. Excluded
-  or non-internal nodes are **off-books**: their per-slot balances never appear
-  in the tracked totals or the income/expense charts, but they are listed in
-  the dashboard's *Off-books* panel so nothing disappears. The switches live in
-  **Settings → Tracking** so the Locations/Budgets pages stay focused on
-  creating and deleting nodes.
+- A location's **type** decides what counts. `internal` locations are tracked;
+  `income` and `expense` nodes feed the income/expense charts; an `external`
+  location (the successor to the old per-location "excluded" switch) is a node
+  you keep off-books. Off-books balances never appear in the tracked totals,
+  the net-worth figure or the income/expense charts.
+- Location types are changed from **Settings → Tracking** (and chosen when you
+  create a location on the Locations page); budgets have no include/exclude
+  setting at all.
 - This is the reconciliation mechanism: seed a non-zero start or park a forced
-  adjustment by moving money into an excluded internal "Reconciler" location or
-  an excluded budget. Such movements affect tracked balances without showing as
-  income/expense.
+  adjustment by moving money into an `external` "Reconciler" location. Such
+  movements affect tracked balances without showing as income/expense.
 - Income/expense stay type-based (`income` source / `expense` sink) and roll up
-  to top-level budgets. Flows through excluded nodes are not income/expense.
-- The transaction form hides excluded nodes by default; tick *Include excluded*
-  to record an adjustment against them.
+  to top-level budgets. Flows into or out of `external` locations are not
+  income/expense.
+- The transaction form always lists external locations and every budget.
 
 ## Settings & personal access tokens
 
@@ -237,8 +239,9 @@ The **Settings** page (`/settings`) groups account maintenance:
 - **Profile** — change your username (email is set at registration).
 - **Password** — change it while signed in. The session token is rotated
   automatically and you stay signed in on the current device.
-- **Tracking** — the per-node include/exclude switches for locations and
-  budgets (moved here from the Locations/Budgets pages).
+- **Tracking** — set the type of each location (`internal` / `income` /
+  `expense` / `external`), which decides whether it counts toward tracked
+  balances. Budgets are always included and need no settings here.
 - **Appearance** — light, dark or system theme. The preference is remembered
   per browser; the sidebar has a quick light/dark toggle.
 - **API keys** — create named personal access tokens for scripted access.

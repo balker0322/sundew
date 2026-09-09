@@ -6,13 +6,7 @@ import { Card, ErrorBanner, Field, Input, Label, SuccessBanner } from "@/compone
 import { useAuth } from "@/hooks/useAuth";
 import { useTheme } from "@/components/theme-provider";
 import { api, getStoredToken } from "@/lib/api";
-import type {
-  ApiTokenIssued,
-  ApiTokenRecord,
-  BudgetRecord,
-  LocationRecord,
-  LocationType,
-} from "@/lib/types";
+import type { ApiTokenIssued, ApiTokenRecord, LocationRecord, LocationType } from "@/lib/types";
 import { THEME_LABELS, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -29,37 +23,8 @@ const locationTypeStyles: Record<LocationType, string> = {
   internal: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
   income: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300",
   expense: "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300",
+  external: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
 };
-
-function Switch({
-  active,
-  onClick,
-  label,
-}: {
-  active: boolean;
-  onClick: () => void;
-  label: string;
-}): JSX.Element {
-  return (
-    <button
-      onClick={onClick}
-      className={cn(
-        "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500",
-        active ? "bg-indigo-600" : "bg-slate-300 dark:bg-slate-700",
-      )}
-      role="switch"
-      aria-checked={active}
-      aria-label={label}
-    >
-      <span
-        className={cn(
-          "inline-block h-4 w-4 transform rounded-full bg-white shadow transition",
-          active ? "translate-x-6" : "translate-x-1",
-        )}
-      />
-    </button>
-  );
-}
 
 function formatDate(value: string | null): string {
   if (!value) return "never";
@@ -73,7 +38,6 @@ export default function SettingsPage(): JSX.Element {
   const { theme, setTheme } = useTheme();
 
   const [locations, setLocations] = useState<LocationRecord[]>([]);
-  const [budgets, setBudgets] = useState<BudgetRecord[]>([]);
   const [loadingNodes, setLoadingNodes] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [trackingError, setTrackingError] = useState<string | null>(null);
@@ -98,11 +62,9 @@ export default function SettingsPage(): JSX.Element {
   const loadNodes = useCallback(async () => {
     setLoadingNodes(true);
     try {
-      const [locationList, budgetList] = await Promise.all([api.listLocations(), api.listBudgets()]);
-      setLocations(locationList);
-      setBudgets(budgetList);
+      setLocations(await api.listLocations());
     } catch (err) {
-      setTrackingError(err instanceof Error ? err.message : "Failed to load locations and budgets");
+      setTrackingError(err instanceof Error ? err.message : "Failed to load locations");
     } finally {
       setLoadingNodes(false);
     }
@@ -169,27 +131,15 @@ export default function SettingsPage(): JSX.Element {
     }
   };
 
-  const toggleLocation = async (location: LocationRecord) => {
+  const changeLocationType = async (location: LocationRecord, type: LocationType) => {
+    if (type === location.type) return;
     setBusyId(location.id);
     setTrackingError(null);
     try {
-      const updated = await api.updateLocation(location.id, { is_active: !location.is_active });
+      const updated = await api.updateLocation(location.id, { type });
       setLocations((current) => current.map((entry) => (entry.id === updated.id ? updated : entry)));
     } catch (err) {
-      setTrackingError(err instanceof Error ? err.message : "Failed to update location");
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const toggleBudget = async (budget: BudgetRecord) => {
-    setBusyId(budget.id);
-    setTrackingError(null);
-    try {
-      const updated = await api.updateBudget(budget.id, { is_active: !(budget.is_active ?? true) });
-      setBudgets((current) => current.map((entry) => (entry.id === updated.id ? updated : entry)));
-    } catch (err) {
-      setTrackingError(err instanceof Error ? err.message : "Failed to update budget");
+      setTrackingError(err instanceof Error ? err.message : "Failed to update location type");
     } finally {
       setBusyId(null);
     }
@@ -267,12 +217,12 @@ export default function SettingsPage(): JSX.Element {
         </form>
       </Card>
 
-      {/* Tracking: which locations & budgets count toward tracked balances */}
+      {/* Tracking: which locations count toward tracked balances */}
       <Card>
         <div id="tracking" className="scroll-mt-24">
           <SectionTitle
             title="Tracking"
-            hint="Included locations and budgets count toward your tracked balance; excluded ones move off-books. Old movements are never changed."
+            hint="Internal locations count toward your net worth and balances. Income and expense nodes feed the income/expense charts. External locations stay off-books. Budgets are always included."
           />
         </div>
         {trackingError ? <ErrorBanner message={trackingError} /> : null}
@@ -281,102 +231,46 @@ export default function SettingsPage(): JSX.Element {
             <Spinner className="h-5 w-5" />
           </div>
         ) : (
-          <div className="space-y-6">
-            <div>
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                Locations
-              </h3>
-              {locations.length === 0 ? (
-                <p className="text-sm text-slate-400">No locations yet.</p>
-              ) : (
-                <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {locations.map((location) => (
-                    <li key={location.id} className="flex items-center justify-between gap-3 py-2.5">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span className="truncate font-medium text-slate-800 dark:text-slate-200">
-                          {location.name}
-                        </span>
-                        <span
-                          className={cn(
-                            "rounded-full px-2 py-0.5 text-xs font-medium capitalize",
-                            locationTypeStyles[location.type],
-                          )}
-                        >
-                          {location.type}
-                        </span>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        <span
-                          className={cn(
-                            "text-xs",
-                            location.is_active
-                              ? "text-slate-400 dark:text-slate-500"
-                              : "font-medium text-amber-600 dark:text-amber-400",
-                          )}
-                        >
-                          {location.is_active ? "Included" : "Excluded"}
-                        </span>
-                        <Switch
-                          active={location.is_active}
-                          label={`${location.is_active ? "Exclude" : "Include"} ${location.name}`}
-                          onClick={() => {
-                            if (!busyId) void toggleLocation(location);
-                          }}
-                        />
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <div>
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                Budgets
-              </h3>
-              {budgets.length === 0 ? (
-                <p className="text-sm text-slate-400">No budgets yet.</p>
-              ) : (
-                <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {budgets.map((budget) => {
-                    const parentName = budget.parent
-                      ? budgets.find((entry) => entry.id === budget.parent)?.name
-                      : null;
-                    return (
-                      <li key={budget.id} className="flex items-center justify-between gap-3 py-2.5">
-                        <div className="min-w-0">
-                          <p className="truncate font-medium text-slate-800 dark:text-slate-200">
-                            {budget.name}
-                          </p>
-                          {parentName ? (
-                            <p className="text-xs text-slate-400 dark:text-slate-500">under {parentName}</p>
-                          ) : null}
-                        </div>
-                        <div className="flex shrink-0 items-center gap-2">
-                          <span
-                            className={cn(
-                              "text-xs",
-                              budget.is_active !== false
-                                ? "text-slate-400 dark:text-slate-500"
-                                : "font-medium text-amber-600 dark:text-amber-400",
-                            )}
-                          >
-                            {budget.is_active !== false ? "Included" : "Excluded"}
-                          </span>
-                          <Switch
-                            active={budget.is_active !== false}
-                            label={`${budget.is_active !== false ? "Exclude" : "Include"} ${budget.name}`}
-                            onClick={() => {
-                              if (!busyId) void toggleBudget(budget);
-                            }}
-                          />
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
+          <div>
+            {locations.length === 0 ? (
+              <p className="text-sm text-slate-400">No locations yet.</p>
+            ) : (
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                {locations.map((location) => (
+                  <li key={location.id} className="flex items-center justify-between gap-3 py-2.5">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+                        {location.name}
+                      </span>
+                      <span
+                        className={cn(
+                          "hidden rounded-full px-2 py-0.5 text-xs font-medium capitalize sm:inline-block",
+                          locationTypeStyles[location.type],
+                        )}
+                      >
+                        {location.type}
+                      </span>
+                    </div>
+                    <select
+                      value={location.type}
+                      aria-label={`Type for ${location.name}`}
+                      onChange={(event) => void changeLocationType(location, event.target.value as LocationType)}
+                      disabled={busyId !== null}
+                      className="shrink-0 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium capitalize text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      <option value="internal">internal</option>
+                      <option value="income">income</option>
+                      <option value="expense">expense</option>
+                      <option value="external">external</option>
+                    </select>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-4 text-xs text-slate-400 dark:text-slate-500">
+              Marking a location as external moves its money off your tracked books — movements
+              into and out of it are never shown as income or expenses.
+            </p>
           </div>
         )}
       </Card>

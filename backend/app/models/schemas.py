@@ -112,7 +112,6 @@ class ApiTokenIssued(ApiTokenRead):
 class LocationCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     type: LocationType
-    is_active: bool = True
 
     @field_validator("name")
     @classmethod
@@ -123,7 +122,6 @@ class LocationCreate(BaseModel):
 class LocationUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     type: LocationType | None = None
-    is_active: bool | None = None
 
     @field_validator("name")
     @classmethod
@@ -138,7 +136,6 @@ class LocationRead(BaseModel):
     user: str
     name: str
     type: LocationType
-    is_active: bool
     created: datetime
     updated: datetime
 
@@ -149,7 +146,6 @@ class LocationRead(BaseModel):
 class BudgetCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     parent: str | None = None
-    is_active: bool = True
 
     @field_validator("name")
     @classmethod
@@ -160,7 +156,6 @@ class BudgetCreate(BaseModel):
 class BudgetUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     parent: str | None = None
-    is_active: bool | None = None
 
     @field_validator("name")
     @classmethod
@@ -175,7 +170,6 @@ class BudgetRead(BaseModel):
     user: str
     name: str
     parent: str | None = None
-    is_active: bool = True
     created: datetime
     updated: datetime
 
@@ -239,7 +233,6 @@ class LedgerCellRead(BaseModel):
     location_id: str
     location_name: str
     location_type: LocationType
-    location_active: bool
     budget_id: str
     budget_name: str
     amount: str

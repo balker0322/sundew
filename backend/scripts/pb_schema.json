@@ -5,8 +5,7 @@
     "schema": [
       { "name": "user", "type": "relation", "required": true, "options": { "collectionId": "users", "maxSelect": 1 } },
       { "name": "name", "type": "text", "required": true },
-      { "name": "type", "type": "select", "required": true, "options": { "values": ["internal", "income", "expense"], "maxSelect": 1 } },
-      { "name": "is_active", "type": "bool", "required": true }
+      { "name": "type", "type": "select", "required": true, "options": { "values": ["internal", "income", "expense", "external"], "maxSelect": 1 } }
     ],
     "listRule": "@request.auth.id != \"\" && user = @request.auth.id",
     "viewRule": "@request.auth.id != \"\" && user = @request.auth.id",

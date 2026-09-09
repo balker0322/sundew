@@ -30,31 +30,30 @@ def test_create_location_scopes_to_current_user(service: LedgerService, pb: Fake
     created = service.create_location(LocationCreate(name="Savings", type="internal"))
     assert created.user == USER_ID
     assert created.type.value == "internal"
-    assert created.is_active is True
     stored = pb.collection("locations").store[0]
     assert stored["user"] == USER_ID
 
 
 def test_list_locations_only_returns_own_records(service: LedgerService, pb: FakePBClient) -> None:
     service.create_location(LocationCreate(name="Mine", type="internal"))
-    pb.seed("locations", id="foreign", user=OTHER_USER_ID, name="Theirs", type="internal", is_active=True)
+    pb.seed("locations", id="foreign", user=OTHER_USER_ID, name="Theirs", type="internal")
 
     names = [location.name for location in service.list_locations()]
     assert names == ["Mine"]
 
 
 def test_get_location_of_other_user_returns_404(service: LedgerService, pb: FakePBClient) -> None:
-    pb.seed("locations", id="foreign", user=OTHER_USER_ID, name="Theirs", type="internal", is_active=True)
+    pb.seed("locations", id="foreign", user=OTHER_USER_ID, name="Theirs", type="internal")
     with pytest.raises(HTTPException) as exc:
         service.get_location("foreign")
     assert exc.value.status_code == 404
 
 
 def test_update_location_patches_only_provided_fields(service: LedgerService) -> None:
-    created = service.create_location(LocationCreate(name="Wallet", type="internal", is_active=True))
-    updated = service.update_location(created.id, LocationUpdate(is_active=False))
+    created = service.create_location(LocationCreate(name="Wallet", type="internal"))
+    updated = service.update_location(created.id, LocationUpdate(type="external"))
     assert updated.name == "Wallet"
-    assert updated.is_active is False
+    assert updated.type.value == "external"
 
 
 def test_delete_location_removes_record(service: LedgerService) -> None:

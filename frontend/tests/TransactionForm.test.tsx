@@ -4,27 +4,20 @@ import { TransactionForm } from "@/components/forms/TransactionForm";
 import { api } from "@/lib/api";
 import type { BudgetRecord, LocationRecord, TransactionRecord } from "@/lib/types";
 
-const location = (
-  id: string,
-  name: string,
-  type: LocationRecord["type"],
-  is_active = true,
-): LocationRecord => ({
+const location = (id: string, name: string, type: LocationRecord["type"]): LocationRecord => ({
   id,
   user: "user-1",
   name,
   type,
-  is_active,
   created: "2026-01-01T00:00:00.000Z",
   updated: "2026-01-01T00:00:00.000Z",
 });
 
-const budget = (id: string, name: string, is_active = true): BudgetRecord => ({
+const budget = (id: string, name: string): BudgetRecord => ({
   id,
   user: "user-1",
   name,
   parent: null,
-  is_active,
   created: "2026-01-01T00:00:00.000Z",
   updated: "2026-01-01T00:00:00.000Z",
 });
@@ -101,14 +94,14 @@ describe("TransactionForm", () => {
     );
   });
 
-  it("excludes hidden nodes until the toggle is enabled", () => {
+  it("always lists external locations and every budget", () => {
     const locations = [
       location("internal-1", "Checking", "internal"),
-      location("hidden-1", "Reconciler", "internal", false),
+      location("external-1", "Reconciler", "external"),
       location("income-1", "Salary", "income"),
       location("expense-1", "Shops", "expense"),
     ];
-    const budgets = [budget("bud-1", "Available"), budget("bud-2", "Parked", false)];
+    const budgets = [budget("bud-1", "Available"), budget("bud-2", "Parked")];
 
     render(
       <TransactionForm locations={locations} budgets={budgets} onCreated={vi.fn()} onClose={vi.fn()} />,
@@ -116,10 +109,15 @@ describe("TransactionForm", () => {
 
     const sourceSelect = screen.getByLabelText("Source location") as HTMLSelectElement;
     const optionNames = () => Array.from(sourceSelect.options).map((option) => option.text);
-    expect(optionNames()).not.toContain("Reconciler");
-
-    fireEvent.click(screen.getByRole("checkbox", { name: /include excluded/i }));
     expect(optionNames()).toContain("Reconciler");
+
+    const budgetSelect = screen.getByLabelText("Source budget") as HTMLSelectElement;
+    const budgetNames = () => Array.from(budgetSelect.options).map((option) => option.text);
+    expect(budgetNames()).toEqual(expect.arrayContaining(["Available", "Parked"]));
+
+    // The old "Include excluded" toggle no longer exists: budgets are always
+    // included and external locations are always selectable.
+    expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
   it("pre-fills fields and updates an existing transaction on submit", async () => {
