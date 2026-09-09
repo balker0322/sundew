@@ -4,23 +4,42 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Spinner } from "@/components/ui/button";
 import { Card, CardHeader, ErrorBanner } from "@/components/ui/field";
-import { BudgetBars } from "@/components/charts/BudgetBars";
 import { api } from "@/lib/api";
-import type { AnalyticsOverview, LedgerCell, LocationType } from "@/lib/types";
+import type { AnalyticsOverview } from "@/lib/types";
 import { cn, formatMoney } from "@/lib/utils";
 
-const typeStyles: Record<LocationType, string> = {
-  internal: "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400",
-  income: "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-  expense: "bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300",
-};
-
-interface RowCell {
-  cells: Record<string, string>;
-  total: number;
+interface AmountRow {
+  id: string;
+  name: string;
+  amount: number;
 }
 
 const toNumber = (value: string): number => Number.parseFloat(value) || 0;
+
+function AmountList({ entries }: { entries: AmountRow[] }): JSX.Element {
+  if (entries.length === 0) {
+    return <p className="py-6 text-center text-sm text-slate-400 dark:text-slate-500">Nothing tracked yet.</p>;
+  }
+  return (
+    <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+      {entries.map((entry) => (
+        <li key={entry.id} className="flex items-center justify-between gap-3 py-2.5">
+          <span className="truncate font-medium text-slate-800 dark:text-slate-200">{entry.name}</span>
+          <span
+            className={cn(
+              "shrink-0 tabular-nums font-semibold",
+              entry.amount < 0
+                ? "text-rose-600 dark:text-rose-400"
+                : "text-slate-900 dark:text-slate-100",
+            )}
+          >
+            {formatMoney(entry.amount)}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export default function OverviewPage(): JSX.Element {
   const [overview, setOverview] = useState<AnalyticsOverview | null>(null);
@@ -43,31 +62,26 @@ export default function OverviewPage(): JSX.Element {
     void load();
   }, [load]);
 
-  const { mainRows, offRows } = useMemo(() => {
-    const cells = overview?.cells ?? [];
-    const tracked = cells.filter((cell) => cell.tracked);
-    const off = cells.filter((cell) => !cell.tracked);
-
-    const rowMap = new Map<string, RowCell>();
-    for (const cell of tracked) {
-      const row = rowMap.get(cell.location_id) ?? { cells: {}, total: 0 };
-      row.cells[cell.budget_id] = cell.amount;
-      row.total += toNumber(cell.amount);
-      rowMap.set(cell.location_id, row);
+  const { locationRows, budgetRows } = useMemo(() => {
+    const locationMap = new Map<string, AmountRow>();
+    for (const cell of overview?.cells ?? []) {
+      if (!cell.tracked) continue;
+      const current = locationMap.get(cell.location_id) ?? {
+        id: cell.location_id,
+        name: cell.location_name,
+        amount: 0,
+      };
+      current.amount += toNumber(cell.amount);
+      locationMap.set(cell.location_id, current);
     }
-    const mainRows = tracked
-      .filter((cell, index, all) => all.findIndex((entry) => entry.location_id === cell.location_id) === index)
-      .map((cell) => ({ location: cell, row: rowMap.get(cell.location_id) as RowCell }))
-      .sort((a, b) => b.row.total - a.row.total);
+    const locationRows = [...locationMap.values()].sort((a, b) => b.amount - a.amount);
 
-    const offMap = new Map<string, { location: LedgerCell; total: number }>();
-    for (const cell of off) {
-      const entry = offMap.get(cell.location_id) ?? { location: cell, total: 0 };
-      entry.total += toNumber(cell.amount);
-      offMap.set(cell.location_id, entry);
-    }
-    const offRows = [...offMap.values()].sort((a, b) => Math.abs(b.total) - Math.abs(a.total));
-    return { mainRows, offRows };
+    const budgetRows: AmountRow[] = (overview?.budgets ?? []).map((budget) => ({
+      id: budget.id,
+      name: budget.name,
+      amount: toNumber(budget.total),
+    }));
+    return { locationRows, budgetRows };
   }, [overview]);
 
   if (loading) {
@@ -91,11 +105,10 @@ export default function OverviewPage(): JSX.Element {
 
   if (!overview) return <></>;
 
-  const budgets = overview.budgets;
-  const empty = overview.transaction_count === 0 && mainRows.length === 0;
+  const empty = overview.transaction_count === 0 && locationRows.length === 0;
 
   const statCards = [
-    { label: "Tracked", value: overview.tracked_total, tone: "text-slate-900 dark:text-slate-100" },
+    { label: "Net-Worth", value: overview.tracked_total, tone: "text-slate-900 dark:text-slate-100" },
     { label: "Income", value: overview.total_income, tone: "text-emerald-600 dark:text-emerald-400" },
     { label: "Expenses", value: overview.total_expense, tone: "text-rose-600 dark:text-rose-400" },
     { label: "Movements", value: String(overview.transaction_count), tone: "text-slate-900 dark:text-slate-100" },
@@ -110,7 +123,7 @@ export default function OverviewPage(): JSX.Element {
             <span
               className={cn(
                 "inline-flex h-2 w-2 rounded-full",
-                overview.books_balanced ? "bg-emerald-50 dark:bg-emerald-500/100" : "bg-rose-50 dark:bg-rose-500/100",
+                overview.books_balanced ? "bg-emerald-500" : "bg-rose-500",
               )}
             />
             Books {overview.books_balanced ? "balanced" : "out of balance"}
@@ -153,105 +166,28 @@ export default function OverviewPage(): JSX.Element {
         ))}
       </div>
 
-      {mainRows.length > 0 ? (
+      {!empty ? (
         <Card>
           <CardHeader
-            title="Slot view"
-            action={
-              <span className="text-xs text-slate-400 dark:text-slate-500">
-                tracked {formatMoney(overview.tracked_total)} · off-books {formatMoney(overview.hidden_total)}
-              </span>
-            }
+            title="Balances"
+            action={<span className="text-xs text-slate-400 dark:text-slate-500">{formatMoney(overview.tracked_total)}</span>}
           />
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
-                  <th className="py-2 pr-4 font-medium">Location</th>
-                  {budgets.map((budget) => (
-                    <th key={budget.id} className="px-3 py-2 text-right font-medium">
-                      {budget.name}
-                    </th>
-                  ))}
-                  <th className="px-3 py-2 text-right font-medium">Total</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {mainRows.map(({ location, row }) => (
-                  <tr key={location.location_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60">
-                    <td className="whitespace-nowrap py-2 pr-4 font-medium text-slate-800 dark:text-slate-200">
-                      {location.location_name}
-                    </td>
-                    {budgets.map((budget) => (
-                      <td key={budget.id} className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600 dark:text-slate-400">
-                        {row.cells[budget.id] ?? ""}
-                      </td>
-                    ))}
-                    <td
-                      className={cn(
-                        "whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums",
-                        row.total >= 0 ? "text-slate-900 dark:text-slate-100" : "text-rose-600 dark:text-rose-400",
-                      )}
-                    >
-                      {formatMoney(row.total)}
-                    </td>
-                  </tr>
-                ))}
-                <tr className="border-t-2 border-slate-200 dark:border-slate-800 font-semibold text-slate-900 dark:text-slate-100">
-                  <td className="py-2 pr-4">Total</td>
-                  {budgets.map((budget) => (
-                    <td key={budget.id} className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
-                      {formatMoney(budget.total)}
-                    </td>
-                  ))}
-                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
-                    {formatMoney(overview.tracked_total)}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <section>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Amount per location
+              </h3>
+              <AmountList entries={locationRows} />
+            </section>
+            <section>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Amount per budget
+              </h3>
+              <AmountList entries={budgetRows} />
+            </section>
           </div>
         </Card>
-      ) : (
-        <Card>
-          <CardHeader title="Slot view" />
-          <p className="text-sm text-slate-400 dark:text-slate-500">No tracked money yet. Park value under an active internal account and active budget.</p>
-        </Card>
-      )}
-
-      {offRows.length > 0 ? (
-        <Card>
-          <CardHeader
-            title="Off-books (excluded from summary)"
-            action={<span className="text-xs text-slate-400 dark:text-slate-500">{formatMoney(overview.hidden_total)}</span>}
-          />
-          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-            {offRows.map(({ location, total }) => (
-              <li key={location.location_id} className="flex items-center justify-between py-2.5">
-                <div className="flex items-center gap-2">
-                  <span className="font-medium text-slate-600 dark:text-slate-400">{location.location_name}</span>
-                  <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium capitalize", typeStyles[location.location_type])}>
-                    {location.location_type}
-                    {!location.location_active ? " · hidden" : ""}
-                  </span>
-                </div>
-                <span className="tabular-nums font-medium text-slate-500 dark:text-slate-400">{formatMoney(total)}</span>
-              </li>
-            ))}
-          </ul>
-        </Card>
       ) : null}
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader title="Income by budget" />
-          <BudgetBars data={overview.income_by_budget} color="emerald" emptyLabel="No income recorded" />
-        </Card>
-        <Card>
-          <CardHeader title="Expenses by budget" />
-          <BudgetBars data={overview.expense_by_budget} color="rose" emptyLabel="No expenses recorded" />
-        </Card>
-      </div>
     </div>
   );
 }
