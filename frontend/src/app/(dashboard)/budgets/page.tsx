@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Button, Spinner } from "@/components/ui/button";
 import { Card, CardHeader, ErrorBanner, Field, Input, Select } from "@/components/ui/field";
@@ -61,15 +62,6 @@ export default function BudgetsPage(): JSX.Element {
     }
   };
 
-  const toggleActive = async (budget: BudgetRecord) => {
-    try {
-      const updated = await api.updateBudget(budget.id, { is_active: !(budget.is_active ?? true) });
-      setBudgets((current) => current.map((entry) => (entry.id === updated.id ? updated : entry)));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update budget");
-    }
-  };
-
   if (loading) {
     return (
       <div className="flex justify-center py-24 text-slate-400">
@@ -81,8 +73,8 @@ export default function BudgetsPage(): JSX.Element {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-semibold text-slate-900">Budgets</h1>
-        <p className="text-sm text-slate-500">Virtual allocations and categorisation nodes.</p>
+        <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Budgets</h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400">Virtual allocations and categorisation nodes.</p>
       </div>
 
       <ErrorBanner message={error} />
@@ -117,38 +109,40 @@ export default function BudgetsPage(): JSX.Element {
         </Card>
 
         <Card className="lg:col-span-2">
-          <CardHeader title="Your budgets" />
+          <CardHeader
+            title="Your budgets"
+            action={
+              <Link
+                href="/settings#tracking"
+                className="text-xs font-medium text-slate-500 transition hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400"
+              >
+                Include / exclude in Settings
+              </Link>
+            }
+          />
           {budgets.length === 0 ? (
             <p className="py-8 text-center text-sm text-slate-400">No budgets yet.</p>
           ) : (
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
               {budgets.map((budget) => {
                 const parentName = budget.parent ? budgets.find((entry) => entry.id === budget.parent)?.name : null;
                 return (
                   <li key={budget.id} className="flex items-center justify-between gap-3 py-3">
                     <div className="flex items-center gap-2">
-                      <span className="font-medium text-slate-800">{budget.name}</span>
-                      {parentName ? <span className="ml-1 text-xs text-slate-400">under {parentName}</span> : null}
+                      <span className="font-medium text-slate-800 dark:text-slate-200">{budget.name}</span>
+                      {parentName ? <span className="ml-1 text-xs text-slate-400 dark:text-slate-500">under {parentName}</span> : null}
                       {budget.is_active === false ? (
-                        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
+                        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
                           excluded
                         </span>
                       ) : null}
                     </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        className="text-xs font-medium text-slate-500 transition hover:text-indigo-600"
-                        onClick={() => void toggleActive(budget)}
-                      >
-                        {budget.is_active === false ? "Include" : "Exclude"}
-                      </button>
-                      <button
-                        className="text-xs font-medium text-slate-400 transition hover:text-red-600"
-                        onClick={() => void remove(budget)}
-                      >
-                        Delete
-                      </button>
-                    </div>
+                    <button
+                      className="text-xs font-medium text-slate-400 transition hover:text-red-600 dark:text-slate-500 dark:hover:text-red-400"
+                      onClick={() => void remove(budget)}
+                    >
+                      Delete
+                    </button>
                   </li>
                 );
               })}

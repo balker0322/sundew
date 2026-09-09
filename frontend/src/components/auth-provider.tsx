@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { api, clearSession, getStoredToken, storeSession } from "@/lib/api";
-import type { AuthUser } from "@/lib/types";
+import type { AuthSession, AuthUser } from "@/lib/types";
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -18,6 +18,7 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
   logout: () => void;
+  updateSession: (session: AuthSession) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -59,9 +60,14 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
     setUser(null);
   }, []);
 
+  const updateSession = useCallback((session: AuthSession) => {
+    storeSession(session.token);
+    setUser(session.user);
+  }, []);
+
   const value = useMemo<AuthContextValue>(
-    () => ({ user, loading, login, register, logout }),
-    [user, loading, login, register, logout],
+    () => ({ user, loading, login, register, logout, updateSession }),
+    [user, loading, login, register, logout, updateSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

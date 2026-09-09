@@ -10,9 +10,9 @@ import type { AnalyticsOverview, LedgerCell, LocationType } from "@/lib/types";
 import { cn, formatMoney } from "@/lib/utils";
 
 const typeStyles: Record<LocationType, string> = {
-  internal: "bg-slate-100 text-slate-600",
-  income: "bg-emerald-50 text-emerald-700",
-  expense: "bg-rose-50 text-rose-700",
+  internal: "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400",
+  income: "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  expense: "bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300",
 };
 
 interface RowCell {
@@ -72,7 +72,7 @@ export default function OverviewPage(): JSX.Element {
 
   if (loading) {
     return (
-      <div className="flex justify-center py-24 text-slate-400">
+      <div className="flex justify-center py-24 text-slate-400 dark:text-slate-500">
         <Spinner className="h-6 w-6" />
       </div>
     );
@@ -95,22 +95,22 @@ export default function OverviewPage(): JSX.Element {
   const empty = overview.transaction_count === 0 && mainRows.length === 0;
 
   const statCards = [
-    { label: "Tracked", value: overview.tracked_total, tone: "text-slate-900" },
-    { label: "Income", value: overview.total_income, tone: "text-emerald-600" },
-    { label: "Expenses", value: overview.total_expense, tone: "text-rose-600" },
-    { label: "Movements", value: String(overview.transaction_count), tone: "text-slate-900" },
+    { label: "Tracked", value: overview.tracked_total, tone: "text-slate-900 dark:text-slate-100" },
+    { label: "Income", value: overview.total_income, tone: "text-emerald-600 dark:text-emerald-400" },
+    { label: "Expenses", value: overview.total_expense, tone: "text-rose-600 dark:text-rose-400" },
+    { label: "Movements", value: String(overview.transaction_count), tone: "text-slate-900 dark:text-slate-100" },
   ];
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-slate-900">Overview</h1>
+        <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Overview</h1>
         <div className="flex items-center gap-3">
-          <span className="flex items-center gap-1.5 text-xs text-slate-500">
+          <span className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
             <span
               className={cn(
                 "inline-flex h-2 w-2 rounded-full",
-                overview.books_balanced ? "bg-emerald-500" : "bg-rose-500",
+                overview.books_balanced ? "bg-emerald-50 dark:bg-emerald-500/100" : "bg-rose-50 dark:bg-rose-500/100",
               )}
             />
             Books {overview.books_balanced ? "balanced" : "out of balance"}
@@ -123,7 +123,7 @@ export default function OverviewPage(): JSX.Element {
 
       {empty ? (
         <Card>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-slate-500 dark:text-slate-400">
             Your ledger is empty. Start by creating an account, then record a first movement.
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
@@ -147,7 +147,7 @@ export default function OverviewPage(): JSX.Element {
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {statCards.map((card) => (
           <Card key={card.label} className="py-4">
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{card.label}</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">{card.label}</p>
             <p className={cn("mt-2 text-2xl font-bold tabular-nums", card.tone)}>{formatMoney(card.value)}</p>
           </Card>
         ))}
@@ -158,7 +158,7 @@ export default function OverviewPage(): JSX.Element {
           <CardHeader
             title="Slot view"
             action={
-              <span className="text-xs text-slate-400">
+              <span className="text-xs text-slate-400 dark:text-slate-500">
                 tracked {formatMoney(overview.tracked_total)} · off-books {formatMoney(overview.hidden_total)}
               </span>
             }
@@ -166,7 +166,7 @@ export default function OverviewPage(): JSX.Element {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-400">
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
                   <th className="py-2 pr-4 font-medium">Location</th>
                   {budgets.map((budget) => (
                     <th key={budget.id} className="px-3 py-2 text-right font-medium">
@@ -176,28 +176,28 @@ export default function OverviewPage(): JSX.Element {
                   <th className="px-3 py-2 text-right font-medium">Total</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {mainRows.map(({ location, row }) => (
-                  <tr key={location.location_id} className="hover:bg-slate-50">
-                    <td className="whitespace-nowrap py-2 pr-4 font-medium text-slate-800">
+                  <tr key={location.location_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60">
+                    <td className="whitespace-nowrap py-2 pr-4 font-medium text-slate-800 dark:text-slate-200">
                       {location.location_name}
                     </td>
                     {budgets.map((budget) => (
-                      <td key={budget.id} className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">
+                      <td key={budget.id} className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600 dark:text-slate-400">
                         {row.cells[budget.id] ?? ""}
                       </td>
                     ))}
                     <td
                       className={cn(
                         "whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums",
-                        row.total >= 0 ? "text-slate-900" : "text-rose-600",
+                        row.total >= 0 ? "text-slate-900 dark:text-slate-100" : "text-rose-600 dark:text-rose-400",
                       )}
                     >
                       {formatMoney(row.total)}
                     </td>
                   </tr>
                 ))}
-                <tr className="border-t-2 border-slate-200 font-semibold text-slate-900">
+                <tr className="border-t-2 border-slate-200 dark:border-slate-800 font-semibold text-slate-900 dark:text-slate-100">
                   <td className="py-2 pr-4">Total</td>
                   {budgets.map((budget) => (
                     <td key={budget.id} className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
@@ -215,7 +215,7 @@ export default function OverviewPage(): JSX.Element {
       ) : (
         <Card>
           <CardHeader title="Slot view" />
-          <p className="text-sm text-slate-400">No tracked money yet. Park value under an active internal account and active budget.</p>
+          <p className="text-sm text-slate-400 dark:text-slate-500">No tracked money yet. Park value under an active internal account and active budget.</p>
         </Card>
       )}
 
@@ -223,19 +223,19 @@ export default function OverviewPage(): JSX.Element {
         <Card>
           <CardHeader
             title="Off-books (excluded from summary)"
-            action={<span className="text-xs text-slate-400">{formatMoney(overview.hidden_total)}</span>}
+            action={<span className="text-xs text-slate-400 dark:text-slate-500">{formatMoney(overview.hidden_total)}</span>}
           />
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
             {offRows.map(({ location, total }) => (
               <li key={location.location_id} className="flex items-center justify-between py-2.5">
                 <div className="flex items-center gap-2">
-                  <span className="font-medium text-slate-600">{location.location_name}</span>
+                  <span className="font-medium text-slate-600 dark:text-slate-400">{location.location_name}</span>
                   <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium capitalize", typeStyles[location.location_type])}>
                     {location.location_type}
                     {!location.location_active ? " · hidden" : ""}
                   </span>
                 </div>
-                <span className="tabular-nums font-medium text-slate-500">{formatMoney(total)}</span>
+                <span className="tabular-nums font-medium text-slate-500 dark:text-slate-400">{formatMoney(total)}</span>
               </li>
             ))}
           </ul>

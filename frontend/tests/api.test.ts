@@ -112,4 +112,68 @@ describe("api client", () => {
     clearSession();
     expect(getStoredToken()).toBeNull();
   });
+
+  it("updates the profile with a PATCH", async () => {
+    const user = { id: "u1", email: "a@b.com", username: "handle" };
+    fetchMock.mockResolvedValue(jsonResponse(200, user));
+
+    await expect(api.updateProfile({ username: "handle" })).resolves.toEqual(user);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${API_BASE_URL}/auth/profile`);
+    expect(init.method).toBe("PATCH");
+    expect(JSON.parse(String(init.body))).toEqual({ username: "handle" });
+  });
+
+  it("changes the password and returns the rotated session", async () => {
+    const session = { token: "rotated", user: { id: "u1", email: "a@b.com" } };
+    fetchMock.mockResolvedValue(jsonResponse(200, session));
+
+    await expect(
+      api.changePassword({
+        current_password: "old",
+        new_password: "new-pass-123",
+        password_confirm: "new-pass-123",
+      }),
+    ).resolves.toEqual(session);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${API_BASE_URL}/auth/change-password`);
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({
+      current_password: "old",
+      new_password: "new-pass-123",
+      password_confirm: "new-pass-123",
+    });
+  });
+
+  it("lists API tokens", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, [{ id: "t1", label: "ci" }]));
+    await expect(api.listApiTokens()).resolves.toEqual([{ id: "t1", label: "ci" }]);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${API_BASE_URL}/tokens`);
+    expect(init.method).toBeUndefined();
+  });
+
+  it("creates an API token and returns the one-time secret", async () => {
+    const issued = { id: "t1", label: "ci", token: "fm_live_secret" };
+    fetchMock.mockResolvedValue(jsonResponse(201, issued));
+
+    await expect(api.createApiToken("ci")).resolves.toEqual(issued);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${API_BASE_URL}/tokens`);
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({ label: "ci" });
+  });
+
+  it("revokes an API token", async () => {
+    fetchMock.mockResolvedValue(emptyResponse(204));
+    await expect(api.revokeApiToken("t1")).resolves.toBeUndefined();
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${API_BASE_URL}/tokens/t1`);
+    expect(init.method).toBe("DELETE");
+  });
 });

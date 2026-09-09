@@ -48,7 +48,7 @@ export default function LoginPage(): JSX.Element {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-slate-400">
+      <div className="flex min-h-screen items-center justify-center text-slate-400 dark:text-slate-500">
         <Spinner className="h-6 w-6" />
       </div>
     );
@@ -58,17 +58,17 @@ export default function LoginPage(): JSX.Element {
     <div className="flex min-h-screen items-center justify-center px-4">
       <div className="w-full max-w-md">
         <div className="mb-8 text-center">
-          <h1 className="text-2xl font-bold text-slate-900">Ledger</h1>
-          <p className="mt-1 text-sm text-slate-500">Double-entry personal finance</p>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Ledger</h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Double-entry personal finance</p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="mb-5 grid grid-cols-2 gap-2 rounded-lg bg-slate-100 p-1">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm">
+          <div className="mb-5 grid grid-cols-2 gap-2 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
             <button
               type="button"
               onClick={() => switchMode("login")}
               className={`rounded-md px-3 py-2 text-sm font-medium transition ${
-                mode === "login" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
+                mode === "login" ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm" : "text-slate-500 dark:text-slate-400"
               }`}
             >
               Sign in
@@ -77,7 +77,7 @@ export default function LoginPage(): JSX.Element {
               type="button"
               onClick={() => switchMode("register")}
               className={`rounded-md px-3 py-2 text-sm font-medium transition ${
-                mode === "register" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
+                mode === "register" ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm" : "text-slate-500 dark:text-slate-400"
               }`}
             >
               Create account

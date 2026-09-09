@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
-from app.routers import analytics, auth, budgets, locations, transactions
+from app.routers import analytics, auth, budgets, locations, tokens, transactions
 
 app = FastAPI(
     title=settings.app_name,
@@ -33,6 +33,7 @@ app.include_router(locations.router, prefix=api_prefix)
 app.include_router(budgets.router, prefix=api_prefix)
 app.include_router(transactions.router, prefix=api_prefix)
 app.include_router(analytics.router, prefix=api_prefix)
+app.include_router(tokens.router, prefix=api_prefix)
 
 
 @app.get("/health", tags=["health"], summary="Liveness probe")

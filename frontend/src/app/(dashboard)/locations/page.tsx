@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Button, Spinner } from "@/components/ui/button";
 import { Card, CardHeader, ErrorBanner, Field, Input, Select } from "@/components/ui/field";
@@ -8,9 +9,9 @@ import type { LocationRecord, LocationType } from "@/lib/types";
 import { cleanName, cn } from "@/lib/utils";
 
 const typeStyles: Record<LocationType, string> = {
-  internal: "bg-slate-100 text-slate-600",
-  income: "bg-emerald-50 text-emerald-700",
-  expense: "bg-rose-50 text-rose-700",
+  internal: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
+  income: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300",
+  expense: "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300",
 };
 
 export default function LocationsPage(): JSX.Element {
@@ -57,15 +58,6 @@ export default function LocationsPage(): JSX.Element {
     }
   };
 
-  const toggleActive = async (location: LocationRecord) => {
-    try {
-      const updated = await api.updateLocation(location.id, { is_active: !location.is_active });
-      setLocations((current) => current.map((entry) => (entry.id === updated.id ? updated : entry)));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update location");
-    }
-  };
-
   const remove = async (location: LocationRecord) => {
     if (!window.confirm(`Delete location "${location.name}"?`)) return;
     try {
@@ -87,8 +79,8 @@ export default function LocationsPage(): JSX.Element {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-semibold text-slate-900">Locations</h1>
-        <p className="text-sm text-slate-500">
+        <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Locations</h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400">
           Bank accounts and cash are <em>internal</em>; income sources and expense sinks are external flow nodes.
         </p>
       </div>
@@ -122,36 +114,40 @@ export default function LocationsPage(): JSX.Element {
         </Card>
 
         <Card className="lg:col-span-2">
-          <CardHeader title="Your locations" />
+          <CardHeader
+            title="Your locations"
+            action={
+              <Link
+                href="/settings#tracking"
+                className="text-xs font-medium text-slate-500 transition hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400"
+              >
+                Include / exclude in Settings
+              </Link>
+            }
+          />
           {locations.length === 0 ? (
             <p className="py-8 text-center text-sm text-slate-400">No locations yet. Add your first bank account.</p>
           ) : (
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
               {locations.map((location) => (
                 <li key={location.id} className="flex items-center justify-between gap-3 py-3">
                   <div className="flex items-center gap-2">
-                    <span className="font-medium text-slate-800">{location.name}</span>
+                    <span className="font-medium text-slate-800 dark:text-slate-200">{location.name}</span>
                     <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium capitalize", typeStyles[location.type])}>
                       {location.type}
                     </span>
                     {!location.is_active ? (
-                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">excluded</span>
+                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
+                        excluded
+                      </span>
                     ) : null}
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      className="text-xs font-medium text-slate-500 transition hover:text-indigo-600"
-                      onClick={() => void toggleActive(location)}
-                    >
-                      {location.is_active ? "Exclude" : "Include"}
-                    </button>
-                    <button
-                      className="text-xs font-medium text-slate-400 transition hover:text-red-600"
-                      onClick={() => void remove(location)}
-                    >
-                      Delete
-                    </button>
-                  </div>
+                  <button
+                    className="text-xs font-medium text-slate-400 transition hover:text-red-600 dark:text-slate-500 dark:hover:text-red-400"
+                    onClick={() => void remove(location)}
+                  >
+                    Delete
+                  </button>
                 </li>
               ))}
             </ul>

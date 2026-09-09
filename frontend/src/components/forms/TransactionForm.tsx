@@ -170,17 +170,17 @@ export function TransactionForm({
   );
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true">
-      <div className="w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 dark:bg-slate-950/80 p-4" role="dialog" aria-modal="true">
+      <div className="w-full max-w-2xl overflow-y-auto rounded-xl bg-white dark:bg-slate-900 p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-slate-900">{isEditing ? "Edit movement" : "Record a movement"}</h2>
-          <button className="text-slate-400 hover:text-slate-600" onClick={onClose} aria-label="Close">
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{isEditing ? "Edit movement" : "Record a movement"}</h2>
+          <button className="text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300" onClick={onClose} aria-label="Close">
             ✕
           </button>
         </div>
 
         {!isEditing ? (
-          <div className="mb-5 grid grid-cols-2 gap-2 rounded-lg bg-slate-100 p-1">
+          <div className="mb-5 grid grid-cols-2 gap-2 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
             {(["expense", "income"] as const).map((option) => (
               <button
                 key={option}
@@ -188,7 +188,7 @@ export function TransactionForm({
                 onClick={() => toggleKind(option)}
                 className={cn(
                   "rounded-md px-3 py-2 text-sm font-medium capitalize transition",
-                  kind === option ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700",
+                  kind === option ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm" : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200",
                 )}
               >
                 {option}
@@ -276,10 +276,10 @@ export function TransactionForm({
         </div>
 
         {!isEditing ? (
-          <label className="mt-4 flex items-center gap-2 text-sm text-slate-600">
+          <label className="mt-4 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
             <input
               type="checkbox"
-              className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+              className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-indigo-600 dark:text-indigo-400"
               checked={includeExcluded}
               onChange={(event) => setIncludeExcluded(event.target.checked)}
             />

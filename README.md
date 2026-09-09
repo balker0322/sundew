@@ -16,6 +16,11 @@ expense sinks are "special" external locations, while real accounts (bank,
 cash) are `internal`. All balance / cash-flow math runs in FastAPI and is
 delivered as pre-computed payloads to the UI.
 
+The web UI is a responsive **app shell with a sidebar** (desktop) and a drawer
+(mobile). It ships with a **Settings** page covering profile, password changes,
+which locations/budgets are tracked, light/dark/system appearance, and
+**personal access tokens** for scripted API access.
+
 ## Architecture
 
 ```
@@ -102,7 +107,7 @@ PocketBase data is stored on the host via a bind mount at `$PB_DATA_DIR`
    > `docker-compose.yml`; the image creates the superuser on boot.
 
 2. **Create the collections + API rules** (`locations`, `budgets`,
-   `transactions`), all scoped to `@request.auth.id`:
+   `transactions`, `api_keys`), all scoped to `@request.auth.id`:
 
    ```bash
    docker compose exec -e PB_SUPERUSER_EMAIL=admin@example.com \
@@ -213,7 +218,9 @@ holds by construction, and a "Books balanced" indicator asserts it.
 - Locations and budgets each carry an include/exclude (active) flag. Excluded
   or non-internal nodes are **off-books**: their per-slot balances never appear
   in the tracked totals or the income/expense charts, but they are listed in
-  the dashboard's *Off-books* panel so nothing disappears.
+  the dashboard's *Off-books* panel so nothing disappears. The switches live in
+  **Settings → Tracking** so the Locations/Budgets pages stay focused on
+  creating and deleting nodes.
 - This is the reconciliation mechanism: seed a non-zero start or park a forced
   adjustment by moving money into an excluded internal "Reconciler" location or
   an excluded budget. Such movements affect tracked balances without showing as
@@ -222,6 +229,35 @@ holds by construction, and a "Books balanced" indicator asserts it.
   to top-level budgets. Flows through excluded nodes are not income/expense.
 - The transaction form hides excluded nodes by default; tick *Include excluded*
   to record an adjustment against them.
+
+## Settings & personal access tokens
+
+The **Settings** page (`/settings`) groups account maintenance:
+
+- **Profile** — change your username (email is set at registration).
+- **Password** — change it while signed in. The session token is rotated
+  automatically and you stay signed in on the current device.
+- **Tracking** — the per-node include/exclude switches for locations and
+  budgets (moved here from the Locations/Budgets pages).
+- **Appearance** — light, dark or system theme. The preference is remembered
+  per browser; the sidebar has a quick light/dark toggle.
+- **API keys** — create named personal access tokens for scripted access.
+
+API keys are random strings prefixed `fm_live_`. Only a SHA-256 digest is
+stored in PocketBase and the plaintext is shown exactly once. Data endpoints
+(`/locations`, `/budgets`, `/transactions`, `/analytics`, import/export)
+accept either `Authorization: Bearer <jwt>` or `X-API-Key: <key>`; auth and
+account endpoints always require a real JWT.
+
+Validating an API key needs a server-side superuser, so the gateway must be
+started with `PB_SUPERUSER_EMAIL` / `PB_SUPERUSER_PASSWORD` set (the same
+credentials used by the bootstrap script). `docker compose` forwards them from
+the root `.env`.
+
+```bash
+# Example: fetch your tracked balances with an API key
+curl -H "X-API-Key: fm_live_..." http://localhost:8080/api/v1/analytics/balances
+```
 
 ## Environment configuration
 
@@ -233,7 +269,7 @@ There is **one** `.env` at the repository root (see `.env.example`):
 | `POCKETBASE_URL` | backend local dev | `http://127.0.0.1:8090` |
 | `ENVIRONMENT` | backend local dev | `development` |
 | `CORS_ORIGINS` | backend local dev (JSON array) | `["http://localhost:3000"]` |
-| `PB_SUPERUSER_EMAIL` / `PB_SUPERUSER_PASSWORD` | bootstrap script | `admin@example.com` |
+| `PB_SUPERUSER_EMAIL` / `PB_SUPERUSER_PASSWORD` | bootstrap script + API-key validation at runtime | `admin@example.com` |
 
 Notes:
 
@@ -266,10 +302,10 @@ npm run dev
 ## Tests
 
 ```bash
-# Backend (117 tests, hermetic — no PocketBase needed)
+# Backend (133 tests, hermetic — no PocketBase needed)
 cd backend && uv run pytest
 
-# Frontend (54 tests)
+# Frontend (63 tests)
 cd frontend && npm test        # or: npx vitest run
 ```
 

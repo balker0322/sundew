@@ -9,6 +9,7 @@ missing records.
 from __future__ import annotations
 
 import re
+from types import SimpleNamespace
 from typing import Any
 
 from pocketbase.errors import ClientResponseError
@@ -79,14 +80,33 @@ class FakePBCollection:
         return dict(record)
 
     def update(self, record_id: str, body_params: dict[str, Any] | None = None, query_params: dict[str, Any] | None = None) -> dict[str, Any]:
+        body = dict(body_params or {})
         for index, record in enumerate(self.store):
             if record["id"] == record_id:
+                # Mimic PocketBase: changing an auth record's password requires
+                # the current password to be correct.
+                if self.name == "users" and body.get("oldPassword") and record.get("password") != body.get("oldPassword"):
+                    raise pb_error(400, "The current password is not correct.")
                 updated = dict(record)
-                updated.update(body_params or {})
+                updated.update(body)
                 updated["updated"] = "2026-01-02 00:00:00.000Z"
+                if "oldPassword" in updated:
+                    updated.pop("oldPassword")
                 self.store[index] = updated
                 return dict(updated)
         raise pb_error(404, "not found")
+
+    def auth_with_password(self, identity: str, password: str, query_params: dict[str, Any] | None = None) -> SimpleNamespace:
+        for record in self.store:
+            if record.get("email") == identity and record.get("password") == password:
+                return SimpleNamespace(token=f"jwt-{record['id']}", record=dict(record))
+        raise pb_error(400, "invalid credentials")
+
+    def auth_refresh(self, query_params: dict[str, Any] | None = None) -> SimpleNamespace:
+        if not self.store:
+            raise pb_error(401, "invalid or expired token")
+        record = dict(self.store[0])
+        return SimpleNamespace(token=f"jwt-{record['id']}", record=record)
 
     def delete(self, record_id: str, query_params: dict[str, Any] | None = None) -> bool:
         for index, record in enumerate(self.store):

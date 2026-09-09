@@ -1,0 +1,248 @@
+"""Tests for account maintenance, personal access tokens and API-key auth."""
+from __future__ import annotations
+
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+
+from app.core.pb_client import (
+    AuthenticatedUser,
+    resolve_current_user,
+    resolve_jwt_user,
+)
+from app.main import app
+from app.services.token_service import TokenService, generate_api_key, hash_api_key
+from tests.fakes import OTHER_USER_ID, USER_ID, FakePBClient
+
+USER_EMAIL = "owner@example.com"
+USER_PASSWORD = "current-password"
+
+
+def _seed_user(pb: FakePBClient, user_id: str = USER_ID, email: str = USER_EMAIL) -> dict:
+    return pb.seed(
+        "users",
+        id=user_id,
+        email=email,
+        username="owner",
+        password=USER_PASSWORD,
+        verified=True,
+    )
+
+
+@pytest.fixture
+def jwt_client(pb: FakePBClient) -> TestClient:
+    """TestClient whose JWT-only dependencies resolve to the fake PB."""
+
+    def override_dependency() -> AuthenticatedUser:
+        return AuthenticatedUser(token="fake-jwt", user_id=USER_ID, client=pb)
+
+    app.dependency_overrides[resolve_jwt_user] = override_dependency
+    app.dependency_overrides[resolve_current_user] = override_dependency
+    with TestClient(app) as client:
+        yield client
+    app.dependency_overrides.clear()
+
+
+# --------------------------------------------------------------------------- #
+# Password change
+# --------------------------------------------------------------------------- #
+def test_change_password_rotates_session_token(
+    jwt_client: TestClient, pb: FakePBClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_user(pb)
+    monkeypatch.setattr("app.routers.auth.build_anonymous_client", lambda: pb)
+
+    response = jwt_client.post(
+        "/api/v1/auth/change-password",
+        json={
+            "current_password": USER_PASSWORD,
+            "new_password": "brand-new-pass",
+            "password_confirm": "brand-new-pass",
+        },
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["token"].startswith("jwt-")
+    assert body["user"]["email"] == USER_EMAIL
+
+    stored = pb.collection("users").store[0]
+    assert stored["password"] == "brand-new-pass"
+
+
+def test_change_password_requires_matching_confirmation(jwt_client: TestClient, pb: FakePBClient) -> None:
+    _seed_user(pb)
+    response = jwt_client.post(
+        "/api/v1/auth/change-password",
+        json={
+            "current_password": USER_PASSWORD,
+            "new_password": "brand-new-pass",
+            "password_confirm": "different-pass",
+        },
+    )
+    assert response.status_code == 400
+    assert "Passwords do not match" in response.json()["detail"]
+
+
+def test_change_password_rejects_same_password(jwt_client: TestClient, pb: FakePBClient) -> None:
+    _seed_user(pb)
+    response = jwt_client.post(
+        "/api/v1/auth/change-password",
+        json={
+            "current_password": USER_PASSWORD,
+            "new_password": USER_PASSWORD,
+            "password_confirm": USER_PASSWORD,
+        },
+    )
+    assert response.status_code == 400
+
+
+def test_change_password_rejects_wrong_current_password(jwt_client: TestClient, pb: FakePBClient) -> None:
+    _seed_user(pb)
+    response = jwt_client.post(
+        "/api/v1/auth/change-password",
+        json={
+            "current_password": "wrong-password",
+            "new_password": "brand-new-pass",
+            "password_confirm": "brand-new-pass",
+        },
+    )
+    assert response.status_code == 400
+
+
+def test_change_password_body_is_validated(jwt_client: TestClient, pb: FakePBClient) -> None:
+    _seed_user(pb)
+    response = jwt_client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "x", "new_password": "short", "password_confirm": "short"},
+    )
+    assert response.status_code == 422
+
+
+# --------------------------------------------------------------------------- #
+# Profile updates
+# --------------------------------------------------------------------------- #
+def test_update_profile_sets_username(jwt_client: TestClient, pb: FakePBClient) -> None:
+    _seed_user(pb)
+    response = jwt_client.patch("/api/v1/auth/profile", json={"username": "new-handle"})
+    assert response.status_code == 200
+    assert response.json()["username"] == "new-handle"
+
+
+def test_update_profile_with_empty_body_is_allowed(jwt_client: TestClient, pb: FakePBClient) -> None:
+    _seed_user(pb)
+    response = jwt_client.patch("/api/v1/auth/profile", json={})
+    assert response.status_code == 200
+
+
+# --------------------------------------------------------------------------- #
+# Token service + endpoints
+# --------------------------------------------------------------------------- #
+def test_generate_and_hash_api_key() -> None:
+    key = generate_api_key()
+    assert key.startswith("fm_live_")
+    digest = hash_api_key(key)
+    assert digest != key
+    assert len(digest) == 64
+    assert hash_api_key(key) == digest
+
+
+def test_token_service_create_list_revoke(pb: FakePBClient) -> None:
+    service = TokenService(client=pb, user_id=USER_ID)
+    issued = service.create_token("ci")
+    assert issued.token.startswith("fm_live_")
+    assert hash_api_key(issued.token) == pb.collection("api_keys").store[0]["key_hash"]
+
+    listed = service.list_tokens()
+    assert len(listed) == 1
+    assert listed[0].label == "ci"
+    assert not hasattr(listed[0], "token")
+
+    service.revoke_token(issued.id)
+    assert service.list_tokens() == []
+
+
+def test_token_service_revoke_foreign_token_is_404(pb: FakePBClient) -> None:
+    foreign = pb.seed(
+        "api_keys", id="key-foreign", user=OTHER_USER_ID, label="theirs", key_hash="deadbeef"
+    )
+    service = TokenService(client=pb, user_id=USER_ID)
+    assert service.list_tokens() == []
+    with pytest.raises(HTTPException) as exc:
+        service.revoke_token(foreign["id"])
+    assert exc.value.status_code == 404
+
+
+def test_token_lifecycle_via_api(jwt_client: TestClient, pb: FakePBClient) -> None:
+    created = jwt_client.post("/api/v1/tokens", json={"label": "laptop"})
+    assert created.status_code == 201
+    body = created.json()
+    assert body["token"].startswith("fm_live_")
+    token_id = body["id"]
+
+    listed = jwt_client.get("/api/v1/tokens")
+    assert listed.status_code == 200
+    entries = listed.json()
+    assert [entry["label"] for entry in entries] == ["laptop"]
+    assert "token" not in entries[0]
+
+    assert jwt_client.delete(f"/api/v1/tokens/{token_id}").status_code == 204
+    assert jwt_client.get("/api/v1/tokens").json() == []
+
+
+def test_token_label_is_required(jwt_client: TestClient) -> None:
+    assert jwt_client.post("/api/v1/tokens", json={"label": ""}).status_code == 422
+
+
+# --------------------------------------------------------------------------- #
+# API-key authentication over the data endpoints
+# --------------------------------------------------------------------------- #
+def _valid_api_key_fake(secret: str) -> FakePBClient:
+    pb = FakePBClient()
+    pb.seed("api_keys", id="key-1", user=USER_ID, label="script", key_hash=hash_api_key(secret))
+    pb.seed("locations", id="loc-1", user=USER_ID, name="Checking", type="internal", is_active=True)
+    return pb
+
+
+def test_data_endpoint_accepts_valid_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    secret = generate_api_key()
+    fake_pb = _valid_api_key_fake(secret)
+    monkeypatch.setattr("app.core.pb_client.build_superuser_client", lambda: fake_pb)
+    monkeypatch.setattr("app.core.pb_client.settings.pb_superuser_email", "admin@example.com")
+    monkeypatch.setattr("app.core.pb_client.settings.pb_superuser_password", "secret")
+
+    with TestClient(app) as client:
+        response = client.get("/api/v1/locations", headers={"X-API-Key": secret})
+    assert response.status_code == 200
+    assert [entry["name"] for entry in response.json()] == ["Checking"]
+
+    assert fake_pb.collection("api_keys").store[0].get("last_used_at") is not None
+
+
+def test_invalid_api_key_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.core.pb_client.build_superuser_client", lambda: _valid_api_key_fake("nope"))
+    monkeypatch.setattr("app.core.pb_client.settings.pb_superuser_email", "admin@example.com")
+    monkeypatch.setattr("app.core.pb_client.settings.pb_superuser_password", "secret")
+
+    with TestClient(app) as client:
+        response = client.get("/api/v1/analytics/overview", headers={"X-API-Key": "fm_live_not-a-real-key"})
+    assert response.status_code == 401
+
+
+def test_api_key_without_superuser_credentials_is_503(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.core.pb_client.settings.pb_superuser_email", None)
+    monkeypatch.setattr("app.core.pb_client.settings.pb_superuser_password", None)
+
+    with TestClient(app) as client:
+        response = client.get("/api/v1/transactions", headers={"X-API-Key": "fm_live_something"})
+    assert response.status_code == 503
+
+
+def test_jwt_only_endpoints_reject_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.core.pb_client.build_superuser_client", lambda: _valid_api_key_fake("k"))
+    monkeypatch.setattr("app.core.pb_client.settings.pb_superuser_email", "admin@example.com")
+    monkeypatch.setattr("app.core.pb_client.settings.pb_superuser_password", "secret")
+
+    with TestClient(app) as client:
+        # /auth/me requires a real bearer JWT; a lone API key must not pass.
+        response = client.get("/api/v1/auth/me", headers={"X-API-Key": "k"})
+    assert response.status_code == 401

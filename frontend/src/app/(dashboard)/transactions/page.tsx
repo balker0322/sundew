@@ -42,9 +42,9 @@ function downloadCsv(content: string): void {
 }
 
 const KIND_STYLES: Record<TransactionKind, string> = {
-  income: "bg-emerald-50 text-emerald-700",
-  expense: "bg-rose-50 text-rose-700",
-  transfer: "bg-slate-100 text-slate-600",
+  income: "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  expense: "bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300",
+  transfer: "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400",
 };
 
 export default function TransactionsPage(): JSX.Element {
@@ -184,7 +184,7 @@ export default function TransactionsPage(): JSX.Element {
 
   if (loading) {
     return (
-      <div className="flex justify-center py-24 text-slate-400">
+      <div className="flex justify-center py-24 text-slate-400 dark:text-slate-500">
         <Spinner className="h-6 w-6" />
       </div>
     );
@@ -194,8 +194,8 @@ export default function TransactionsPage(): JSX.Element {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900">Transactions</h1>
-          <p className="text-sm text-slate-500">Atomic double-entry movements</p>
+          <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Transactions</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Atomic double-entry movements</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" onClick={() => void exportCsv()} loading={exporting} title="Download all movements as a CSV file">
@@ -219,16 +219,16 @@ export default function TransactionsPage(): JSX.Element {
 
       {!canOpenForm ? (
         <Card>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-slate-500 dark:text-slate-400">
             Movements require at least one internal location and one budget.{" "}
             {locations.length === 0 ? (
-              <a href="/locations" className="font-medium text-indigo-600">
+              <a href="/locations" className="font-medium text-indigo-600 dark:text-indigo-400">
                 Create a location
               </a>
             ) : null}
             {locations.length === 0 && budgets.length === 0 ? " and " : null}
             {budgets.length === 0 ? (
-              <a href="/budgets" className="font-medium text-indigo-600">
+              <a href="/budgets" className="font-medium text-indigo-600 dark:text-indigo-400">
                 create a budget
               </a>
             ) : null}
@@ -241,19 +241,19 @@ export default function TransactionsPage(): JSX.Element {
 
       {transactions.length === 0 ? (
         <Card>
-          <p className="py-12 text-center text-sm text-slate-400">No movements recorded yet.</p>
+          <p className="py-12 text-center text-sm text-slate-400 dark:text-slate-500">No movements recorded yet.</p>
         </Card>
       ) : (
         <>
           <Card>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-sm font-semibold text-slate-800">Filters</h2>
-                <p className="text-xs text-slate-500">Narrow the list to the movements you care about.</p>
+                <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">Filters</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Narrow the list to the movements you care about.</p>
               </div>
               <div className="flex items-center gap-3">
                 {pageInfo.total !== transactions.length ? (
-                  <span className="text-xs text-slate-500">
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
                     Showing {pageInfo.total} of {transactions.length} movements
                   </span>
                 ) : null}
@@ -341,7 +341,7 @@ export default function TransactionsPage(): JSX.Element {
           <Card className="p-0">
             {pageInfo.rows.length === 0 ? (
               <div className="px-5 py-16 text-center">
-                <p className="text-sm font-medium text-slate-600">No movements match your filters.</p>
+                <p className="text-sm font-medium text-slate-600 dark:text-slate-400">No movements match your filters.</p>
                 {hasActiveFilters ? (
                   <Button variant="secondary" size="sm" className="mt-4" onClick={clearFilters}>
                     Clear filters
@@ -350,11 +350,11 @@ export default function TransactionsPage(): JSX.Element {
               </div>
             ) : (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
-                  <span className="text-xs text-slate-500">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 px-5 py-3">
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
                     Showing {shownFrom}–{pageInfo.pageEnd} of {pageInfo.total}
                   </span>
-                  <label className="flex items-center gap-2 text-xs text-slate-500">
+                  <label className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                     Rows per page
                     <Select
                       value={pageSize}
@@ -373,7 +373,7 @@ export default function TransactionsPage(): JSX.Element {
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
                     <thead>
-                      <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-400">
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
                         <th className="px-5 py-3 font-medium">Date</th>
                         <th className="px-5 py-3 font-medium">Flow</th>
                         <th className="px-5 py-3 font-medium">Description</th>
@@ -381,7 +381,7 @@ export default function TransactionsPage(): JSX.Element {
                         <th className="px-5 py-3 text-right font-medium">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {pageInfo.rows.map((transaction) => {
                         const sourceLocation = nameByLocationId.get(transaction.source_location);
                         const destinationLocation = nameByLocationId.get(transaction.destination_location);
@@ -390,8 +390,8 @@ export default function TransactionsPage(): JSX.Element {
                         const kind = movementKind(transaction, nameByLocationId);
 
                         return (
-                          <tr key={transaction.id} className="hover:bg-slate-50">
-                            <td className="whitespace-nowrap px-5 py-3 text-slate-600">
+                          <tr key={transaction.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60">
+                            <td className="whitespace-nowrap px-5 py-3 text-slate-600 dark:text-slate-400">
                               {formatDate(transaction.transaction_date)}
                             </td>
                             <td className="px-5 py-3">
@@ -399,27 +399,27 @@ export default function TransactionsPage(): JSX.Element {
                                 <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium capitalize", KIND_STYLES[kind])}>
                                   {kind}
                                 </span>
-                                <span className="text-slate-700">
+                                <span className="text-slate-700 dark:text-slate-300">
                                   {sourceLocation?.name ?? "?"}
-                                  <span className="mx-1 text-slate-400">→</span>
+                                  <span className="mx-1 text-slate-400 dark:text-slate-500">→</span>
                                   {destinationLocation?.name ?? "?"}
                                 </span>
                               </div>
-                              <span className="mt-0.5 block text-xs text-slate-400">
+                              <span className="mt-0.5 block text-xs text-slate-400 dark:text-slate-500">
                                 {sourceBudget?.name ?? "?"} / {destinationBudget?.name ?? "?"}
                               </span>
                             </td>
-                            <td className="max-w-[220px] truncate px-5 py-3 text-slate-500">
+                            <td className="max-w-[220px] truncate px-5 py-3 text-slate-500 dark:text-slate-400">
                               {transaction.description || "—"}
                             </td>
                             <td
                               className={cn(
                                 "whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums",
                                 kind === "income"
-                                  ? "text-emerald-600"
+                                  ? "text-emerald-600 dark:text-emerald-400"
                                   : kind === "expense"
-                                    ? "text-rose-600"
-                                    : "text-slate-700",
+                                    ? "text-rose-600 dark:text-rose-400"
+                                    : "text-slate-700 dark:text-slate-300",
                               )}
                             >
                               {formatMoney(transaction.amount)}
@@ -427,14 +427,14 @@ export default function TransactionsPage(): JSX.Element {
                             <td className="whitespace-nowrap px-5 py-3 text-right">
                               <div className="inline-flex items-center justify-end gap-3">
                                 <button
-                                  className="text-xs font-medium text-slate-500 transition hover:text-indigo-600"
+                                  className="text-xs font-medium text-slate-500 dark:text-slate-400 transition hover:text-indigo-600 dark:hover:text-indigo-400"
                                   onClick={() => setEditingTransaction(transaction)}
                                   title="Edit this movement"
                                 >
                                   Edit
                                 </button>
                                 <button
-                                  className="text-xs font-medium text-rose-500 transition hover:text-rose-700"
+                                  className="text-xs font-medium text-rose-500 transition hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300"
                                   onClick={() => void removeTransaction(transaction)}
                                   title="Delete this movement"
                                 >
@@ -449,7 +449,7 @@ export default function TransactionsPage(): JSX.Element {
                   </table>
                 </div>
 
-                <div className="flex items-center justify-center gap-1 border-t border-slate-200 px-5 py-3 sm:justify-end">
+                <div className="flex items-center justify-center gap-1 border-t border-slate-200 dark:border-slate-800 px-5 py-3 sm:justify-end">
                   <Button
                     variant="secondary"
                     size="sm"
@@ -458,7 +458,7 @@ export default function TransactionsPage(): JSX.Element {
                   >
                     Previous
                   </Button>
-                  <span className="px-2 text-xs text-slate-500">
+                  <span className="px-2 text-xs text-slate-500 dark:text-slate-400">
                     Page {pageInfo.page} of {pageInfo.pageCount}
                   </span>
                   <Button

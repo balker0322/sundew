@@ -33,6 +33,9 @@ services:
       - POCKETBASE_URL=http://pocketbase:8090
       - ENVIRONMENT=production
       - CORS_ORIGINS=["http://localhost:3000","http://localhost:8080"]
+      # Required at runtime only for personal-access-token API keys.
+      - PB_SUPERUSER_EMAIL=${PB_SUPERUSER_EMAIL}
+      - PB_SUPERUSER_PASSWORD=${PB_SUPERUSER_PASSWORD}
     depends_on:
       pocketbase:
         condition: service_healthy

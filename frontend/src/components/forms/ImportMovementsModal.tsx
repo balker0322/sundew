@@ -144,11 +144,11 @@ export function ImportMovementsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true">
-      <div className="w-full max-w-3xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 dark:bg-slate-950/80 p-4" role="dialog" aria-modal="true">
+      <div className="w-full max-w-3xl overflow-y-auto rounded-xl bg-white dark:bg-slate-900 p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-slate-900">{meta.title}</h2>
-          <button className="text-slate-400 hover:text-slate-600" onClick={close} aria-label="Close">
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{meta.title}</h2>
+          <button className="text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300" onClick={close} aria-label="Close">
             ✕
           </button>
         </div>
@@ -157,33 +157,33 @@ export function ImportMovementsModal({
 
         {!preview && !result ? (
           <div className="space-y-4">
-            <p className="text-sm text-slate-500">
+            <p className="text-sm text-slate-500 dark:text-slate-400">
               {isMoneyManager ? (
                 <>
-                  Upload an <span className="font-medium text-slate-700">.xlsx</span> workbook exported from the Money
+                  Upload an <span className="font-medium text-slate-700 dark:text-slate-300">.xlsx</span> workbook exported from the Money
                   Manager app (Period, Accounts, Category, Subcategory, Note, PHP, Income/Expense). Expenses and income
-                  become movements to the <code className="rounded bg-slate-100 px-1 py-0.5 text-xs text-slate-700">Expense</code> /{" "}
-                  <code className="rounded bg-slate-100 px-1 py-0.5 text-xs text-slate-700">Income</code> sinks,
+                  become movements to the <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 text-xs text-slate-700 dark:text-slate-300">Expense</code> /{" "}
+                  <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 text-xs text-slate-700 dark:text-slate-300">Income</code> sinks,
                   transfers move money between accounts, and the Transfer-In mirror rows are skipped automatically.
                   Missing locations and budgets are created for you.
                 </>
               ) : (
                 <>
                   Upload a CSV with the header{" "}
-                  <code className="rounded bg-slate-100 px-1 py-0.5 text-xs text-slate-700">
+                  <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 text-xs text-slate-700 dark:text-slate-300">
                     {meta.format}
                   </code>
                   . Movements are validated before anything is saved; missing locations and budgets are created for you.
                 </>
               )}
             </p>
-            <label className="flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-300 px-6 py-10 text-center hover:border-indigo-400">
+            <label className="flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-300 dark:border-slate-600 px-6 py-10 text-center hover:border-indigo-400">
               <input type="file" accept={meta.accept} className="sr-only" onChange={(event) => void handleFileChange(event)} />
-              <Spinner className={cn("mb-3 h-6 w-6", busy ? "text-indigo-600" : "text-slate-300")} />
-              <span className="text-sm font-medium text-slate-700">
+              <Spinner className={cn("mb-3 h-6 w-6", busy ? "text-indigo-600 dark:text-indigo-400" : "text-slate-300")} />
+              <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
                 {busy ? "Reading file…" : file ? "Choose a different file" : meta.chooseLabel}
               </span>
-              <span className="mt-1 text-xs text-slate-400">
+              <span className="mt-1 text-xs text-slate-400 dark:text-slate-500">
                 {busy ? "Preparing preview" : meta.hint}
               </span>
             </label>
@@ -191,17 +191,17 @@ export function ImportMovementsModal({
         ) : null}
 
         {!result ? (
-          <label className="mt-2 flex items-start gap-2 text-sm text-slate-600">
+          <label className="mt-2 flex items-start gap-2 text-sm text-slate-600 dark:text-slate-400">
             <input
               type="checkbox"
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600"
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-indigo-600 dark:text-indigo-400"
               checked={onlyAfterLast}
               disabled={busy}
               onChange={(event) => void toggleOnlyAfterLast(event.target.checked)}
             />
             <span>
               Only import movements after my last recorded one
-              <span className="block text-xs text-slate-400">
+              <span className="block text-xs text-slate-400 dark:text-slate-500">
                 Rows on or before your latest transaction are skipped so old history is never re-imported.
               </span>
             </span>
@@ -210,12 +210,12 @@ export function ImportMovementsModal({
 
         {preview && !result ? (
           <div className="space-y-5">
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-slate-600 dark:text-slate-400">
               <span className="font-medium">{preview.file_name}</span> — {countSummary(preview)}.
             </p>
 
             {preview.rows_to_skip_before_last > 0 ? (
-              <div className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 ring-1 ring-inset ring-amber-200">
+              <div className="rounded-md bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300 ring-1 ring-inset ring-amber-200 dark:ring-amber-500/30">
                 {preview.rows_to_skip_before_last} row{preview.rows_to_skip_before_last === 1 ? " is" : "s are"} on or
                 before {formatCutoffDate(preview.last_transaction_date) || "your last transaction"} and will be skipped
                 to keep the import from duplicating old history. Turn the toggle off to import everything.
@@ -224,8 +224,8 @@ export function ImportMovementsModal({
 
             {preview.invalid_rows.length > 0 ? (
               <div className="space-y-1">
-                <p className="text-sm font-medium text-red-700">Rows that will be skipped:</p>
-                <ul className="max-h-28 space-y-1 overflow-y-auto text-xs text-red-600">
+                <p className="text-sm font-medium text-red-700 dark:text-red-300">Rows that will be skipped:</p>
+                <ul className="max-h-28 space-y-1 overflow-y-auto text-xs text-red-600 dark:text-red-400">
                   {preview.invalid_rows.map((issue) => (
                     <li key={`${issue.row_number}-${issue.reason}`}>
                       Row {issue.row_number}: {issue.reason}
@@ -237,8 +237,8 @@ export function ImportMovementsModal({
 
             {preview.existing_locations.length > 0 ? (
               <div className="space-y-1">
-                <p className="text-sm font-medium text-slate-700">Reused locations:</p>
-                <p className="text-xs text-slate-500">
+                <p className="text-sm font-medium text-slate-700 dark:text-slate-300">Reused locations:</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   {preview.existing_locations
                     .map((location) => `${location.name} (${location.type})`)
                     .join(", ")}
@@ -248,11 +248,11 @@ export function ImportMovementsModal({
 
             {preview.new_locations.length > 0 ? (
               <div className="space-y-2">
-                <p className="text-sm font-medium text-slate-700">Locations to create — choose their type:</p>
+                <p className="text-sm font-medium text-slate-700 dark:text-slate-300">Locations to create — choose their type:</p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {preview.new_locations.map((location) => (
                     <label key={location.name} className="flex items-center gap-2">
-                      <span className="w-1/2 truncate text-sm text-slate-700">{location.name}</span>
+                      <span className="w-1/2 truncate text-sm text-slate-700 dark:text-slate-300">{location.name}</span>
                       <Select
                         className="w-1/2"
                         aria-label={`Type for ${location.name}`}
@@ -273,8 +273,8 @@ export function ImportMovementsModal({
 
             {preview.budgets_to_create.length > 0 ? (
               <div className="space-y-1">
-                <p className="text-sm font-medium text-slate-700">Budgets to create:</p>
-                <p className="text-xs text-slate-500">{preview.budgets_to_create.join(", ")}</p>
+                <p className="text-sm font-medium text-slate-700 dark:text-slate-300">Budgets to create:</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{preview.budgets_to_create.join(", ")}</p>
               </div>
             ) : null}
 
@@ -291,12 +291,12 @@ export function ImportMovementsModal({
 
         {result ? (
           <div className="space-y-4">
-            <div className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800 ring-1 ring-inset ring-emerald-200">
+            <div className="rounded-md bg-emerald-50 dark:bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-300 ring-1 ring-inset ring-emerald-200 dark:ring-emerald-500/30">
               Created {result.created} movement{result.created === 1 ? "" : "s"}.
               {result.created_locations.length > 0 ? ` Locations created: ${result.created_locations.join(", ")}.` : ""}
               {result.created_budgets.length > 0 ? ` Budgets created: ${result.created_budgets.join(", ")}.` : ""}
             </div>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {result.skipped_duplicates > 0 ? `${result.skipped_duplicates} duplicate(s) skipped. ` : ""}
               {result.skipped_before_last > 0
                 ? `${result.skipped_before_last} row(s) skipped as on/before ${formatCutoffDate(result.last_transaction_date) || "your last transaction"}. `
@@ -305,7 +305,7 @@ export function ImportMovementsModal({
               {result.failed.length > 0 ? `${result.failed.length} row(s) failed.` : ""}
             </p>
             {result.failed.length > 0 ? (
-              <ul className="max-h-40 space-y-1 overflow-y-auto text-xs text-red-600">
+              <ul className="max-h-40 space-y-1 overflow-y-auto text-xs text-red-600 dark:text-red-400">
                 {result.failed.map((issue) => (
                   <li key={`${issue.row_number}-${issue.reason}`}>
                     Row {issue.row_number}: {issue.reason}

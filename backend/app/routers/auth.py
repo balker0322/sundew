@@ -3,7 +3,9 @@ Authentication proxy endpoints.
 
 These routes forward registration / login / session-refresh to PocketBase and
 hand the resulting JWT straight back to the client. PocketBase remains the only
-component that stores credentials or issues tokens.
+component that stores credentials or issues tokens. Account maintenance
+(profile, password change) also runs through PocketBase while the caller holds
+a real JWT — personal access tokens are never accepted here.
 """
 from __future__ import annotations
 
@@ -16,13 +18,14 @@ from pocketbase.errors import ClientResponseError
 from app.core.pb_client import (
     AuthenticatedUser,
     build_anonymous_client,
-    build_user_client,
-    resolve_current_user,
+    resolve_jwt_user,
 )
 from app.models.schemas import (
     AuthTokensResponse,
     AuthUserRead,
     LoginRequest,
+    PasswordChangeRequest,
+    ProfileUpdateRequest,
     RegistrationRequest,
 )
 
@@ -60,6 +63,32 @@ def _to_auth_user(record: Any) -> AuthUserRead:
         created=_as_datetime(_value(record, "created")),
         updated=_as_datetime(_value(record, "updated")),
     )
+
+
+def _error_detail(exc: ClientResponseError) -> str:
+    """Best-effort human readable message from a PocketBase error."""
+    if isinstance(exc.data, dict):
+        message = exc.data.get("message")
+        if message:
+            return str(message)
+        data = exc.data.get("data")
+        if isinstance(data, dict):
+            return ", ".join(
+                str(detail.get("message", ""))
+                for detail in data.values()
+                if isinstance(detail, dict) and detail.get("message")
+            )
+        return str(exc.data)
+    return str(exc.data) or str(exc)
+
+
+def _raise_pb_error(exc: ClientResponseError) -> None:
+    if exc.status == 404:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found") from exc
+    if exc.status in (401, 403):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session") from exc
+    detail = _error_detail(exc) or "PocketBase rejected the request"
+    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail) from exc
 
 
 def _raise_registration_error(exc: ClientResponseError) -> None:
@@ -109,13 +138,79 @@ def login(payload: LoginRequest) -> AuthTokensResponse:
 
 
 @router.get("/me", response_model=AuthTokensResponse, summary="Refresh and return the current session")
-def me(user: AuthenticatedUser = Depends(resolve_current_user)) -> AuthTokensResponse:
-    client = build_user_client(user.token)
+def me(user: AuthenticatedUser = Depends(resolve_jwt_user)) -> AuthTokensResponse:
+    client = user.client
     try:
         auth = client.collection("users").auth_refresh()
     except ClientResponseError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session"
+        ) from exc
+
+    return AuthTokensResponse(token=auth.token, user=_to_auth_user(auth.record))
+
+
+@router.patch("/profile", response_model=AuthUserRead, summary="Update the signed-in user's profile")
+def update_profile(
+    payload: ProfileUpdateRequest, user: AuthenticatedUser = Depends(resolve_jwt_user)
+) -> AuthUserRead:
+    data: dict[str, Any] = {}
+    if payload.username is not None:
+        data["username"] = payload.username
+    if not data:
+        return _to_auth_user(user.client.collection("users").get_one(user.user_id))
+    try:
+        record = user.client.collection("users").update(user.user_id, data)
+    except ClientResponseError as exc:
+        _raise_pb_error(exc)
+    return _to_auth_user(record)
+
+
+@router.post(
+    "/change-password",
+    response_model=AuthTokensResponse,
+    summary="Change the signed-in user's password and rotate the session token",
+)
+def change_password(
+    payload: PasswordChangeRequest, user: AuthenticatedUser = Depends(resolve_jwt_user)
+) -> AuthTokensResponse:
+    if payload.new_password != payload.password_confirm:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Passwords do not match")
+    if payload.current_password == payload.new_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="New password must differ from the current password"
+        )
+
+    client = user.client
+    # Read the caller's email while the existing token is still valid so we can
+    # rotate the session afterwards with the new credentials.
+    try:
+        current = client.collection("users").auth_refresh()
+    except ClientResponseError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session"
+        ) from exc
+    email = str(_value(current.record, "email") or "")
+
+    try:
+        client.collection("users").update(
+            user.user_id,
+            {
+                "oldPassword": payload.current_password,
+                "password": payload.new_password,
+                "passwordConfirm": payload.password_confirm,
+            },
+        )
+    except ClientResponseError as exc:
+        _raise_pb_error(exc)
+
+    try:
+        auth = build_anonymous_client().collection("users").auth_with_password(email, payload.new_password)
+    except ClientResponseError as exc:
+        # Password updated but re-login failed; surface an actionable error.
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password updated. Please sign in again with your new password.",
         ) from exc
 
     return AuthTokensResponse(token=auth.token, user=_to_auth_user(auth.record))

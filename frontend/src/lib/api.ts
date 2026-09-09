@@ -1,6 +1,9 @@
 import type {
   AnalyticsOverview,
+  ApiTokenIssued,
+  ApiTokenRecord,
   AuthSession,
+  AuthUser,
   BudgetPayload,
   BudgetRecord,
   ImportPreview,
@@ -8,6 +11,8 @@ import type {
   LocationPayload,
   LocationRecord,
   LocationType,
+  PasswordChangePayload,
+  ProfilePayload,
   TransactionPayload,
   TransactionRecord,
 } from "./types";
@@ -98,6 +103,12 @@ export const api = {
   me(): Promise<AuthSession> {
     return request("/auth/me");
   },
+  updateProfile(payload: ProfilePayload): Promise<AuthUser> {
+    return request("/auth/profile", json("PATCH", payload));
+  },
+  changePassword(payload: PasswordChangePayload): Promise<AuthSession> {
+    return request("/auth/change-password", json("POST", payload));
+  },
 
   // ---- Locations -----------------------------------------------------------
   listLocations(): Promise<LocationRecord[]> {
@@ -182,6 +193,17 @@ export const api = {
     const names = Object.keys(locationTypes);
     if (names.length > 0) form.append("location_types", JSON.stringify(locationTypes));
     return upload<ImportResult>("/transactions/import/money-manager", form);
+  },
+
+  // ---- Personal access tokens ---------------------------------------------
+  listApiTokens(): Promise<ApiTokenRecord[]> {
+    return request("/tokens");
+  },
+  createApiToken(label: string): Promise<ApiTokenIssued> {
+    return request("/tokens", json("POST", { label }));
+  },
+  revokeApiToken(id: string): Promise<void> {
+    return request(`/tokens/${id}`, { method: "DELETE" });
   },
 
   // ---- Analytics -----------------------------------------------------------

@@ -74,6 +74,38 @@ class AuthTokensResponse(BaseModel):
     user: AuthUserRead
 
 
+class ProfileUpdateRequest(BaseModel):
+    """Editable profile fields on the PocketBase users record."""
+
+    username: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(min_length=1)
+    new_password: str = Field(min_length=8)
+    password_confirm: str = Field(min_length=8)
+
+
+# --------------------------------------------------------------------------- #
+# Personal access tokens
+# --------------------------------------------------------------------------- #
+class ApiTokenCreate(BaseModel):
+    label: str = Field(min_length=1, max_length=80)
+
+
+class ApiTokenRead(BaseModel):
+    id: str
+    label: str
+    created: datetime
+    last_used_at: datetime | None = None
+
+
+class ApiTokenIssued(ApiTokenRead):
+    """Response after token creation; ``token`` is shown exactly once."""
+
+    token: str
+
+
 # --------------------------------------------------------------------------- #
 # Locations
 # --------------------------------------------------------------------------- #

@@ -142,3 +142,25 @@ export interface ImportResult {
   created_budgets: string[];
   last_transaction_date: string | null;
 }
+
+// ---- Account settings ------------------------------------------------------
+export interface ProfilePayload {
+  username?: string | null;
+}
+
+export interface PasswordChangePayload {
+  current_password: string;
+  new_password: string;
+  password_confirm: string;
+}
+
+export interface ApiTokenRecord {
+  id: string;
+  label: string;
+  created: string;
+  last_used_at: string | null;
+}
+
+export interface ApiTokenIssued extends ApiTokenRecord {
+  token: string;
+}

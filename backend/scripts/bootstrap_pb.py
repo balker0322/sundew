@@ -89,6 +89,22 @@ COLLECTIONS: list[dict[str, Any]] = [
         "updateRule": '@request.auth.id != "" && user = @request.auth.id',
         "deleteRule": '@request.auth.id != "" && user = @request.auth.id',
     },
+    {
+        "name": "api_keys",
+        "type": "base",
+        "schema": [
+            {"name": "user", "type": "relation", "required": True, "options": {"collectionId": "users"}},
+            {"name": "label", "type": "text", "required": True},
+            # SHA-256 digest of the plaintext token; the raw key is never stored.
+            {"name": "key_hash", "type": "text", "required": True},
+            {"name": "last_used_at", "type": "date"},
+        ],
+        "listRule": '@request.auth.id != "" && user = @request.auth.id',
+        "viewRule": '@request.auth.id != "" && user = @request.auth.id',
+        "createRule": '@request.auth.id != "" && @request.body.user = @request.auth.id',
+        "updateRule": '@request.auth.id != "" && user = @request.auth.id',
+        "deleteRule": '@request.auth.id != "" && user = @request.auth.id',
+    },
 ]
 
 
