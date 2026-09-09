@@ -8,6 +8,7 @@ function jsonResponse(status: number, body: unknown): Response {
     headers: {
       get: (name: string) => (name.toLowerCase() === "content-type" ? "application/json" : null),
     },
+    text: async () => JSON.stringify(body),
     json: async () => body,
   } as unknown as Response;
 }
@@ -17,8 +18,22 @@ function emptyResponse(status = 204): Response {
     ok: status >= 200 && status < 300,
     status,
     headers: { get: () => null },
+    text: async () => "",
     json: async () => {
       throw new Error("no content");
+    },
+  } as unknown as Response;
+}
+
+function textResponse(status: number, body: string, statusText = ""): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText,
+    headers: { get: () => null },
+    text: async () => body,
+    json: async () => {
+      throw new Error("no json");
     },
   } as unknown as Response;
 }
@@ -82,6 +97,22 @@ describe("api client", () => {
     const error = await api.listBudgets().catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(401);
+  });
+
+  it("surfaces the plain-text body when the error is not JSON", async () => {
+    fetchMock.mockResolvedValue(textResponse(503, "PocketBase is warming up"));
+
+    const error = await api.listBudgets().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).message).toBe("PocketBase is warming up");
+  });
+
+  it("falls back to the status text when the error body is empty", async () => {
+    fetchMock.mockResolvedValue(textResponse(500, "", "Internal Server Error"));
+
+    const error = await api.listBudgets().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).message).toBe("Internal Server Error");
   });
 
   it("resolves void responses (204) without JSON content", async () => {

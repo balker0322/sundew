@@ -60,17 +60,39 @@ async function rawFetch(path: string, init: RequestInit): Promise<Response> {
   const response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers });
 
   if (!response.ok) {
-    const contentType = response.headers.get("content-type") ?? "";
-    const payload = contentType.includes("application/json")
-      ? await response.json().catch(() => null)
-      : null;
-    const detail =
-      typeof payload?.detail === "string"
-        ? payload.detail
-        : `Request failed with status ${response.status}`;
-    throw new ApiError(response.status, detail);
+    throw new ApiError(response.status, await extractErrorMessage(response));
   }
   return response;
+}
+
+function messageFromPayload(payload: unknown): string | null {
+  if (payload && typeof payload === "object") {
+    const detail = (payload as { detail?: unknown }).detail;
+    if (typeof detail === "string") return detail;
+    if (Array.isArray(detail)) {
+      const first = detail[0] as { msg?: unknown; loc?: unknown } | undefined;
+      if (first && typeof first.msg === "string") return first.msg;
+    }
+    if (typeof detail === "object" && detail !== null) {
+      const message = (detail as { message?: unknown }).message;
+      if (typeof message === "string") return message;
+    }
+  }
+  return null;
+}
+
+async function extractErrorMessage(response: Response): Promise<string> {
+  const text = await response.text().catch(() => "");
+  let payload: unknown = null;
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = null;
+    }
+  }
+  const message = messageFromPayload(payload) ?? (text ? text.trim() : null);
+  return message || response.statusText || `Request failed with status ${response.status}`;
 }
 
 async function parseJsonResponse<T>(response: Response): Promise<T> {

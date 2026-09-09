@@ -76,9 +76,12 @@ class TokenService:
         )
 
     def list_tokens(self) -> list[ApiTokenRead]:
-        records = self.client.collection(API_KEYS_COLLECTION).get_full_list(
-            query_params={"filter": f'user = "{self.user_id}"', "order": "-created"}
-        )
+        try:
+            records = self.client.collection(API_KEYS_COLLECTION).get_full_list(
+                query_params={"filter": f'user = "{self.user_id}"', "order": "-created"}
+            )
+        except ClientResponseError as exc:
+            raise self._translate_error(exc) from exc
         return [self._read(record) for record in records]
 
     def create_token(self, label: str) -> ApiTokenIssued:
@@ -105,11 +108,30 @@ class TokenService:
             raise self._translate_error(exc) from exc
 
     @staticmethod
-    def _translate_error(exc: ClientResponseError) -> HTTPException:
-        if exc.status == 404:
+    def _pb_message(exc: ClientResponseError) -> str:
+        if isinstance(exc.data, dict):
+            message = exc.data.get("message")
+            if message:
+                return str(message)
+        return str(exc)
+
+    @classmethod
+    def _translate_error(cls, exc: ClientResponseError) -> HTTPException:
+        message = cls._pb_message(exc)
+        # The api_keys collection is created by bootstrap_pb.py; if it has not
+        # been run the gateway can't manage tokens.
+        if exc.status == 404 or "collection" in message.lower():
+            if "missing collection context" in message.lower():
+                return HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=(
+                        "API keys are not configured yet. Run the PocketBase "
+                        "bootstrap script so the api_keys collection is created."
+                    ),
+                )
             return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found")
         if exc.status == 400:
-            return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc.data))
+            return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=message or str(exc.data))
         if exc.status in (401, 403):
             return HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session")
-        return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"PocketBase error: {exc}")
+        return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"PocketBase error: {message}")

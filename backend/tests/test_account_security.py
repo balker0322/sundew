@@ -12,7 +12,7 @@ from app.core.pb_client import (
 )
 from app.main import app
 from app.services.token_service import TokenService, generate_api_key, hash_api_key
-from tests.fakes import OTHER_USER_ID, USER_ID, FakePBClient
+from tests.fakes import OTHER_USER_ID, USER_ID, FakePBClient, pb_error
 
 USER_EMAIL = "owner@example.com"
 USER_PASSWORD = "current-password"
@@ -191,6 +191,14 @@ def test_token_lifecycle_via_api(jwt_client: TestClient, pb: FakePBClient) -> No
 
 def test_token_label_is_required(jwt_client: TestClient) -> None:
     assert jwt_client.post("/api/v1/tokens", json={"label": ""}).status_code == 422
+
+
+def test_missing_api_keys_collection_yields_actionable_503() -> None:
+    """The schema-missing case must be a readable error, not a bare 500."""
+    exc = pb_error(404, "Missing collection context.")
+    error = TokenService._translate_error(exc)
+    assert error.status_code == 503
+    assert "bootstrap" in error.detail.lower()
 
 
 # --------------------------------------------------------------------------- #

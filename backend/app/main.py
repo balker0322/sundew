@@ -6,11 +6,16 @@ record; this service only orchestrates business logic and aggregation.
 """
 from __future__ import annotations
 
-from fastapi import FastAPI
+import logging
+
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.core.config import settings
 from app.routers import analytics, auth, budgets, locations, tokens, transactions
+
+logger = logging.getLogger("finance_manager.api")
 
 app = FastAPI(
     title=settings.app_name,
@@ -26,6 +31,17 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Return a structured JSON error instead of a bare 500 text page.
+
+    The full traceback stays server-side so clients get a consistent
+    ``{"detail": ...}`` payload regardless of the failure.
+    """
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 api_prefix = settings.api_v1_prefix
 app.include_router(auth.router, prefix=api_prefix)

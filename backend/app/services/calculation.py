@@ -66,7 +66,10 @@ def compute_location_balances(
     ]
 
     net_worth = _quantize(
-        sum(entry.balance for entry in location_balances if entry.location.location_type == LocationType.INTERNAL)
+        sum(
+            (entry.balance for entry in location_balances if entry.location.location_type == LocationType.INTERNAL),
+            ZERO,
+        )
     )
     return LocationBalancesReport(location_balances=location_balances, net_worth=net_worth)
 
@@ -169,8 +172,8 @@ def compute_visible_ledger(
         for (location_id, root_id, tracked), amount in cells.items()
     ]
 
-    tracked_total = _quantize(sum(cell.amount for cell in report_cells if cell.tracked))
-    hidden_total = _quantize(sum(cell.amount for cell in report_cells if not cell.tracked))
+    tracked_total = _quantize(sum((cell.amount for cell in report_cells if cell.tracked), ZERO))
+    hidden_total = _quantize(sum((cell.amount for cell in report_cells if not cell.tracked), ZERO))
 
     return VisibleLedgerReport(
         cells=report_cells,

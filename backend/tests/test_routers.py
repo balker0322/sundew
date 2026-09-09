@@ -124,6 +124,20 @@ def test_budget_lifecycle_via_api(api_client: TestClient, seeded_pb) -> None:
 # --------------------------------------------------------------------------- #
 # Transactions + analytics through the HTTP API
 # --------------------------------------------------------------------------- #
+def test_empty_ledger_overview_returns_zeroes(api_client: TestClient) -> None:
+    """A fresh account (no locations, budgets or transactions) must not 500."""
+    overview = api_client.get("/api/v1/analytics/overview")
+    assert overview.status_code == 200
+    data = overview.json()
+    assert data["transaction_count"] == 0
+    assert data["tracked_total"] == "0.00"
+    assert data["hidden_total"] == "0.00"
+    assert data["total_income"] == "0.00"
+    assert data["total_expense"] == "0.00"
+    assert data["cells"] == []
+    assert data["budgets"] == []
+
+
 def test_full_double_entry_flow_and_analytics(api_client: TestClient, seeded_pb, seeded_user: dict[str, str]) -> None:
     nodes = seeded_user
     income = api_client.post(
