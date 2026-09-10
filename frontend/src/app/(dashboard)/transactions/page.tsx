@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type InputHTMLAttributes } from "react";
 import { Button, Spinner } from "@/components/ui/button";
 import { Card, ErrorBanner, Field, Input, Select } from "@/components/ui/field";
 import { TransactionForm } from "@/components/forms/TransactionForm";
@@ -47,6 +47,21 @@ const KIND_STYLES: Record<TransactionKind, string> = {
   transfer: "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400",
 };
 
+const CHECKBOX_CLASSES =
+  "h-4 w-4 cursor-pointer rounded border-slate-300 text-indigo-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-600 dark:text-indigo-400";
+
+function IndeterminateCheckbox({
+  indeterminate,
+  className,
+  ...props
+}: { indeterminate?: boolean } & InputHTMLAttributes<HTMLInputElement>): JSX.Element {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = Boolean(indeterminate) && !props.checked;
+  }, [indeterminate, props.checked]);
+  return <input ref={ref} type="checkbox" className={cn(CHECKBOX_CLASSES, className)} {...props} />;
+}
+
 export default function TransactionsPage(): JSX.Element {
   const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
   const [locations, setLocations] = useState<LocationRecord[]>([]);
@@ -57,6 +72,8 @@ export default function TransactionsPage(): JSX.Element {
   const [editingTransaction, setEditingTransaction] = useState<TransactionRecord | null>(null);
   const [importVariant, setImportVariant] = useState<"csv" | "money-manager" | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [deletingSelected, setDeletingSelected] = useState(false);
 
   const [query, setQuery] = useState("");
   const [flow, setFlow] = useState<FlowFilter>("all");
@@ -78,6 +95,12 @@ export default function TransactionsPage(): JSX.Element {
         api.listBudgets(),
       ]);
       setTransactions(transactionList);
+      setSelectedIds((current) => {
+        if (current.size === 0) return current;
+        const valid = new Set(transactionList.map((transaction) => transaction.id));
+        const next = new Set([...current].filter((id) => valid.has(id)));
+        return next.size === current.size ? current : next;
+      });
       setLocations(locationList);
       setBudgets(budgetList);
     } catch (err) {
@@ -136,6 +159,19 @@ export default function TransactionsPage(): JSX.Element {
     [filteredAndSorted, page, pageSize],
   );
 
+  const pageRows = pageInfo.rows;
+  const selectedOnPageCount = useMemo(
+    () => pageRows.filter((transaction) => selectedIds.has(transaction.id)).length,
+    [pageRows, selectedIds],
+  );
+  const allOnPageSelected = pageRows.length > 0 && selectedOnPageCount === pageRows.length;
+  const allFilteredSelected = useMemo(
+    () =>
+      filteredAndSorted.length > 0 &&
+      filteredAndSorted.every((transaction) => selectedIds.has(transaction.id)),
+    [filteredAndSorted, selectedIds],
+  );
+
   const hasActiveFilters = useMemo(
     () =>
       query.trim() !== "" ||
@@ -163,8 +199,66 @@ export default function TransactionsPage(): JSX.Element {
     try {
       await api.deleteTransaction(transaction.id);
       setTransactions((current) => current.filter((entry) => entry.id !== transaction.id));
+      setSelectedIds((current) => {
+        if (!current.has(transaction.id)) return current;
+        const next = new Set(current);
+        next.delete(transaction.id);
+        return next;
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete movement");
+    }
+  };
+
+  const toggleSelected = (id: string) => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleAllOnPage = () => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      const clear = pageRows.every((transaction) => next.has(transaction.id));
+      for (const transaction of pageRows) {
+        if (clear) next.delete(transaction.id);
+        else next.add(transaction.id);
+      }
+      return next;
+    });
+  };
+
+  const selectAllFiltered = () => {
+    setSelectedIds(new Set(filteredAndSorted.map((transaction) => transaction.id)));
+  };
+
+  const clearSelection = () => {
+    setSelectedIds(new Set());
+  };
+
+  const deleteSelected = async () => {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
+    if (
+      !window.confirm(`Delete ${ids.length} selected movement${ids.length === 1 ? "" : "s"}? This cannot be undone.`)
+    ) {
+      return;
+    }
+    setDeletingSelected(true);
+    setError(null);
+    try {
+      await Promise.all(ids.map((id) => api.deleteTransaction(id)));
+      const removed = new Set(ids);
+      setTransactions((current) => current.filter((transaction) => !removed.has(transaction.id)));
+      setSelectedIds(new Set());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete selected movements");
+      await load();
+    } finally {
+      setDeletingSelected(false);
     }
   };
 
@@ -370,10 +464,43 @@ export default function TransactionsPage(): JSX.Element {
                     </Select>
                   </label>
                 </div>
+                {selectedIds.size > 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-indigo-50/60 px-5 py-3 dark:border-slate-800 dark:bg-indigo-500/10">
+                    <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                      {selectedIds.size} selected
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!allFilteredSelected ? (
+                        <Button variant="ghost" size="sm" onClick={selectAllFiltered}>
+                          Select all {filteredAndSorted.length} matching
+                        </Button>
+                      ) : null}
+                      <Button variant="ghost" size="sm" onClick={clearSelection}>
+                        Clear
+                      </Button>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        loading={deletingSelected}
+                        onClick={() => void deleteSelected()}
+                      >
+                        Delete selected
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
                     <thead>
                       <tr className="border-b border-slate-200 dark:border-slate-800 text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                        <th className="w-12 px-5 py-3">
+                          <IndeterminateCheckbox
+                            checked={allOnPageSelected}
+                            indeterminate={selectedOnPageCount > 0 && !allOnPageSelected}
+                            onChange={toggleAllOnPage}
+                            aria-label="Select all movements on this page"
+                          />
+                        </th>
                         <th className="px-5 py-3 font-medium">Date</th>
                         <th className="px-5 py-3 font-medium">Flow</th>
                         <th className="px-5 py-3 font-medium">Description</th>
@@ -388,9 +515,23 @@ export default function TransactionsPage(): JSX.Element {
                         const sourceBudget = nameByBudgetId.get(transaction.source_budget);
                         const destinationBudget = nameByBudgetId.get(transaction.destination_budget);
                         const kind = movementKind(transaction, nameByLocationId);
+                        const selected = selectedIds.has(transaction.id);
 
                         return (
-                          <tr key={transaction.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60">
+                          <tr
+                            key={transaction.id}
+                            className={cn(
+                              "hover:bg-slate-50 dark:hover:bg-slate-800/60",
+                              selected && "bg-indigo-50/60 dark:bg-indigo-500/10",
+                            )}
+                          >
+                            <td className="px-5 py-3">
+                              <IndeterminateCheckbox
+                                checked={selected}
+                                onChange={() => toggleSelected(transaction.id)}
+                                aria-label={`Select movement on ${formatDate(transaction.transaction_date)}`}
+                              />
+                            </td>
                             <td className="whitespace-nowrap px-5 py-3 text-slate-600 dark:text-slate-400">
                               {formatDate(transaction.transaction_date)}
                             </td>
