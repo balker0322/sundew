@@ -12,7 +12,7 @@ const typeStyles: Record<LocationType, string> = {
   internal: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
   income: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300",
   expense: "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300",
-  external: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
+  system: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
 };
 
 export default function LocationsPage(): JSX.Element {
@@ -83,8 +83,8 @@ export default function LocationsPage(): JSX.Element {
         <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Locations</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
           Bank accounts and cash are <em>internal</em> and count toward your net worth; income
-          sources and expense sinks are external flow nodes. An <em>external</em> location is a
-          node you keep off-books — nothing parked there counts toward tracked balances.
+          sources and expense sinks are flow nodes. A <em>system</em> location is a node you keep
+          off-books — nothing parked there counts toward tracked balances.
         </p>
       </div>
 
@@ -103,12 +103,12 @@ export default function LocationsPage(): JSX.Element {
                 onChange={(event) => setName(event.target.value)}
               />
             </Field>
-            <Field label="Type" htmlFor="location_type" hint="Internal, income sources, expense sinks, or external (off-books)">
+            <Field label="Type" htmlFor="location_type" hint="Internal, income sources, expense sinks, or system (off-books)">
               <Select id="location_type" value={type} onChange={(event) => setType(event.target.value as LocationType)}>
                 <option value="internal">internal</option>
                 <option value="income">income</option>
                 <option value="expense">expense</option>
-                <option value="external">external</option>
+                <option value="system">system</option>
               </Select>
             </Field>
             <Button type="submit" loading={creating}>

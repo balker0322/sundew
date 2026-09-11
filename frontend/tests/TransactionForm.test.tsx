@@ -94,10 +94,10 @@ describe("TransactionForm", () => {
     );
   });
 
-  it("always lists external locations and every budget", () => {
+  it("always lists system locations and every budget", () => {
     const locations = [
       location("internal-1", "Checking", "internal"),
-      location("external-1", "Reconciler", "external"),
+      location("system-1", "Reconciler", "system"),
       location("income-1", "Salary", "income"),
       location("expense-1", "Shops", "expense"),
     ];
@@ -116,7 +116,7 @@ describe("TransactionForm", () => {
     expect(budgetNames()).toEqual(expect.arrayContaining(["Available", "Parked"]));
 
     // The old "Include excluded" toggle no longer exists: budgets are always
-    // included and external locations are always selectable.
+    // included and system locations are always selectable.
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 

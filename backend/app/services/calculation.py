@@ -11,12 +11,13 @@ Two views are produced:
 * ``compute_visible_ledger`` — the Option-1 slot view where money lives at
   ``(location, budget)`` slots. A slot is **tracked** when its location is an
   ``internal`` account (budgets are always included); money in any other slot
-  (income / expense / external) is **off-books**. By construction ``Σ tracked
+  (income / expense / system) is **off-books**. By construction ``Σ tracked
   location cells == Σ tracked budget cells == tracked_total``.
 """
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 CENT = Decimal("0.01")
@@ -24,13 +25,17 @@ CENT = Decimal("0.01")
 from app.models.domain import (
     Budget,
     BudgetTotal,
+    CashFlowBucket,
     CashFlowReport,
+    CashFlowSeriesReport,
     LedgerCell,
     LedgerTransaction,
     Location,
     LocationBalance,
     LocationBalancesReport,
     LocationType,
+    NetWorthPoint,
+    NetWorthSeriesReport,
     VisibleLedgerReport,
 )
 
@@ -108,7 +113,7 @@ def compute_visible_ledger(
     Aggregate money into (location, top-level budget) cells.
 
     A cell is ``tracked`` when the location is an ``internal`` account. Money in
-    any other slot (income / expense / external locations) is returned as an
+    any other slot (income / expense / system locations) is returned as an
     off-books cell so no peso ever disappears from the report. Budgets are
     always included.
     """
@@ -184,7 +189,7 @@ def compute_cash_flow(
     Income = transactions originating at an ``income`` location. Expense =
     transactions terminating at an ``expense`` location. Totals are rolled up
     onto top-level budgets, so income/expense charts are grouped by the budget
-    roots the user manages. Money moving to/from an ``external`` location is
+    roots the user manages. Money moving to/from a ``system`` location is
     neither income nor expense.
     """
     budget_list = list(budgets.values())
@@ -202,7 +207,7 @@ def compute_cash_flow(
         destination_budget = budgets.get(tx.destination_budget_id)
 
         # Budget attribution is optional (a deleted budget is skipped
-        # defensively); an external counterparty never counts as income/expense.
+        # defensively); a system counterparty never counts as income/expense.
         if source_location is not None and source_location.location_type == LocationType.INCOME:
             total_income += tx.amount
             if destination_budget is not None:
@@ -222,3 +227,113 @@ def compute_cash_flow(
         income_by_budget=ordered(_roll_to_roots(income_by_leaf, budget_list, root_id_of)),
         expense_by_budget=ordered(_roll_to_roots(expense_by_leaf, budget_list, root_id_of)),
     )
+
+
+# --------------------------------------------------------------------------- #
+# Time series (month buckets) & derived ratios
+# --------------------------------------------------------------------------- #
+def _month_period(value: datetime) -> str:
+    """Render a datetime as its calendar-month key, ``YYYY-MM``."""
+    return f"{value.year:04d}-{value.month:02d}"
+
+
+def _shift_month(period: str, delta: int) -> str:
+    """Offset a ``YYYY-MM`` key by ``delta`` months."""
+    year, month = (int(part) for part in period.split("-"))
+    index = year * 12 + (month - 1) + delta
+    return f"{index // 12:04d}-{index % 12 + 1:02d}"
+
+
+def _month_span(start: str, end: str) -> list[str]:
+    """Inclusive list of ``YYYY-MM`` keys from ``start`` to ``end``."""
+    periods: list[str] = []
+    current = start
+    while current <= end:
+        periods.append(current)
+        current = _shift_month(current, 1)
+    return periods
+
+
+def compute_cashflow_series(
+    transactions: list[LedgerTransaction],
+    locations: list[Location],
+) -> CashFlowSeriesReport:
+    """
+    Bucket income and expense by calendar month.
+
+    Uses the same type-based rules as ``compute_cash_flow``: income is money
+    originating at an ``income`` location, expense is money terminating at an
+    ``expense`` location, and flows through ``system`` nodes are neither.
+    Consecutive months with no activity are filled with zeros so charts have an
+    unbroken axis.
+    """
+    location_map = {location.id: location for location in locations}
+    income: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    expense: dict[str, Decimal] = defaultdict(lambda: ZERO)
+
+    for tx in transactions:
+        period = _month_period(tx.transaction_date)
+        source = location_map.get(tx.source_location_id)
+        destination = location_map.get(tx.destination_location_id)
+        if source is not None and source.location_type == LocationType.INCOME:
+            income[period] += tx.amount
+        if destination is not None and destination.location_type == LocationType.EXPENSE:
+            expense[period] += tx.amount
+
+    present = sorted(set(income) | set(expense))
+    buckets = [
+        CashFlowBucket(
+            period=period,
+            income=_quantize(income[period]),
+            expense=_quantize(expense[period]),
+        )
+        for period in (_month_span(present[0], present[-1]) if present else [])
+    ]
+    return CashFlowSeriesReport(
+        buckets=buckets,
+        total_income=_quantize(sum(income.values(), ZERO)),
+        total_expense=_quantize(sum(expense.values(), ZERO)),
+    )
+
+
+def compute_networth_series(
+    transactions: list[LedgerTransaction],
+    locations: list[Location],
+) -> NetWorthSeriesReport:
+    """
+    Replay the ledger chronologically and snapshot net worth at each month end.
+
+    Net worth sums ``internal`` location balances only; a transaction changes it
+    by ``+amount`` when its destination is internal and ``-amount`` when its
+    source is internal (an internal-to-internal transfer nets to zero). Months
+    with no activity carry the previous value forward.
+    """
+    internal_ids = {location.id for location in locations if location.location_type == LocationType.INTERNAL}
+    ordered = sorted(transactions, key=lambda tx: (tx.transaction_date, tx.id))
+
+    running = ZERO
+    running_at_month: dict[str, Decimal] = {}
+    for tx in ordered:
+        if tx.destination_location_id in internal_ids:
+            running += tx.amount
+        if tx.source_location_id in internal_ids:
+            running -= tx.amount
+        running_at_month[_month_period(tx.transaction_date)] = running
+
+    present = sorted(running_at_month)
+    points: list[NetWorthPoint] = []
+    if present:
+        carried = ZERO
+        for period in _month_span(present[0], present[-1]):
+            if period in running_at_month:
+                carried = running_at_month[period]
+            points.append(NetWorthPoint(period=period, net_worth=_quantize(carried)))
+
+    return NetWorthSeriesReport(points=points)
+
+
+def compute_savings_rate(total_income: Decimal, total_expense: Decimal) -> Decimal:
+    """Net cash flow as a percentage of income (``0.00`` when income is zero)."""
+    if total_income == ZERO:
+        return ZERO
+    return _quantize((total_income - total_expense) / total_income * 100)

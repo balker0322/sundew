@@ -23,7 +23,7 @@ const locationTypeStyles: Record<LocationType, string> = {
   internal: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
   income: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300",
   expense: "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300",
-  external: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
+  system: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
 };
 
 function formatDate(value: string | null): string {
@@ -222,7 +222,7 @@ export default function SettingsPage(): JSX.Element {
         <div id="tracking" className="scroll-mt-24">
           <SectionTitle
             title="Tracking"
-            hint="Internal locations count toward your net worth and balances. Income and expense nodes feed the income/expense charts. External locations stay off-books. Budgets are always included."
+            hint="Internal locations count toward your net worth and balances. Income and expense nodes feed the income/expense charts. System locations stay off-books. Budgets are always included."
           />
         </div>
         {trackingError ? <ErrorBanner message={trackingError} /> : null}
@@ -261,14 +261,14 @@ export default function SettingsPage(): JSX.Element {
                       <option value="internal">internal</option>
                       <option value="income">income</option>
                       <option value="expense">expense</option>
-                      <option value="external">external</option>
+                      <option value="system">system</option>
                     </select>
                   </li>
                 ))}
               </ul>
             )}
             <p className="mt-4 text-xs text-slate-400 dark:text-slate-500">
-              Marking a location as external moves its money off your tracked books — movements
+              Marking a location as system moves its money off your tracked books — movements
               into and out of it are never shown as income or expenses.
             </p>
           </div>

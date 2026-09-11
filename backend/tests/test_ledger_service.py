@@ -51,9 +51,9 @@ def test_get_location_of_other_user_returns_404(service: LedgerService, pb: Fake
 
 def test_update_location_patches_only_provided_fields(service: LedgerService) -> None:
     created = service.create_location(LocationCreate(name="Wallet", type="internal"))
-    updated = service.update_location(created.id, LocationUpdate(type="external"))
+    updated = service.update_location(created.id, LocationUpdate(type="system"))
     assert updated.name == "Wallet"
-    assert updated.type.value == "external"
+    assert updated.type.value == "system"
 
 
 def test_delete_location_removes_record(service: LedgerService) -> None:
@@ -139,7 +139,7 @@ def test_create_transaction_requires_known_nodes(service: LedgerService, ledger:
     assert "Unknown ledger node" in exc.value.detail
 
 
-def test_create_transaction_rejects_external_to_external(service: LedgerService, ledger: dict) -> None:
+def test_create_transaction_rejects_non_internal_to_non_internal(service: LedgerService, ledger: dict) -> None:
     with pytest.raises(HTTPException) as exc:
         service.create_transaction(
             transaction_payload(
@@ -179,7 +179,7 @@ def test_create_transaction_allows_internal_transfer_with_different_budget(servi
 
 def test_update_transaction_revalidates_full_node_set(service: LedgerService, ledger: dict) -> None:
     created = service.create_transaction(transaction_payload(ledger))
-    # Changing the destination location to another external node is invalid.
+    # Changing the destination location to another non-internal node is invalid.
     with pytest.raises(HTTPException) as exc:
         service.update_transaction(
             created.id,

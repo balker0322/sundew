@@ -5,13 +5,13 @@ Money lives at ``(location, budget)`` slots. The summary reports only slots
 whose location is an ``internal`` account; every other peso is surfaced as an
 off-books cell so nothing disappears. Budgets are always included. Income/
 expense stay type-based (income-source / expense-sink), attributed to top-level
-budgets, and flows through ``external`` nodes are neither income nor expense.
+budgets, and flows through ``system`` nodes are neither income nor expense.
 """
 from __future__ import annotations
 
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from app.core.pb_client import AuthenticatedUser, resolve_current_user
 from app.models.domain import VisibleLedgerReport
@@ -19,11 +19,22 @@ from app.models.schemas import (
     AnalyticsBalancesResponse,
     AnalyticsOverviewResponse,
     BudgetTotalRead,
+    CashFlowBucketRead,
     CashFlowResponse,
+    CashFlowSeriesResponse,
     LedgerCellRead,
+    NetWorthPointRead,
+    NetWorthSeriesResponse,
     format_money,
 )
-from app.services.calculation import compute_cash_flow, compute_visible_ledger
+from app.services.calculation import (
+    compute_cash_flow,
+    compute_cashflow_series,
+    compute_location_balances,
+    compute_networth_series,
+    compute_savings_rate,
+    compute_visible_ledger,
+)
 from app.services.pb_service import LedgerService
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
@@ -46,7 +57,12 @@ def _load_visible(service: LedgerService) -> tuple[VisibleLedgerReport, dict]:
         locations={location.id: location for location in locations},
         budgets={budget.id: budget for budget in budgets},
     )
-    return visible, {"cash_flow": cash_flow, "transaction_count": len(transactions)}
+    balances = compute_location_balances(transactions=transactions, locations=locations)
+    return visible, {
+        "cash_flow": cash_flow,
+        "transaction_count": len(transactions),
+        "net_worth": balances.net_worth,
+    }
 
 
 def _to_cell_read(cell) -> LedgerCellRead:
@@ -62,7 +78,7 @@ def _to_cell_read(cell) -> LedgerCellRead:
 
 
 def _sorted_cells(cells: list) -> list[LedgerCellRead]:
-    priority = {"internal": 0, "income": 1, "expense": 2, "external": 3}
+    priority = {"internal": 0, "income": 1, "expense": 2, "system": 3}
     return [
         _to_cell_read(cell)
         for cell in sorted(
@@ -136,6 +152,9 @@ def overview(service: LedgerService = Depends(_require_service)) -> AnalyticsOve
         books_balanced=visible.books_balanced,
         total_income=format_money(report.total_income),
         total_expense=format_money(report.total_expense),
+        net_worth=format_money(meta["net_worth"]),
+        net=format_money(report.total_income - report.total_expense),
+        savings_rate=format_money(compute_savings_rate(report.total_income, report.total_expense)),
         cells=_sorted_cells(visible.cells),
         budgets=_tracked_budget_totals(visible.cells),
         income_by_budget=[
@@ -146,4 +165,48 @@ def overview(service: LedgerService = Depends(_require_service)) -> AnalyticsOve
             BudgetTotalRead(id=entry.budget.id, name=entry.budget.name, total=format_money(entry.total))
             for entry in report.expense_by_budget
         ],
+    )
+
+
+@router.get(
+    "/cashflow/series",
+    response_model=CashFlowSeriesResponse,
+    summary="Month-by-month income vs expense over the visible economy",
+)
+def cashflow_series(
+    months: int | None = Query(default=None, ge=1, le=600, description="Limit to the trailing N months"),
+    service: LedgerService = Depends(_require_service),
+) -> CashFlowSeriesResponse:
+    transactions = service.load_transactions()
+    locations = service.load_locations()
+    report = compute_cashflow_series(transactions=transactions, locations=locations)
+    buckets = report.buckets[-months:] if months else report.buckets
+    return CashFlowSeriesResponse(
+        buckets=[
+            CashFlowBucketRead(
+                period=bucket.period,
+                income=format_money(bucket.income),
+                expense=format_money(bucket.expense),
+                net=format_money(bucket.net),
+            )
+            for bucket in buckets
+        ]
+    )
+
+
+@router.get(
+    "/networth/series",
+    response_model=NetWorthSeriesResponse,
+    summary="Running net worth (internal balances) by month end",
+)
+def networth_series(
+    months: int | None = Query(default=None, ge=1, le=600, description="Limit to the trailing N months"),
+    service: LedgerService = Depends(_require_service),
+) -> NetWorthSeriesResponse:
+    transactions = service.load_transactions()
+    locations = service.load_locations()
+    report = compute_networth_series(transactions=transactions, locations=locations)
+    points = report.points[-months:] if months else report.points
+    return NetWorthSeriesResponse(
+        points=[NetWorthPointRead(period=point.period, net_worth=format_money(point.net_worth)) for point in points]
     )

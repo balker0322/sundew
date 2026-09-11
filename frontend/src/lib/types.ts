@@ -1,4 +1,4 @@
-export type LocationType = "internal" | "income" | "expense" | "external";
+export type LocationType = "internal" | "income" | "expense" | "system";
 
 export interface AuthUser {
   id: string;
@@ -73,8 +73,31 @@ export interface AnalyticsOverview extends AnalyticsBalances {
   transaction_count: number;
   total_income: string;
   total_expense: string;
+  net_worth: string;
+  net: string;
+  savings_rate: string;
   income_by_budget: BudgetTotal[];
   expense_by_budget: BudgetTotal[];
+}
+
+export interface CashFlowBucket {
+  period: string;
+  income: string;
+  expense: string;
+  net: string;
+}
+
+export interface CashFlowSeries {
+  buckets: CashFlowBucket[];
+}
+
+export interface NetWorthPoint {
+  period: string;
+  net_worth: string;
+}
+
+export interface NetWorthSeries {
+  points: NetWorthPoint[];
 }
 
 export interface LocationPayload {

@@ -11,7 +11,7 @@ Your objective is to design and implement a production-ready, multi-tenant perso
 1. **SOLID & DRY Principles:** Maintain clear separation of concerns (Single Responsibility Principle). Abstract reusable utility functions and keep domain models distinct from database transport objects.
 2. **Double-Entry Ledger Integrity:** 
    - Every financial movement MUST involve four nodes: `source_location`, `source_budget`, `destination_location`, and `destination_budget`.
-   - Money never appears or vanishes out of nowhere. Income sources and Expense sinks are treated as "special" external locations (`type: 'income'` | `type: 'expense'`). Real accounts (bank, cash) are classified as `internal`.
+   - Money never appears or vanishes out of nowhere. Income sources and Expense sinks are treated as "special" outside-world locations (`type: 'income'` | `type: 'expense'`). Real accounts (bank, cash) are classified as `internal`.
    - Financial aggregations (balances, net worth, cash flows) MUST be calculated on the backend (FastAPI) and delivered as pre-computed payloads to the UI.
 3. **Multi-Tenancy & Authorization:**
    - All database records (`locations`, `budgets`, `transactions`) MUST include a `user` relation pointing to `users.id`.
@@ -61,7 +61,7 @@ Adhere strictly to the project plan and technical specification outlined below f
 *Built-in PocketBase Auth collection.*
 
 #### B. Collection: `locations`
-*Physical bank accounts, physical cash, or external flow nodes.*
+*Physical bank accounts, physical cash, or off-books (system) flow nodes.*
 
 ```json
 {

@@ -6,11 +6,13 @@ import type {
   AuthUser,
   BudgetPayload,
   BudgetRecord,
+  CashFlowSeries,
   ImportPreview,
   ImportResult,
   LocationPayload,
   LocationRecord,
   LocationType,
+  NetWorthSeries,
   PasswordChangePayload,
   ProfilePayload,
   TransactionPayload,
@@ -231,5 +233,11 @@ export const api = {
   // ---- Analytics -----------------------------------------------------------
   overview(): Promise<AnalyticsOverview> {
     return request("/analytics/overview");
+  },
+  cashflowSeries(months?: number): Promise<CashFlowSeries> {
+    return request(`/analytics/cashflow/series${months ? `?months=${months}` : ""}`);
+  },
+  networthSeries(months?: number): Promise<NetWorthSeries> {
+    return request(`/analytics/networth/series${months ? `?months=${months}` : ""}`);
   },
 };

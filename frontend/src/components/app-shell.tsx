@@ -33,6 +33,9 @@ const NAV = [
     { href: "/locations", label: "Locations", icon: "M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11zM12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" },
     { href: "/budgets", label: "Budgets", icon: "M3 7h18v13H3zM3 11h18M8 7V4h8v3" },
   ]},
+  { label: "Insights", items: [
+    { href: "/reports/expenses", label: "Expenses", icon: "M4 20V10M10 20V4M16 20v-7M22 20H2" },
+  ]},
   { label: "Account", items: [
     { href: "/settings", label: "Settings", icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12a7 7 0 0 0-.08-1l2.2-1.7-2-3.4-2.6 1a7 7 0 0 0-1.7-1L14.6 3h-4l-.3 2.9a7 7 0 0 0-1.7 1l-2.6-1-2 3.4L6.1 11a7 7 0 0 0 0 2l-2.2 1.7 2 3.4 2.6-1a7 7 0 0 0 1.7 1l.3 2.9h4l.3-2.9a7 7 0 0 0 1.7-1l2.6 1 2-3.4-2.2-1.7c.05-.3.08-.7.08-1z" },
   ]},

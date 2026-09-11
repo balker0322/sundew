@@ -43,7 +43,7 @@ COLLECTIONS: list[dict[str, Any]] = [
         "schema": [
             {"name": "user", "type": "relation", "required": True, "options": {"collectionId": "users"}},
             {"name": "name", "type": "text", "required": True},
-            {"name": "type", "type": "select", "required": True, "options": {"values": ["internal", "income", "expense", "external"]}},
+            {"name": "type", "type": "select", "required": True, "options": {"values": ["internal", "income", "expense", "system"]}},
         ],
         "listRule": '@request.auth.id != "" && user = @request.auth.id',
         "viewRule": '@request.auth.id != "" && user = @request.auth.id',
@@ -284,8 +284,8 @@ def _ensure_select_options(client: httpx.Client, headers: dict[str, str]) -> Non
     """Union the locally-defined select options into existing collections.
 
     PocketBase validates ``select`` fields against their ``values`` list, so an
-    already-created ``locations.type`` must learn the new ``external`` option
-    before the gateway can persist locations of that type.
+    already-created ``locations.type`` must learn newly-declared options (e.g.
+    ``system``) before the gateway can persist locations of that type.
     """
     collection_map = _fetch_collection_map(client, headers.get("Authorization", ""))
     desired = {
@@ -324,6 +324,71 @@ def _ensure_select_options(client: httpx.Client, headers: dict[str, str]) -> Non
             _log(f"collection '{name}': select sync failed: {response.status_code} {response.text}")
 
 
+def _rename_external_to_system(client: httpx.Client, headers: dict[str, str]) -> None:
+    """Migrate the legacy ``external`` location type to ``system``.
+
+    ``external`` was renamed to ``system`` because a future, distinct
+    ``external`` type is planned. This rewrites every existing location record
+    and then drops the stale select option. It is idempotent: with no legacy
+    records and no legacy option it does nothing. Run ``_ensure_select_options``
+    first so the ``system`` option is accepted before records are updated.
+    """
+    collection_map = _fetch_collection_map(client, headers.get("Authorization", ""))
+    if "locations" not in collection_map:
+        return
+    collection_id = collection_map["locations"]
+
+    migrated = 0
+    page = 1
+    while True:
+        response = client.get(
+            f"/api/collections/{collection_id}/records",
+            params={"filter": 'type = "external"', "perPage": 200, "page": page},
+            headers=headers,
+            timeout=REQUEST_TIMEOUT,
+        )
+        if response.status_code != 200:
+            break
+        items = response.json().get("items", [])
+        if not items:
+            break
+        for record in items:
+            patched = client.patch(
+                f"/api/collections/{collection_id}/records/{record['id']}",
+                json={"type": "system"},
+                headers=headers,
+                timeout=REQUEST_TIMEOUT,
+            )
+            if patched.status_code in (200, 201):
+                migrated += 1
+            else:
+                _log(f"locations: could not migrate {record['id']}: {patched.status_code} {patched.text}")
+        if len(items) < 200:
+            break
+        page += 1
+    if migrated:
+        _log(f"locations: migrated {migrated} legacy 'external' record(s) to 'system'")
+
+    detail = client.get(f"/api/collections/{collection_id}", headers=headers, timeout=REQUEST_TIMEOUT)
+    if detail.status_code != 200 or "fields" not in detail.json():
+        return
+    payload = detail.json()
+    changed = False
+    for field in payload.get("fields", []):
+        if field.get("type") == "select" and field.get("name") == "type" and "external" in field.get("values", []):
+            field["values"] = [value for value in field["values"] if value != "external"]
+            changed = True
+    if not changed:
+        return
+    response = client.patch(
+        f"/api/collections/{collection_id}", json=payload, headers=headers, timeout=REQUEST_TIMEOUT
+    )
+    if response.status_code in (200, 201):
+        _log("locations: removed the legacy 'external' select option")
+    else:
+        _log(f"locations: failed to drop the 'external' option: {response.status_code} {response.text}")
+
+
 def main() -> None:
     with httpx.Client(base_url=POCKETBASE_URL) as client:
         token = _ensure_superuser(client)
@@ -350,6 +415,7 @@ def main() -> None:
 
         _ensure_new_fields(client, headers)
         _ensure_select_options(client, headers)
+        _rename_external_to_system(client, headers)
         _log("done. collections ready.")
 
 

@@ -264,8 +264,35 @@ class AnalyticsOverviewResponse(AnalyticsBalancesResponse):
     transaction_count: int
     total_income: str
     total_expense: str
+    net_worth: str
+    net: str
+    savings_rate: str
     income_by_budget: list[BudgetTotalRead]
     expense_by_budget: list[BudgetTotalRead]
+
+
+class CashFlowBucketRead(BaseModel):
+    """Income/expense totals for one calendar month (``period`` = ``YYYY-MM``)."""
+
+    period: str
+    income: str
+    expense: str
+    net: str
+
+
+class CashFlowSeriesResponse(BaseModel):
+    buckets: list[CashFlowBucketRead]
+
+
+class NetWorthPointRead(BaseModel):
+    """Net worth at the end of one calendar month (``period`` = ``YYYY-MM``)."""
+
+    period: str
+    net_worth: str
+
+
+class NetWorthSeriesResponse(BaseModel):
+    points: list[NetWorthPointRead]
 
 
 # --------------------------------------------------------------------------- #

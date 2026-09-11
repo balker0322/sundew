@@ -104,7 +104,7 @@ def test_name_that_cleans_to_empty_is_rejected() -> None:
 def test_location_create_accepts_valid_payload() -> None:
     payload = LocationCreate(name="Checking", type="internal")
     assert payload.type == LocationType.INTERNAL
-    assert LocationCreate(name="Off-books vault", type="external").type == LocationType.EXTERNAL
+    assert LocationCreate(name="Off-books vault", type="system").type == LocationType.SYSTEM
 
 
 def test_location_create_rejects_unknown_type() -> None:
@@ -233,6 +233,9 @@ def test_analytics_response_models_serialise() -> None:
         books_balanced=True,
         total_income="1000.00",
         total_expense="300.00",
+        net_worth="700.00",
+        net="700.00",
+        savings_rate="70.00",
         cells=[cell],
         budgets=[],
         income_by_budget=cash_flow.income_by_budget,
@@ -240,3 +243,5 @@ def test_analytics_response_models_serialise() -> None:
     )
     assert overview.transaction_count == 2
     assert overview.hidden_total == "-700.00"
+    assert overview.net_worth == "700.00"
+    assert overview.savings_rate == "70.00"

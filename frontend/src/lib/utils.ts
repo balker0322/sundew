@@ -30,3 +30,45 @@ export function formatDate(value: string): string {
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
 }
+
+/** Compact currency for chart axes, e.g. `$1.2k`, `$3.4M`, `-$1.2k`. */
+export function formatMoneyCompact(value: string | number): string {
+  const numeric = typeof value === "string" ? Number.parseFloat(value) : value;
+  const safe = Number.isNaN(numeric) ? 0 : numeric;
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    notation: "compact",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 1,
+  }).format(safe);
+}
+
+/** Currency with an explicit leading sign, e.g. `+$1,234.56` / `-$10.00`. */
+export function formatSignedMoney(value: string | number): string {
+  const numeric = typeof value === "string" ? Number.parseFloat(value) : value;
+  const safe = Number.isNaN(numeric) ? 0 : numeric;
+  if (safe > 0) return `+${formatMoney(safe)}`;
+  if (safe < 0) return `-${formatMoney(Math.abs(safe))}`;
+  return formatMoney(0);
+}
+
+/** A percentage value (already multiplied by 100), e.g. `42.5%`. */
+export function formatPercent(value: string | number, digits = 1): string {
+  const numeric = typeof value === "string" ? Number.parseFloat(value) : value;
+  const safe = Number.isNaN(numeric) ? 0 : numeric;
+  return `${safe.toFixed(digits)}%`;
+}
+
+const MONTH_LABELS = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+/** Render a `YYYY-MM` period key as `Sep 2026`. Unparseable input is returned as-is. */
+export function formatMonthLabel(period: string): string {
+  const [year, month] = period.split("-");
+  const index = Number.parseInt(month ?? "", 10) - 1;
+  if (!year || Number.isNaN(index) || index < 0 || index > 11) return period;
+  return `${MONTH_LABELS[index]} ${year}`;
+}

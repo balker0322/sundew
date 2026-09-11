@@ -19,23 +19,23 @@ class LocationType(str, Enum):
 
     - ``internal``: a real, user controlled account (bank account, cash, ...);
       only money parked in internal locations counts toward tracked balances.
-    - ``income``  : an external sink from which money can only flow inward.
-    - ``expense`` : an external sink to which money can only flow outward.
-    - ``external``: any other off-books node (an account deliberately kept out
-      of the tracked economy, a reconciler, ...). It behaves like the old
-      per-location "excluded" flag: money there never appears in the tracked
-      balances and its flows are not income/expense.
+    - ``income``  : a sink from which money can only flow inward.
+    - ``expense`` : a sink to which money can only flow outward.
+    - ``system``  : any off-books node owned by the ledger itself (a reconciler,
+      an adjustment account, ...). It behaves like the old per-location
+      "excluded" flag: money there never appears in the tracked balances and
+      its flows are not income/expense.
     """
 
     INTERNAL = "internal"
     INCOME = "income"
     EXPENSE = "expense"
-    EXTERNAL = "external"
+    SYSTEM = "system"
 
 
 @dataclass(frozen=True)
 class Location:
-    """A real account or an external money flow node."""
+    """A real account or a system money flow node."""
 
     id: str
     name: str
@@ -88,7 +88,7 @@ class LedgerCell:
     The money parked in a single (location, top-level budget) slot.
 
     ``tracked`` marks slots whose location is an ``internal`` account; every
-    other slot (income / expense / external) is shown as off-books. Budgets are
+    other slot (income / expense / system) is shown as off-books. Budgets are
     always included, so no slot is ever excluded on the budget axis.
     ``amount`` aggregates the slot across the budget tree's leaves.
     """
@@ -137,8 +137,8 @@ class CashFlowReport:
     """
     Money flowing into and out of the internal economy.
 
-    - ``total_income``  : movements originating from an external ``income`` location.
-    - ``total_expense`` : movements terminating at an external ``expense`` location.
+    - ``total_income``  : movements originating from an ``income`` location.
+    - ``total_expense`` : movements terminating at an ``expense`` location.
     - ``income_by_budget``  : income credited to each destination budget.
     - ``expense_by_budget`` : expenses debited from each source budget.
     """
@@ -147,6 +147,43 @@ class CashFlowReport:
     total_expense: Decimal = Decimal("0.00")
     income_by_budget: list[BudgetTotal] = field(default_factory=list)
     expense_by_budget: list[BudgetTotal] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class CashFlowBucket:
+    """Income/expense totals for a single calendar month (``period`` = YYYY-MM)."""
+
+    period: str
+    income: Decimal = Decimal("0.00")
+    expense: Decimal = Decimal("0.00")
+
+    @property
+    def net(self) -> Decimal:
+        return self.income - self.expense
+
+
+@dataclass(frozen=True)
+class CashFlowSeriesReport:
+    """Month-by-month income vs expense, with no empty gaps between buckets."""
+
+    buckets: list[CashFlowBucket] = field(default_factory=list)
+    total_income: Decimal = Decimal("0.00")
+    total_expense: Decimal = Decimal("0.00")
+
+
+@dataclass(frozen=True)
+class NetWorthPoint:
+    """Net worth (internal balances only) at the end of a calendar month."""
+
+    period: str
+    net_worth: Decimal = Decimal("0.00")
+
+
+@dataclass(frozen=True)
+class NetWorthSeriesReport:
+    """Running net-worth history, one point per month with gaps carried forward."""
+
+    points: list[NetWorthPoint] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

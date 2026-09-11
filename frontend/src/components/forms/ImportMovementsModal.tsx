@@ -11,7 +11,7 @@ const TYPE_LABELS: Array<{ value: LocationType; label: string }> = [
   { value: "internal", label: "Internal account" },
   { value: "income", label: "Income source" },
   { value: "expense", label: "Expense sink" },
-  { value: "external", label: "External location (off-books)" },
+  { value: "system", label: "System location (off-books)" },
 ];
 
 type ImportVariant = "csv" | "money-manager";

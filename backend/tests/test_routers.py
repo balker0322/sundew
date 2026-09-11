@@ -20,7 +20,14 @@ def unauth_client() -> TestClient:
 # Authentication guard
 # --------------------------------------------------------------------------- #
 def test_endpoints_require_authentication(unauth_client: TestClient) -> None:
-    for path in ["/api/v1/locations", "/api/v1/budgets", "/api/v1/transactions", "/api/v1/analytics/overview"]:
+    for path in [
+        "/api/v1/locations",
+        "/api/v1/budgets",
+        "/api/v1/transactions",
+        "/api/v1/analytics/overview",
+        "/api/v1/analytics/cashflow/series",
+        "/api/v1/analytics/networth/series",
+    ]:
         response = unauth_client.get(path)
         assert response.status_code == 401, path
 
@@ -71,10 +78,10 @@ def test_location_lifecycle_via_api(api_client: TestClient, seeded_pb) -> None:
     assert "Savings" in names
     assert "Other Bank" not in names
 
-    # Retyping a location to "external" takes it off the tracked books.
-    patched = api_client.patch(f"/api/v1/locations/{location['id']}", json={"type": "external"})
+    # Retyping a location to "system" takes it off the tracked books.
+    patched = api_client.patch(f"/api/v1/locations/{location['id']}", json={"type": "system"})
     assert patched.status_code == 200
-    assert patched.json()["type"] == "external"
+    assert patched.json()["type"] == "system"
 
     assert api_client.delete(f"/api/v1/locations/{location['id']}").status_code == 204
     assert api_client.get(f"/api/v1/locations/{location['id']}").status_code == 404
@@ -135,6 +142,9 @@ def test_empty_ledger_overview_returns_zeroes(api_client: TestClient) -> None:
     assert data["hidden_total"] == "0.00"
     assert data["total_income"] == "0.00"
     assert data["total_expense"] == "0.00"
+    assert data["net_worth"] == "0.00"
+    assert data["net"] == "0.00"
+    assert data["savings_rate"] == "0.00"
     assert data["cells"] == []
     assert data["budgets"] == []
 
@@ -279,12 +289,12 @@ def test_budget_type_no_longer_supports_include_exclude(api_client: TestClient) 
     assert [entry["name"] for entry in listed] == ["Retired"]
 
 
-def test_external_location_keeps_money_off_books_via_api(
+def test_system_location_keeps_money_off_books_via_api(
     api_client: TestClient, seeded_pb, seeded_user: dict[str, str]
 ) -> None:
     nodes = seeded_user
-    external = api_client.post(
-        "/api/v1/locations", json={"name": "Reconciler", "type": "external"}
+    system = api_client.post(
+        "/api/v1/locations", json={"name": "Reconciler", "type": "system"}
     ).json()
 
     income = api_client.post(
@@ -308,7 +318,7 @@ def test_external_location_keeps_money_off_books_via_api(
             "amount": "300.00",
             "source_location": nodes["checking"],
             "source_budget": nodes["available"],
-            "destination_location": external["id"],
+            "destination_location": system["id"],
             "destination_budget": nodes["available"],
         },
     )
@@ -320,3 +330,62 @@ def test_external_location_keeps_money_off_books_via_api(
     assert overview["books_balanced"] is True
     assert overview["total_income"] == "1000.00"  # adjustments are not income
     assert overview["total_expense"] == "0.00"
+
+
+def test_analytics_series_endpoints_and_derived_metrics(
+    api_client: TestClient, pb, seeded_pb, seeded_user: dict[str, str]
+) -> None:
+    nodes = seeded_user
+    seed_transaction(
+        pb,
+        "tx-jan-in",
+        "1000.00",
+        nodes["salary"],
+        nodes["checking"],
+        transaction_date="2026-01-10 09:00:00.000Z",
+        source_budget=nodes["available"],
+        destination_budget=nodes["available"],
+    )
+    seed_transaction(
+        pb,
+        "tx-jan-out",
+        "200.00",
+        nodes["checking"],
+        nodes["shops"],
+        transaction_date="2026-01-20 09:00:00.000Z",
+        source_budget=nodes["food"],
+        destination_budget=nodes["food"],
+    )
+    seed_transaction(
+        pb,
+        "tx-mar-in",
+        "500.00",
+        nodes["salary"],
+        nodes["checking"],
+        transaction_date="2026-03-05 09:00:00.000Z",
+        source_budget=nodes["available"],
+        destination_budget=nodes["available"],
+    )
+
+    cashflow = api_client.get("/api/v1/analytics/cashflow/series").json()
+    assert [bucket["period"] for bucket in cashflow["buckets"]] == ["2026-01", "2026-02", "2026-03"]
+    assert cashflow["buckets"][0] == {
+        "period": "2026-01",
+        "income": "1000.00",
+        "expense": "200.00",
+        "net": "800.00",
+    }
+    assert cashflow["buckets"][1]["income"] == "0.00"  # gap month filled
+    assert cashflow["buckets"][2]["income"] == "500.00"
+
+    limited = api_client.get("/api/v1/analytics/cashflow/series?months=1").json()
+    assert [bucket["period"] for bucket in limited["buckets"]] == ["2026-03"]
+
+    networth = api_client.get("/api/v1/analytics/networth/series").json()
+    assert [point["period"] for point in networth["points"]] == ["2026-01", "2026-02", "2026-03"]
+    assert [point["net_worth"] for point in networth["points"]] == ["800.00", "800.00", "1300.00"]
+
+    overview = api_client.get("/api/v1/analytics/overview").json()
+    assert overview["net_worth"] == "1300.00"
+    assert overview["net"] == "1300.00"
+    assert overview["savings_rate"] == "86.67"  # (1500 - 200) / 1500 * 100

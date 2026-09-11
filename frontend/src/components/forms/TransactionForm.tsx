@@ -81,7 +81,7 @@ export function TransactionForm({
       internal: locations.filter((location) => location.type === "internal"),
       income: locations.filter((location) => location.type === "income"),
       expense: locations.filter((location) => location.type === "expense"),
-      external: locations.filter((location) => location.type === "external"),
+      system: locations.filter((location) => location.type === "system"),
     }),
     [locations],
   );
@@ -209,7 +209,7 @@ export function TransactionForm({
               {locationOptions("Internal accounts", locationsByType.internal)}
               {locationOptions("Income sources", locationsByType.income)}
               {locationOptions("Expense sinks", locationsByType.expense)}
-              {locationOptions("External (off-books)", locationsByType.external)}
+              {locationOptions("System (off-books)", locationsByType.system)}
             </Select>
           </Field>
           <Field label="Destination location" htmlFor="destination_location" hint="Where the money arrives at">
@@ -221,7 +221,7 @@ export function TransactionForm({
               {locationOptions("Internal accounts", locationsByType.internal)}
               {locationOptions("Income sources", locationsByType.income)}
               {locationOptions("Expense sinks", locationsByType.expense)}
-              {locationOptions("External (off-books)", locationsByType.external)}
+              {locationOptions("System (off-books)", locationsByType.system)}
             </Select>
           </Field>
 

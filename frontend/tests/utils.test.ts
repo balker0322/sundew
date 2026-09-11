@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { cleanName, cn, formatDate, formatMoney } from "@/lib/utils";
+import {
+  cleanName,
+  cn,
+  formatDate,
+  formatMoney,
+  formatMoneyCompact,
+  formatMonthLabel,
+  formatPercent,
+  formatSignedMoney,
+} from "@/lib/utils";
 
 describe("formatMoney", () => {
   it("formats as USD with two decimals", () => {
@@ -22,6 +31,42 @@ describe("formatDate", () => {
 
   it("returns the input when it cannot be parsed", () => {
     expect(formatDate("garbage")).toBe("garbage");
+  });
+});
+
+describe("formatMoneyCompact", () => {
+  it("abbreviates large amounts for chart axes", () => {
+    expect(formatMoneyCompact(0)).toBe("$0");
+    expect(formatMoneyCompact(1500)).toBe("$1.5K");
+    expect(formatMoneyCompact(-2000)).toBe("-$2K");
+  });
+});
+
+describe("formatSignedMoney", () => {
+  it("prefixes the sign explicitly", () => {
+    expect(formatSignedMoney("1234.56")).toBe("+$1,234.56");
+    expect(formatSignedMoney(-10)).toBe("-$10.00");
+    expect(formatSignedMoney(0)).toBe("$0.00");
+    expect(formatSignedMoney("not-a-number")).toBe("$0.00");
+  });
+});
+
+describe("formatPercent", () => {
+  it("renders a percentage with the requested precision", () => {
+    expect(formatPercent(42.5)).toBe("42.5%");
+    expect(formatPercent(42.567)).toBe("42.6%");
+    expect(formatPercent("bad")).toBe("0.0%");
+  });
+});
+
+describe("formatMonthLabel", () => {
+  it("turns a period key into a readable month", () => {
+    expect(formatMonthLabel("2026-09")).toBe("Sep 2026");
+    expect(formatMonthLabel("2026-01")).toBe("Jan 2026");
+  });
+
+  it("returns unparseable input unchanged", () => {
+    expect(formatMonthLabel("garbage")).toBe("garbage");
   });
 });
 
