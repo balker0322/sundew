@@ -71,6 +71,7 @@ def test_location_lifecycle_via_api(api_client: TestClient, seeded_pb) -> None:
     location = created.json()
     assert location["user"] == USER_ID
     assert location["type"] == "internal"
+    assert location["liquid"] is True
 
     # The foreign tenant's location seeded in the fixture must not be listed.
     listed = api_client.get("/api/v1/locations").json()
@@ -143,6 +144,8 @@ def test_empty_ledger_overview_returns_zeroes(api_client: TestClient) -> None:
     assert data["total_income"] == "0.00"
     assert data["total_expense"] == "0.00"
     assert data["net_worth"] == "0.00"
+    assert data["available"] == "0.00"
+    assert data["illiquid"] == "0.00"
     assert data["net"] == "0.00"
     assert data["savings_rate"] == "0.00"
     assert data["cells"] == []
@@ -330,6 +333,52 @@ def test_system_location_keeps_money_off_books_via_api(
     assert overview["books_balanced"] is True
     assert overview["total_income"] == "1000.00"  # adjustments are not income
     assert overview["total_expense"] == "0.00"
+
+
+def test_illiquid_internal_location_counts_toward_net_worth_but_not_available(
+    api_client: TestClient, seeded_pb, seeded_user: dict[str, str]
+) -> None:
+    nodes = seeded_user
+    locked = api_client.post(
+        "/api/v1/locations", json={"name": "Time deposit", "type": "internal", "liquid": False}
+    ).json()
+    assert locked["liquid"] is False
+
+    # Non-internal locations ignore the flag entirely.
+    system = api_client.post(
+        "/api/v1/locations", json={"name": "Reconciler", "type": "system", "liquid": False}
+    ).json()
+    assert system["liquid"] is True
+
+    api_client.post(
+        "/api/v1/transactions",
+        json={
+            "transaction_date": "2026-09-01T09:00:00.000Z",
+            "amount": "1000.00",
+            "source_location": nodes["salary"],
+            "source_budget": nodes["available"],
+            "destination_location": nodes["checking"],
+            "destination_budget": nodes["available"],
+        },
+    )
+    park = api_client.post(
+        "/api/v1/transactions",
+        json={
+            "transaction_date": "2026-09-02T09:00:00.000Z",
+            "amount": "400.00",
+            "source_location": nodes["checking"],
+            "source_budget": nodes["available"],
+            "destination_location": locked["id"],
+            "destination_budget": nodes["available"],
+        },
+    )
+    assert park.status_code == 201
+
+    overview = api_client.get("/api/v1/analytics/overview").json()
+    assert overview["net_worth"] == "1000.00"  # 600 liquid + 400 locked
+    assert overview["available"] == "600.00"
+    assert overview["illiquid"] == "400.00"
+    assert overview["tracked_total"] == "1000.00"
 
 
 def test_analytics_series_endpoints_and_derived_metrics(

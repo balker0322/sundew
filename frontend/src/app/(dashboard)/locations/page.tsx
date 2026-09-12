@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Button, Spinner } from "@/components/ui/button";
-import { Card, CardHeader, ErrorBanner, Field, Input, Select } from "@/components/ui/field";
+import { Card, CardHeader, Checkbox, ErrorBanner, Field, Input, Select } from "@/components/ui/field";
 import { api } from "@/lib/api";
 import type { LocationRecord, LocationType } from "@/lib/types";
 import { cleanName, cn } from "@/lib/utils";
@@ -22,6 +22,7 @@ export default function LocationsPage(): JSX.Element {
 
   const [name, setName] = useState("");
   const [type, setType] = useState<LocationType>("internal");
+  const [liquid, setLiquid] = useState(true);
   const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
@@ -49,7 +50,11 @@ export default function LocationsPage(): JSX.Element {
     setCreating(true);
     setError(null);
     try {
-      const created = await api.createLocation({ name: cleaned, type });
+      const created = await api.createLocation({
+        name: cleaned,
+        type,
+        liquid: type === "internal" ? liquid : true,
+      });
       setLocations((current) => [...current, created]);
       setName("");
     } catch (err) {
@@ -83,8 +88,10 @@ export default function LocationsPage(): JSX.Element {
         <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Locations</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
           Bank accounts and cash are <em>internal</em> and count toward your net worth; income
-          sources and expense sinks are flow nodes. A <em>system</em> location is a node you keep
-          off-books — nothing parked there counts toward tracked balances.
+          sources and expense sinks are flow nodes. Mark an internal account <em>illiquid</em> for
+          locked savings, money you lent or a credit card — it still counts toward net worth but is
+          left out of available cash. A <em>system</em> location is a node you keep off-books —
+          nothing parked there counts toward tracked balances.
         </p>
       </div>
 
@@ -111,6 +118,12 @@ export default function LocationsPage(): JSX.Element {
                 <option value="system">system</option>
               </Select>
             </Field>
+            {type === "internal" ? (
+              <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+                <Checkbox checked={liquid} onChange={(event) => setLiquid(event.target.checked)} />
+                Counts as available cash
+              </label>
+            ) : null}
             <Button type="submit" loading={creating}>
               Create location
             </Button>
@@ -140,6 +153,11 @@ export default function LocationsPage(): JSX.Element {
                     <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium capitalize", typeStyles[location.type])}>
                       {location.type}
                     </span>
+                    {location.type === "internal" && !location.liquid ? (
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                        illiquid
+                      </span>
+                    ) : null}
                   </div>
                   <button
                     className="text-xs font-medium text-slate-400 transition hover:text-red-600 dark:text-slate-500 dark:hover:text-red-400"

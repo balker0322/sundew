@@ -112,6 +112,7 @@ class ApiTokenIssued(ApiTokenRead):
 class LocationCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     type: LocationType
+    liquid: bool = True
 
     @field_validator("name")
     @classmethod
@@ -122,6 +123,7 @@ class LocationCreate(BaseModel):
 class LocationUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     type: LocationType | None = None
+    liquid: bool | None = None
 
     @field_validator("name")
     @classmethod
@@ -136,6 +138,7 @@ class LocationRead(BaseModel):
     user: str
     name: str
     type: LocationType
+    liquid: bool = True
     created: datetime
     updated: datetime
 
@@ -265,6 +268,8 @@ class AnalyticsOverviewResponse(AnalyticsBalancesResponse):
     total_income: str
     total_expense: str
     net_worth: str
+    available: str
+    illiquid: str
     net: str
     savings_rate: str
     income_by_budget: list[BudgetTotalRead]

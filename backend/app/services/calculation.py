@@ -7,7 +7,7 @@ single source of truth for every balance / cash-flow payload served to the UI.
 Two views are produced:
 
 * ``compute_location_balances`` — the classic net-worth view over internal
-  locations (kept for base-level checks and low-level tests).
+  locations, plus the liquid subset ("available" cash).
 * ``compute_visible_ledger`` — the Option-1 slot view where money lives at
   ``(location, budget)`` slots. A slot is **tracked** when its location is an
   ``internal`` account (budgets are always included); money in any other slot
@@ -58,7 +58,8 @@ def compute_location_balances(
 
     Rule: money arriving at ``destination_location`` increases its balance,
     money leaving ``source_location`` decreases its balance. Net worth is the
-    sum over internal locations only.
+    sum over internal locations only; available cash additionally excludes
+    internal locations flagged as non-liquid (lock-ups, debts, ...).
     """
     balances: dict[str, Decimal] = defaultdict(lambda: ZERO)
 
@@ -70,13 +71,10 @@ def compute_location_balances(
         LocationBalance(location=location, balance=_quantize(balances[location.id])) for location in locations
     ]
 
-    net_worth = _quantize(
-        sum(
-            (entry.balance for entry in location_balances if entry.location.location_type == LocationType.INTERNAL),
-            ZERO,
-        )
-    )
-    return LocationBalancesReport(location_balances=location_balances, net_worth=net_worth)
+    internal = [entry for entry in location_balances if entry.location.location_type == LocationType.INTERNAL]
+    net_worth = _quantize(sum((entry.balance for entry in internal), ZERO))
+    available = _quantize(sum((entry.balance for entry in internal if entry.location.liquid), ZERO))
+    return LocationBalancesReport(location_balances=location_balances, net_worth=net_worth, available=available)
 
 
 # --------------------------------------------------------------------------- #

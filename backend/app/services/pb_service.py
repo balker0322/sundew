@@ -100,21 +100,25 @@ class LedgerService:
     # ------------------------------------------------------------------ #
     @staticmethod
     def _location_read(record: Any) -> LocationRead:
+        location_type = LocationType(_field(record, "type"))
         return LocationRead(
             id=_field(record, "id"),
             user=_field(record, "user"),
             name=_field(record, "name"),
-            type=LocationType(_field(record, "type")),
+            type=location_type,
+            liquid=bool(_field(record, "liquid", True)) if location_type == LocationType.INTERNAL else True,
             created=_as_datetime(_field(record, "created")),
             updated=_as_datetime(_field(record, "updated")),
         )
 
     @staticmethod
     def _location_domain(record: Any) -> Location:
+        location_type = LocationType(_field(record, "type"))
         return Location(
             id=_field(record, "id"),
             name=_field(record, "name"),
-            location_type=LocationType(_field(record, "type")),
+            location_type=location_type,
+            liquid=bool(_field(record, "liquid", True)) if location_type == LocationType.INTERNAL else True,
         )
 
     @staticmethod
@@ -215,6 +219,9 @@ class LedgerService:
             "user": self.user_id,
             "name": payload.name,
             "type": payload.type.value,
+            # Liquidity only applies to internal accounts; every other node is
+            # stored (and reads back) as liquid.
+            "liquid": payload.liquid if payload.type == LocationType.INTERNAL else True,
         }
         try:
             record = self.client.collection(LOCATIONS_COLLECTION).create(data)
@@ -223,12 +230,26 @@ class LedgerService:
         return self._location_read(record)
 
     def update_location(self, location_id: str, payload: LocationUpdate) -> LocationRead:
+        current = self._fetch_one(LOCATIONS_COLLECTION, location_id)
+        current_type = LocationType(_field(current, "type"))
+        next_type = payload.type or current_type
+
         data: dict[str, Any] = {}
         if payload.name is not None:
             data["name"] = payload.name
         if payload.type is not None:
             data["type"] = payload.type.value
-        self._fetch_one(LOCATIONS_COLLECTION, location_id)
+
+        if next_type != LocationType.INTERNAL:
+            # Liquidity is meaningless off the internal books; keep the stored
+            # value clean so a later retype back to internal is unambiguous.
+            data["liquid"] = True
+        elif payload.liquid is not None:
+            data["liquid"] = payload.liquid
+        elif current_type != LocationType.INTERNAL:
+            # Becoming an internal account defaults to liquid (available).
+            data["liquid"] = True
+
         try:
             record = self.client.collection(LOCATIONS_COLLECTION).update(location_id, data)
         except ClientResponseError as exc:

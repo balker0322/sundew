@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Button, Spinner } from "@/components/ui/button";
-import { Card, ErrorBanner, Field, Input, Label, SuccessBanner } from "@/components/ui/field";
+import { Card, Checkbox, ErrorBanner, Field, Input, Label, SuccessBanner } from "@/components/ui/field";
 import { useAuth } from "@/hooks/useAuth";
 import { useTheme } from "@/components/theme-provider";
 import { api, getStoredToken } from "@/lib/api";
@@ -145,6 +145,20 @@ export default function SettingsPage(): JSX.Element {
     }
   };
 
+  const changeLocationLiquidity = async (location: LocationRecord, liquid: boolean) => {
+    if (liquid === location.liquid) return;
+    setBusyId(location.id);
+    setTrackingError(null);
+    try {
+      const updated = await api.updateLocation(location.id, { liquid });
+      setLocations((current) => current.map((entry) => (entry.id === updated.id ? updated : entry)));
+    } catch (err) {
+      setTrackingError(err instanceof Error ? err.message : "Failed to update location");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const createToken = async (event: FormEvent) => {
     event.preventDefault();
     if (!tokenLabel.trim()) return;
@@ -222,7 +236,7 @@ export default function SettingsPage(): JSX.Element {
         <div id="tracking" className="scroll-mt-24">
           <SectionTitle
             title="Tracking"
-            hint="Internal locations count toward your net worth and balances. Income and expense nodes feed the income/expense charts. System locations stay off-books. Budgets are always included."
+            hint="Internal locations count toward your net worth and balances; mark one illiquid (a lock-up, a loan, a credit card) to keep it out of available cash. Income and expense nodes feed the income/expense charts. System locations stay off-books. Budgets are always included."
           />
         </div>
         {trackingError ? <ErrorBanner message={trackingError} /> : null}
@@ -250,26 +264,45 @@ export default function SettingsPage(): JSX.Element {
                       >
                         {location.type}
                       </span>
+                      {location.type === "internal" && !location.liquid ? (
+                        <span className="hidden rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400 sm:inline-block">
+                          illiquid
+                        </span>
+                      ) : null}
                     </div>
-                    <select
-                      value={location.type}
-                      aria-label={`Type for ${location.name}`}
-                      onChange={(event) => void changeLocationType(location, event.target.value as LocationType)}
-                      disabled={busyId !== null}
-                      className="shrink-0 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium capitalize text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                    >
-                      <option value="internal">internal</option>
-                      <option value="income">income</option>
-                      <option value="expense">expense</option>
-                      <option value="system">system</option>
-                    </select>
+                    <div className="flex shrink-0 items-center gap-3">
+                      {location.type === "internal" ? (
+                        <label className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+                          <Checkbox
+                            checked={location.liquid}
+                            aria-label={`Available cash for ${location.name}`}
+                            disabled={busyId !== null}
+                            onChange={(event) => void changeLocationLiquidity(location, event.target.checked)}
+                          />
+                          available
+                        </label>
+                      ) : null}
+                      <select
+                        value={location.type}
+                        aria-label={`Type for ${location.name}`}
+                        onChange={(event) => void changeLocationType(location, event.target.value as LocationType)}
+                        disabled={busyId !== null}
+                        className="shrink-0 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium capitalize text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                      >
+                        <option value="internal">internal</option>
+                        <option value="income">income</option>
+                        <option value="expense">expense</option>
+                        <option value="system">system</option>
+                      </select>
+                    </div>
                   </li>
                 ))}
               </ul>
             )}
             <p className="mt-4 text-xs text-slate-400 dark:text-slate-500">
               Marking a location as system moves its money off your tracked books — movements
-              into and out of it are never shown as income or expenses.
+              into and out of it are never shown as income or expenses. Illiquid internal accounts
+              stay in your net worth but are left out of available cash.
             </p>
           </div>
         )}

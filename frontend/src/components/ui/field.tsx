@@ -66,6 +66,20 @@ export function Select({ className, children, ...props }: SelectHTMLAttributes<H
   );
 }
 
+export function Checkbox({ className, ...props }: InputHTMLAttributes<HTMLInputElement>): JSX.Element {
+  return (
+    <input
+      type="checkbox"
+      className={cn(
+        "h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-2 focus:ring-indigo-500",
+        "dark:border-slate-600 dark:bg-slate-800 dark:focus:ring-indigo-400",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>): JSX.Element {
   return (
     <div

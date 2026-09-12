@@ -44,6 +44,9 @@ COLLECTIONS: list[dict[str, Any]] = [
             {"name": "user", "type": "relation", "required": True, "options": {"collectionId": "users"}},
             {"name": "name", "type": "text", "required": True},
             {"name": "type", "type": "select", "required": True, "options": {"values": ["internal", "income", "expense", "system"]}},
+            # Whether an internal account's balance is spendable cash. Meaningless
+            # for non-internal nodes (the service stores/returns them liquid).
+            {"name": "liquid", "type": "bool", "required": False},
         ],
         "listRule": '@request.auth.id != "" && user = @request.auth.id',
         "viewRule": '@request.auth.id != "" && user = @request.auth.id',
@@ -220,13 +223,16 @@ def _legacy_payload(definition: dict[str, Any], collection_map: dict[str, str]) 
     return payload
 
 
-def _ensure_new_fields(client: httpx.Client, headers: dict[str, str]) -> None:
+def _ensure_new_fields(client: httpx.Client, headers: dict[str, str]) -> dict[str, list[str]]:
     """Add any missing schema fields to already-existing collections.
 
     PocketBase has no per-field patch, so this reads the current collection and
     sends back the existing fields plus the ones from the local definition that
-    are missing (modern ``fields`` API only).
+    are missing (modern ``fields`` API only). Returns the field names that were
+    actually added, keyed by collection, so callers can run one-time backfills
+    exactly when a field first appears.
     """
+    added: dict[str, list[str]] = {}
     collection_map = _fetch_collection_map(client, headers.get("Authorization", ""))
     for definition in COLLECTIONS:
         name = definition["name"]
@@ -275,9 +281,11 @@ def _ensure_new_fields(client: httpx.Client, headers: dict[str, str]) -> None:
             timeout=REQUEST_TIMEOUT,
         )
         if response.status_code in (200, 201):
-            _log(f"collection '{name}': added missing field(s): {[f['name'] for f in additions]}")
+            added[name] = [field["name"] for field in additions]
+            _log(f"collection '{name}': added missing field(s): {added[name]}")
         else:
             _log(f"collection '{name}': field sync failed: {response.status_code} {response.text}")
+    return added
 
 
 def _ensure_select_options(client: httpx.Client, headers: dict[str, str]) -> None:
@@ -389,6 +397,68 @@ def _rename_external_to_system(client: httpx.Client, headers: dict[str, str]) ->
         _log(f"locations: failed to drop the 'external' option: {response.status_code} {response.text}")
 
 
+def _backfill_liquid_true(client: httpx.Client, headers: dict[str, str], filter_expression: str, label: str) -> None:
+    """Set ``liquid = true`` on every location matching ``filter_expression``."""
+    collection_map = _fetch_collection_map(client, headers.get("Authorization", ""))
+    if "locations" not in collection_map:
+        return
+    collection_id = collection_map["locations"]
+
+    migrated = 0
+    while True:
+        response = client.get(
+            f"/api/collections/{collection_id}/records",
+            params={"filter": filter_expression, "perPage": 200, "page": 1},
+            headers=headers,
+            timeout=REQUEST_TIMEOUT,
+        )
+        if response.status_code != 200:
+            break
+        items = response.json().get("items", [])
+        if not items:
+            break
+        progressed = 0
+        for record in items:
+            patched = client.patch(
+                f"/api/collections/{collection_id}/records/{record['id']}",
+                json={"liquid": True},
+                headers=headers,
+                timeout=REQUEST_TIMEOUT,
+            )
+            if patched.status_code in (200, 201):
+                progressed += 1
+            else:
+                _log(f"locations: could not set liquid on {record['id']}: {patched.status_code} {patched.text}")
+        migrated += progressed
+        if progressed == 0:
+            break
+    if migrated:
+        _log(f"locations: {label} {migrated} record(s)")
+
+
+def _default_internal_locations_to_liquid(client: httpx.Client, headers: dict[str, str]) -> None:
+    """One-time backfill run only when the ``liquid`` field is first added.
+
+    PocketBase backfills existing records with ``false`` when a new ``bool``
+    field appears, which would wrongly turn every pre-existing internal account
+    illiquid. This runs exactly when ``_ensure_new_fields`` reports the field as
+    newly added, so a deliberate ``false`` set later is never overwritten by a
+    routine bootstrap re-run.
+    """
+    _backfill_liquid_true(client, headers, 'type = "internal" && liquid = false', "defaulted to liquid")
+
+
+def _normalise_non_internal_liquidity(client: httpx.Client, headers: dict[str, str]) -> None:
+    """Keep ``liquid`` meaningless (stored ``true``) outside internal accounts.
+
+    Always safe and idempotent: the flag only applies to internal nodes, so any
+    legacy non-internal record left as ``false`` is corrected here.
+    """
+    _backfill_liquid_true(
+        client, headers, 'type != "internal" && liquid = false', "normalised non-internal liquidity on"
+    )
+
+
 def main() -> None:
     with httpx.Client(base_url=POCKETBASE_URL) as client:
         token = _ensure_superuser(client)
@@ -413,9 +483,12 @@ def main() -> None:
                 sys.exit(1)
             _log(f"collection '{name}' created with API rules applied")
 
-        _ensure_new_fields(client, headers)
+        added = _ensure_new_fields(client, headers)
         _ensure_select_options(client, headers)
         _rename_external_to_system(client, headers)
+        if "liquid" in added.get("locations", []):
+            _default_internal_locations_to_liquid(client, headers)
+        _normalise_non_internal_liquidity(client, headers)
         _log("done. collections ready.")
 
 

@@ -19,6 +19,7 @@ export interface LocationRecord {
   user: string;
   name: string;
   type: LocationType;
+  liquid: boolean;
   created: string;
   updated: string;
 }
@@ -74,6 +75,8 @@ export interface AnalyticsOverview extends AnalyticsBalances {
   total_income: string;
   total_expense: string;
   net_worth: string;
+  available: string;
+  illiquid: string;
   net: string;
   savings_rate: string;
   income_by_budget: BudgetTotal[];
@@ -103,6 +106,7 @@ export interface NetWorthSeries {
 export interface LocationPayload {
   name: string;
   type: LocationType;
+  liquid?: boolean;
 }
 
 export interface BudgetPayload {

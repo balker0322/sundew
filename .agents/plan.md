@@ -61,7 +61,8 @@ Adhere strictly to the project plan and technical specification outlined below f
 *Built-in PocketBase Auth collection.*
 
 #### B. Collection: `locations`
-*Physical bank accounts, physical cash, or off-books (system) flow nodes.*
+*Physical bank accounts, physical cash, illiquid internal accounts, or
+off-books (system) flow nodes.*
 
 ```json
 {
@@ -70,11 +71,15 @@ Adhere strictly to the project plan and technical specification outlined below f
   "schema": [
     { "name": "user", "type": "relation", "required": true, "options": { "collectionId": "users" } },
     { "name": "name", "type": "text", "required": true },
-    { "name": "type", "type": "select", "required": true, "options": { "values": ["internal", "income", "expense"] } },
-    { "name": "is_active", "type": "bool", "required": true, "options": { "default": true } }
+    { "name": "type", "type": "select", "required": true, "options": { "values": ["internal", "income", "expense", "system"] } },
+    { "name": "liquid", "type": "bool", "required": false }
   ]
 }
 ```
+
+`liquid` only applies to `internal` accounts: when `false` the balance still
+counts toward net worth but is excluded from available cash (lock-ups, loans,
+credit cards). Every other type is stored/treated as liquid.
 **API Rules:**
 - List/View Rule: `@request.auth.id != "" && user = @request.auth.id`
 - Create Rule: `@request.auth.id != "" && @request.body.user = @request.auth.id`

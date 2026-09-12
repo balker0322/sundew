@@ -35,11 +35,18 @@ class LocationType(str, Enum):
 
 @dataclass(frozen=True)
 class Location:
-    """A real account or a system money flow node."""
+    """A real account or a system money flow node.
+
+    ``liquid`` marks whether an ``internal`` account's balance counts as
+    readily available money. It only has meaning for ``internal`` locations
+    (every other type is treated as liquid by construction) and defaults to
+    ``True`` so existing accounts keep counting toward available cash.
+    """
 
     id: str
     name: str
     location_type: LocationType
+    liquid: bool = True
 
 
 @dataclass(frozen=True)
@@ -115,13 +122,26 @@ class VisibleLedgerReport:
 
 @dataclass(frozen=True)
 class LocationBalancesReport:
-    """Aggregated location balances plus derived net worth."""
+    """Aggregated location balances plus derived net worth.
+
+    ``net_worth`` sums every ``internal`` balance (liquid or not) while
+    ``available`` sums only the liquid internal balances. Locked savings and
+    debts therefore still move net worth but are excluded from spendable cash.
+    ``liquid`` only applies to ``internal`` locations.
+    """
 
     location_balances: list[LocationBalance] = field(default_factory=list)
     net_worth: Decimal = Decimal("0.00")
+    available: Decimal = Decimal("0.00")
 
     def internal_balances(self) -> list[LocationBalance]:
         return [entry for entry in self.location_balances if entry.location.location_type == LocationType.INTERNAL]
+
+    def liquid_balances(self) -> list[LocationBalance]:
+        return [entry for entry in self.internal_balances() if entry.location.liquid]
+
+    def illiquid_balances(self) -> list[LocationBalance]:
+        return [entry for entry in self.internal_balances() if not entry.location.liquid]
 
 
 @dataclass(frozen=True)

@@ -107,6 +107,24 @@ def test_location_create_accepts_valid_payload() -> None:
     assert LocationCreate(name="Off-books vault", type="system").type == LocationType.SYSTEM
 
 
+def test_location_liquid_defaults_true_and_accepts_override() -> None:
+    # Default liquid so existing accounts keep counting toward available cash.
+    assert LocationCreate(name="Savings", type="internal").liquid is True
+    assert LocationCreate(name="Time deposit", type="internal", liquid=False).liquid is False
+    # Read model tolerates records created before the field existed.
+    legacy = LocationRead.model_validate(
+        {
+            "id": "loc-1",
+            "user": "user-1",
+            "name": "Savings",
+            "type": "internal",
+            "created": datetime(2026, 1, 1),
+            "updated": datetime(2026, 1, 1),
+        }
+    )
+    assert legacy.liquid is True
+
+
 def test_location_create_rejects_unknown_type() -> None:
     with pytest.raises(ValidationError):
         LocationCreate(name="Broken", type="vault")  # type: ignore[arg-type]
@@ -234,6 +252,8 @@ def test_analytics_response_models_serialise() -> None:
         total_income="1000.00",
         total_expense="300.00",
         net_worth="700.00",
+        available="700.00",
+        illiquid="0.00",
         net="700.00",
         savings_rate="70.00",
         cells=[cell],
@@ -244,4 +264,5 @@ def test_analytics_response_models_serialise() -> None:
     assert overview.transaction_count == 2
     assert overview.hidden_total == "-700.00"
     assert overview.net_worth == "700.00"
+    assert overview.available == "700.00"
     assert overview.savings_rate == "70.00"

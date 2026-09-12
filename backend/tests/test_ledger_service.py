@@ -56,6 +56,33 @@ def test_update_location_patches_only_provided_fields(service: LedgerService) ->
     assert updated.type.value == "system"
 
 
+def test_create_illiquid_internal_location(service: LedgerService, pb: FakePBClient) -> None:
+    created = service.create_location(LocationCreate(name="Time deposit", type="internal", liquid=False))
+    assert created.liquid is False
+    assert pb.collection("locations").store[0]["liquid"] is False
+
+
+def test_non_internal_location_is_always_liquid(service: LedgerService, pb: FakePBClient) -> None:
+    created = service.create_location(LocationCreate(name="Reconciler", type="system", liquid=False))
+    assert created.liquid is True
+    assert pb.collection("locations").store[0]["liquid"] is True
+
+
+def test_update_name_preserves_liquidity(service: LedgerService) -> None:
+    created = service.create_location(LocationCreate(name="Locked", type="internal", liquid=False))
+    updated = service.update_location(created.id, LocationUpdate(name="Locked Savings"))
+    assert updated.liquid is False
+
+
+def test_retyping_location_normalises_liquidity(service: LedgerService) -> None:
+    created = service.create_location(LocationCreate(name="Locked", type="internal", liquid=False))
+    # Leaving the internal books resets the meaningless flag ...
+    assert service.update_location(created.id, LocationUpdate(type="system")).liquid is True
+    # ... and returning to internal defaults to liquid (available).
+    assert service.update_location(created.id, LocationUpdate(type="internal")).liquid is True
+    assert service.update_location(created.id, LocationUpdate(type="internal", liquid=False)).liquid is False
+
+
 def test_delete_location_removes_record(service: LedgerService) -> None:
     created = service.create_location(LocationCreate(name="Temp", type="internal"))
     service.delete_location(created.id)

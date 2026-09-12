@@ -62,6 +62,7 @@ def _load_visible(service: LedgerService) -> tuple[VisibleLedgerReport, dict]:
         "cash_flow": cash_flow,
         "transaction_count": len(transactions),
         "net_worth": balances.net_worth,
+        "available": balances.available,
     }
 
 
@@ -153,6 +154,8 @@ def overview(service: LedgerService = Depends(_require_service)) -> AnalyticsOve
         total_income=format_money(report.total_income),
         total_expense=format_money(report.total_expense),
         net_worth=format_money(meta["net_worth"]),
+        available=format_money(meta["available"]),
+        illiquid=format_money(meta["net_worth"] - meta["available"]),
         net=format_money(report.total_income - report.total_expense),
         savings_rate=format_money(compute_savings_rate(report.total_income, report.total_expense)),
         cells=_sorted_cells(visible.cells),

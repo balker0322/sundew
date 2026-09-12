@@ -154,6 +154,39 @@ def test_internal_balances_only_feature_in_net_worth(world) -> None:
     assert internal_ids == {"checking", "cash"}
 
 
+def test_available_excludes_illiquid_internal_balances() -> None:
+    locations = [
+        Location("checking", "Checking", LocationType.INTERNAL),
+        Location("locked", "Locked Savings", LocationType.INTERNAL, liquid=False),
+        Location("salary", "Salary", LocationType.INCOME),
+        Location("shops", "Shops", LocationType.EXPENSE),
+    ]
+    transactions = [
+        make_transaction("t1", "1000.00", "salary", "checking"),
+        make_transaction("t2", "400.00", "checking", "locked"),
+    ]
+    report = compute_location_balances(transactions, locations)
+    # The locked account still counts toward net worth, just not available cash.
+    assert report.net_worth == Decimal("1000.00")
+    assert report.available == Decimal("600.00")
+    assert {entry.location.id for entry in report.liquid_balances()} == {"checking"}
+    assert {entry.location.id for entry in report.illiquid_balances()} == {"locked"}
+
+
+def test_networth_series_includes_illiquid_internal_accounts() -> None:
+    locations = [
+        Location("checking", "Checking", LocationType.INTERNAL),
+        Location("locked", "Locked Savings", LocationType.INTERNAL, liquid=False),
+        Location("salary", "Salary", LocationType.INCOME),
+    ]
+    transactions = [
+        _dated("t1", "1000.00", "salary", "checking", datetime(2026, 1, 10, tzinfo=UTC)),
+        _dated("t2", "400.00", "checking", "locked", datetime(2026, 1, 20, tzinfo=UTC)),
+    ]
+    report = compute_networth_series(transactions, locations)
+    assert [point.net_worth for point in report.points] == [Decimal("1000.00")]
+
+
 # --------------------------------------------------------------------------- #
 # Visible (Option-1) slot view
 # --------------------------------------------------------------------------- #

@@ -13,8 +13,10 @@ Every financial movement is a double-entry transaction anchored by four nodes:
 `source_location`, `source_budget`, `destination_location` and
 `destination_budget`. Money never appears or vanishes — income sources and
 expense sinks are "special" outside-world locations, while real accounts (bank,
-cash) are `internal`. All balance / cash-flow math runs in FastAPI and is
-delivered as pre-computed payloads to the UI.
+cash) are `internal`. An internal account can be marked **illiquid** (locked
+savings, a loan, a credit card): it still counts toward net worth but not toward
+available cash. All balance / cash-flow math runs in FastAPI and is delivered as
+pre-computed payloads to the UI.
 
 The web UI is a responsive **app shell with a sidebar** (desktop) and a drawer
 (mobile). It ships with a **Settings** page covering profile, password changes,
@@ -224,6 +226,12 @@ construction, and a "Books balanced" indicator asserts it.
 - Location types are changed from **Settings → Tracking** (and chosen when you
   create a location on the Locations page); budgets have no include/exclude
   setting at all.
+- Within the internal region, the per-location `liquid` flag splits **net
+  worth** (all internal balances) from **available cash** (liquid only).
+  Illiquid internal accounts — lock-ups, money lent, credit cards — still move
+  net worth but are left out of available cash, and the overview shows an
+  "Available" card whenever such accounts exist. `liquid` only applies to
+  internal locations; it is ignored (and stored `true`) for every other type.
 - This is the reconciliation mechanism: seed a non-zero start or park a forced
   adjustment by moving money into a `system` "Reconciler" location. Such
   movements affect tracked balances without showing as income/expense.
@@ -241,7 +249,8 @@ The **Settings** page (`/settings`) groups account maintenance:
   automatically and you stay signed in on the current device.
 - **Tracking** — set the type of each location (`internal` / `income` /
   `expense` / `system`), which decides whether it counts toward tracked
-  balances. Budgets are always included and need no settings here.
+  balances, and toggle whether each internal account counts as **available
+  cash**. Budgets are always included and need no settings here.
 - **Appearance** — light, dark or system theme. The preference is remembered
   per browser; the sidebar has a quick light/dark toggle.
 - **API keys** — create named personal access tokens for scripted access.

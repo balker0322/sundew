@@ -178,6 +178,10 @@ export default function OverviewPage(): JSX.Element {
 
   const recent = transactions.slice(0, 6);
 
+  const available = Number(overview.available) || 0;
+  const illiquidAmount = Number(overview.illiquid) || 0;
+  const hasIlliquid = Math.abs(illiquidAmount) >= 0.005;
+
   const isSmall = (entry: RankedBarEntry) => Math.abs(entry.amount) < SMALL_BALANCE_THRESHOLD;
   const visibleLocationRows = showSmallAccounts ? locationRows : locationRows.filter((entry) => !isSmall(entry));
   const visibleBudgetRows = showSmallBudgets ? budgetRows : budgetRows.filter((entry) => !isSmall(entry));
@@ -239,7 +243,7 @@ export default function OverviewPage(): JSX.Element {
         </Card>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
+          <div className={cn("grid grid-cols-2 gap-4 md:grid-cols-3", hasIlliquid ? "xl:grid-cols-6" : "xl:grid-cols-5")}>
             <MetricCard
               label="Net worth"
               value={formatMoney(netWorth.latest)}
@@ -247,6 +251,14 @@ export default function OverviewPage(): JSX.Element {
               deltaTone={netWorth.change >= 0 ? "positive" : "negative"}
               hint={rangeCaption(range).toLowerCase()}
             />
+            {hasIlliquid ? (
+              <MetricCard
+                label="Available"
+                value={formatMoney(available)}
+                tone={available >= 0 ? "default" : "negative"}
+                hint={`${formatMoney(Math.abs(illiquidAmount))} not liquid`}
+              />
+            ) : null}
             <MetricCard
               label="Income"
               value={formatMoney(currentTotals.income)}
