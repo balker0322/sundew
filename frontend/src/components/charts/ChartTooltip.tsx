@@ -12,12 +12,15 @@ interface ChartTooltipProps {
   active?: boolean;
   label?: string | number;
   payload?: TooltipEntry[];
+  /** Overrides the default currency formatting of each value. */
+  formatter?: (value: number | string) => string;
 }
 
 /** Shared, dark-mode aware tooltip used across the dashboard charts. */
-export function ChartTooltip({ active, label, payload }: ChartTooltipProps): JSX.Element | null {
+export function ChartTooltip({ active, label, payload, formatter }: ChartTooltipProps): JSX.Element | null {
   if (!active || !payload || payload.length === 0) return null;
   const heading = typeof label === "string" ? formatMonthLabel(label) : label;
+  const format = formatter ?? formatMoney;
 
   return (
     <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg dark:border-slate-700 dark:bg-slate-800">
@@ -33,7 +36,7 @@ export function ChartTooltip({ active, label, payload }: ChartTooltipProps): JSX
             />
             <span className="text-slate-500 dark:text-slate-400">{entry.name}</span>
             <span className="ml-auto pl-3 font-semibold tabular-nums text-slate-800 dark:text-slate-100">
-              {formatMoney(entry.value ?? 0)}
+              {format(entry.value ?? 0)}
             </span>
           </li>
         ))}

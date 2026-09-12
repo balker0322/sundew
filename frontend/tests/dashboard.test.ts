@@ -98,10 +98,10 @@ describe("percentChange", () => {
 
 describe("netWorthSummary", () => {
   const points: NetWorthPoint[] = [
-    { period: "2025-01", net_worth: "500.00" },
-    { period: "2026-01", net_worth: "900.00" },
-    { period: "2026-02", net_worth: "1100.00" },
-    { period: "2026-03", net_worth: "1300.00" },
+    { period: "2025-01", net_worth: "500.00", assets: "500.00", liabilities: "0.00", available: "500.00", illiquid: "0.00" },
+    { period: "2026-01", net_worth: "900.00", assets: "900.00", liabilities: "0.00", available: "900.00", illiquid: "0.00" },
+    { period: "2026-02", net_worth: "1100.00", assets: "1100.00", liabilities: "0.00", available: "1100.00", illiquid: "0.00" },
+    { period: "2026-03", net_worth: "1300.00", assets: "1300.00", liabilities: "0.00", available: "1300.00", illiquid: "0.00" },
   ];
 
   it("measures the change since just before the window", () => {

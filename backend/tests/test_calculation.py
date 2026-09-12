@@ -98,6 +98,8 @@ def test_balances_net_worth_and_cash_flows(world) -> None:
     assert balances["salary"] == Decimal("-1000.00")
     assert balances["shops"] == Decimal("350.00")
     assert report.net_worth == Decimal("650.00")  # internal accounts only
+    assert report.assets == Decimal("660.00")  # positive internal balances
+    assert report.liabilities == Decimal("10.00")  # |negative internal balances|
 
     cash_flow = compute_cash_flow(transactions, world["location_map"], world["budget_map"])
     assert cash_flow.total_income == Decimal("1000.00")
@@ -169,6 +171,8 @@ def test_available_excludes_illiquid_internal_balances() -> None:
     # The locked account still counts toward net worth, just not available cash.
     assert report.net_worth == Decimal("1000.00")
     assert report.available == Decimal("600.00")
+    assert report.assets == Decimal("1000.00")
+    assert report.liabilities == Decimal("0.00")
     assert {entry.location.id for entry in report.liquid_balances()} == {"checking"}
     assert {entry.location.id for entry in report.illiquid_balances()} == {"locked"}
 
@@ -185,6 +189,32 @@ def test_networth_series_includes_illiquid_internal_accounts() -> None:
     ]
     report = compute_networth_series(transactions, locations)
     assert [point.net_worth for point in report.points] == [Decimal("1000.00")]
+    point = report.points[0]
+    assert point.assets == Decimal("1000.00")
+    assert point.liabilities == Decimal("0.00")
+    assert point.available == Decimal("600.00")
+    assert point.illiquid == Decimal("400.00")
+
+
+def test_networth_series_splits_assets_from_liabilities() -> None:
+    locations = [
+        Location("checking", "Checking", LocationType.INTERNAL),
+        Location("card", "Credit Card", LocationType.INTERNAL, liquid=False),
+        Location("salary", "Salary", LocationType.INCOME),
+        Location("shops", "Shops", LocationType.EXPENSE),
+    ]
+    transactions = [
+        _dated("t1", "1000.00", "salary", "checking", datetime(2026, 1, 10, tzinfo=UTC)),
+        # A purchase on a credit card leaves the card with a negative balance.
+        _dated("t2", "250.00", "card", "shops", datetime(2026, 1, 20, tzinfo=UTC)),
+    ]
+    report = compute_networth_series(transactions, locations)
+    point = report.points[0]
+    assert point.assets == Decimal("1000.00")
+    assert point.liabilities == Decimal("250.00")
+    assert point.net_worth == Decimal("750.00")
+    assert point.available == Decimal("1000.00")  # card is illiquid
+    assert point.illiquid == Decimal("-250.00")
 
 
 # --------------------------------------------------------------------------- #

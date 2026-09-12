@@ -125,14 +125,18 @@ class LocationBalancesReport:
     """Aggregated location balances plus derived net worth.
 
     ``net_worth`` sums every ``internal`` balance (liquid or not) while
-    ``available`` sums only the liquid internal balances. Locked savings and
-    debts therefore still move net worth but are excluded from spendable cash.
-    ``liquid`` only applies to ``internal`` locations.
+    ``available`` sums only the liquid internal balances. ``assets`` and
+    ``liabilities`` split net worth by sign: assets are the positive internal
+    balances, liabilities the absolute value of the negative ones. Locked
+    savings and debts therefore still move net worth but are excluded from
+    spendable cash. ``liquid`` only applies to ``internal`` locations.
     """
 
     location_balances: list[LocationBalance] = field(default_factory=list)
     net_worth: Decimal = Decimal("0.00")
     available: Decimal = Decimal("0.00")
+    assets: Decimal = Decimal("0.00")
+    liabilities: Decimal = Decimal("0.00")
 
     def internal_balances(self) -> list[LocationBalance]:
         return [entry for entry in self.location_balances if entry.location.location_type == LocationType.INTERNAL]
@@ -193,10 +197,20 @@ class CashFlowSeriesReport:
 
 @dataclass(frozen=True)
 class NetWorthPoint:
-    """Net worth (internal balances only) at the end of a calendar month."""
+    """Balance-sheet snapshot at the end of a calendar month.
+
+    ``net_worth`` is the running sum of internal balances; ``assets`` and
+    ``liabilities`` split it by sign, while ``available``/``illiquid`` split the
+    internal balances by the location's ``liquid`` flag. All values are for
+    internal locations only, so ``net_worth == assets - liabilities``.
+    """
 
     period: str
     net_worth: Decimal = Decimal("0.00")
+    assets: Decimal = Decimal("0.00")
+    liabilities: Decimal = Decimal("0.00")
+    available: Decimal = Decimal("0.00")
+    illiquid: Decimal = Decimal("0.00")
 
 
 @dataclass(frozen=True)

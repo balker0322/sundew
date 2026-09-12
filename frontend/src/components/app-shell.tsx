@@ -35,6 +35,7 @@ const NAV = [
   ]},
   { label: "Insights", items: [
     { href: "/reports/expenses", label: "Expenses", icon: "M4 20V10M10 20V4M16 20v-7M22 20H2" },
+    { href: "/reports/net-worth", label: "Net worth", icon: "M3 17l6-6 4 4 8-8M21 7v5h-5" },
   ]},
   { label: "Account", items: [
     { href: "/settings", label: "Settings", icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12a7 7 0 0 0-.08-1l2.2-1.7-2-3.4-2.6 1a7 7 0 0 0-1.7-1L14.6 3h-4l-.3 2.9a7 7 0 0 0-1.7 1l-2.6-1-2 3.4L6.1 11a7 7 0 0 0 0 2l-2.2 1.7 2 3.4 2.6-1a7 7 0 0 0 1.7 1l.3 2.9h4l.3-2.9a7 7 0 0 0 1.7-1l2.6 1 2-3.4-2.2-1.7c.05-.3.08-.7.08-1z" },

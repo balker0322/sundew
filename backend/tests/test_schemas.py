@@ -254,6 +254,8 @@ def test_analytics_response_models_serialise() -> None:
         net_worth="700.00",
         available="700.00",
         illiquid="0.00",
+        assets="700.00",
+        liabilities="0.00",
         net="700.00",
         savings_rate="70.00",
         cells=[cell],

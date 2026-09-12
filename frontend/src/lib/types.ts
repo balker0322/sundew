@@ -77,6 +77,8 @@ export interface AnalyticsOverview extends AnalyticsBalances {
   net_worth: string;
   available: string;
   illiquid: string;
+  assets: string;
+  liabilities: string;
   net: string;
   savings_rate: string;
   income_by_budget: BudgetTotal[];
@@ -97,6 +99,10 @@ export interface CashFlowSeries {
 export interface NetWorthPoint {
   period: string;
   net_worth: string;
+  assets: string;
+  liabilities: string;
+  available: string;
+  illiquid: string;
 }
 
 export interface NetWorthSeries {

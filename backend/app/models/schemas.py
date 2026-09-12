@@ -270,6 +270,8 @@ class AnalyticsOverviewResponse(AnalyticsBalancesResponse):
     net_worth: str
     available: str
     illiquid: str
+    assets: str
+    liabilities: str
     net: str
     savings_rate: str
     income_by_budget: list[BudgetTotalRead]
@@ -290,10 +292,14 @@ class CashFlowSeriesResponse(BaseModel):
 
 
 class NetWorthPointRead(BaseModel):
-    """Net worth at the end of one calendar month (``period`` = ``YYYY-MM``)."""
+    """Balance-sheet snapshot at the end of one calendar month (``period`` = ``YYYY-MM``)."""
 
     period: str
     net_worth: str
+    assets: str
+    liabilities: str
+    available: str
+    illiquid: str
 
 
 class NetWorthSeriesResponse(BaseModel):

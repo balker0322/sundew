@@ -63,6 +63,8 @@ def _load_visible(service: LedgerService) -> tuple[VisibleLedgerReport, dict]:
         "transaction_count": len(transactions),
         "net_worth": balances.net_worth,
         "available": balances.available,
+        "assets": balances.assets,
+        "liabilities": balances.liabilities,
     }
 
 
@@ -156,6 +158,8 @@ def overview(service: LedgerService = Depends(_require_service)) -> AnalyticsOve
         net_worth=format_money(meta["net_worth"]),
         available=format_money(meta["available"]),
         illiquid=format_money(meta["net_worth"] - meta["available"]),
+        assets=format_money(meta["assets"]),
+        liabilities=format_money(meta["liabilities"]),
         net=format_money(report.total_income - report.total_expense),
         savings_rate=format_money(compute_savings_rate(report.total_income, report.total_expense)),
         cells=_sorted_cells(visible.cells),
@@ -211,5 +215,15 @@ def networth_series(
     report = compute_networth_series(transactions=transactions, locations=locations)
     points = report.points[-months:] if months else report.points
     return NetWorthSeriesResponse(
-        points=[NetWorthPointRead(period=point.period, net_worth=format_money(point.net_worth)) for point in points]
+        points=[
+            NetWorthPointRead(
+                period=point.period,
+                net_worth=format_money(point.net_worth),
+                assets=format_money(point.assets),
+                liabilities=format_money(point.liabilities),
+                available=format_money(point.available),
+                illiquid=format_money(point.illiquid),
+            )
+            for point in points
+        ]
     )

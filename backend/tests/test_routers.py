@@ -146,6 +146,8 @@ def test_empty_ledger_overview_returns_zeroes(api_client: TestClient) -> None:
     assert data["net_worth"] == "0.00"
     assert data["available"] == "0.00"
     assert data["illiquid"] == "0.00"
+    assert data["assets"] == "0.00"
+    assert data["liabilities"] == "0.00"
     assert data["net"] == "0.00"
     assert data["savings_rate"] == "0.00"
     assert data["cells"] == []
@@ -378,6 +380,8 @@ def test_illiquid_internal_location_counts_toward_net_worth_but_not_available(
     assert overview["net_worth"] == "1000.00"  # 600 liquid + 400 locked
     assert overview["available"] == "600.00"
     assert overview["illiquid"] == "400.00"
+    assert overview["assets"] == "1000.00"
+    assert overview["liabilities"] == "0.00"
     assert overview["tracked_total"] == "1000.00"
 
 
@@ -433,6 +437,10 @@ def test_analytics_series_endpoints_and_derived_metrics(
     networth = api_client.get("/api/v1/analytics/networth/series").json()
     assert [point["period"] for point in networth["points"]] == ["2026-01", "2026-02", "2026-03"]
     assert [point["net_worth"] for point in networth["points"]] == ["800.00", "800.00", "1300.00"]
+    assert [point["assets"] for point in networth["points"]] == ["800.00", "800.00", "1300.00"]
+    assert [point["liabilities"] for point in networth["points"]] == ["0.00", "0.00", "0.00"]
+    assert [point["available"] for point in networth["points"]] == ["800.00", "800.00", "1300.00"]
+    assert [point["illiquid"] for point in networth["points"]] == ["0.00", "0.00", "0.00"]
 
     overview = api_client.get("/api/v1/analytics/overview").json()
     assert overview["net_worth"] == "1300.00"

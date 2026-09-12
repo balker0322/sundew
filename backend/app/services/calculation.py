@@ -59,7 +59,8 @@ def compute_location_balances(
     Rule: money arriving at ``destination_location`` increases its balance,
     money leaving ``source_location`` decreases its balance. Net worth is the
     sum over internal locations only; available cash additionally excludes
-    internal locations flagged as non-liquid (lock-ups, debts, ...).
+    internal locations flagged as non-liquid (lock-ups, debts, ...). Assets and
+    liabilities split the internal balances by sign.
     """
     balances: dict[str, Decimal] = defaultdict(lambda: ZERO)
 
@@ -72,9 +73,17 @@ def compute_location_balances(
     ]
 
     internal = [entry for entry in location_balances if entry.location.location_type == LocationType.INTERNAL]
+    assets = _quantize(sum((entry.balance for entry in internal if entry.balance > ZERO), ZERO))
+    liabilities = _quantize(-sum((entry.balance for entry in internal if entry.balance < ZERO), ZERO))
     net_worth = _quantize(sum((entry.balance for entry in internal), ZERO))
     available = _quantize(sum((entry.balance for entry in internal if entry.location.liquid), ZERO))
-    return LocationBalancesReport(location_balances=location_balances, net_worth=net_worth, available=available)
+    return LocationBalancesReport(
+        location_balances=location_balances,
+        net_worth=net_worth,
+        available=available,
+        assets=assets,
+        liabilities=liabilities,
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -299,33 +308,64 @@ def compute_networth_series(
     locations: list[Location],
 ) -> NetWorthSeriesReport:
     """
-    Replay the ledger chronologically and snapshot net worth at each month end.
+    Replay the ledger chronologically and snapshot the balance sheet monthly.
 
-    Net worth sums ``internal`` location balances only; a transaction changes it
-    by ``+amount`` when its destination is internal and ``-amount`` when its
-    source is internal (an internal-to-internal transfer nets to zero). Months
-    with no activity carry the previous value forward.
+    Only ``internal`` locations are tracked. At each month end the running
+    per-location balances are split into positive (``assets``) and negative
+    (``liabilities``) totals, plus ``available``/``illiquid`` by the location's
+    ``liquid`` flag. Months with no activity carry the previous snapshot
+    forward, so ``net_worth == assets - liabilities`` throughout.
     """
-    internal_ids = {location.id for location in locations if location.location_type == LocationType.INTERNAL}
+    internal = {location.id: location for location in locations if location.location_type == LocationType.INTERNAL}
     ordered = sorted(transactions, key=lambda tx: (tx.transaction_date, tx.id))
 
-    running = ZERO
-    running_at_month: dict[str, Decimal] = {}
-    for tx in ordered:
-        if tx.destination_location_id in internal_ids:
-            running += tx.amount
-        if tx.source_location_id in internal_ids:
-            running -= tx.amount
-        running_at_month[_month_period(tx.transaction_date)] = running
+    running: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    snapshot_at_month: dict[str, dict[str, Decimal]] = {}
 
-    present = sorted(running_at_month)
+    def snapshot() -> dict[str, Decimal]:
+        assets = ZERO
+        liabilities = ZERO
+        available = ZERO
+        for location_id, balance in running.items():
+            if balance > ZERO:
+                assets += balance
+            elif balance < ZERO:
+                liabilities += -balance
+            if internal[location_id].liquid:
+                available += balance
+        net_worth = assets - liabilities
+        return {
+            "net_worth": net_worth,
+            "assets": assets,
+            "liabilities": liabilities,
+            "available": available,
+            "illiquid": net_worth - available,
+        }
+
+    for tx in ordered:
+        if tx.destination_location_id in internal:
+            running[tx.destination_location_id] += tx.amount
+        if tx.source_location_id in internal:
+            running[tx.source_location_id] -= tx.amount
+        snapshot_at_month[_month_period(tx.transaction_date)] = snapshot()
+
+    present = sorted(snapshot_at_month)
     points: list[NetWorthPoint] = []
     if present:
-        carried = ZERO
+        carried: dict[str, Decimal] = {}
         for period in _month_span(present[0], present[-1]):
-            if period in running_at_month:
-                carried = running_at_month[period]
-            points.append(NetWorthPoint(period=period, net_worth=_quantize(carried)))
+            if period in snapshot_at_month:
+                carried = snapshot_at_month[period]
+            points.append(
+                NetWorthPoint(
+                    period=period,
+                    net_worth=_quantize(carried["net_worth"]),
+                    assets=_quantize(carried["assets"]),
+                    liabilities=_quantize(carried["liabilities"]),
+                    available=_quantize(carried["available"]),
+                    illiquid=_quantize(carried["illiquid"]),
+                )
+            )
 
     return NetWorthSeriesReport(points=points)
 
