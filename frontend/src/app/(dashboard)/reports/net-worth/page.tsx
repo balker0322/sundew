@@ -8,7 +8,7 @@ import { RollingTrendChart } from "@/components/charts/RollingTrendChart";
 import { MetricCard } from "@/components/dashboard/MetricCard";
 import { RangeSelector } from "@/components/dashboard/RangeSelector";
 import { Button, Spinner } from "@/components/ui/button";
-import { Card, CardHeader, ErrorBanner } from "@/components/ui/field";
+import { Card, CardHeader, ErrorBanner, Select } from "@/components/ui/field";
 import { api } from "@/lib/api";
 import {
   netWorthSummary,
@@ -21,7 +21,7 @@ import {
   type DashboardRange,
 } from "@/lib/dashboard";
 import { buildCategoryTree, expenseTransactions } from "@/lib/expenseReport";
-import { averageOfLast, budgetExpenseTrend, cashFlowTrend, runwayMonths } from "@/lib/networthReport";
+import { averageOfLast, budgetExpenseTrend, cashFlowTrend, monthlyExpenseByBudget, rollingValuePoints, runwayMonths } from "@/lib/networthReport";
 import type {
   AnalyticsOverview,
   BudgetRecord,
@@ -50,6 +50,7 @@ export default function NetWorthReportPage(): JSX.Element {
   const [locations, setLocations] = useState<LocationRecord[]>([]);
   const [budgets, setBudgets] = useState<BudgetRecord[]>([]);
   const [range, setRange] = useState<DashboardRange>("12m");
+  const [budgetFilter, setBudgetFilter] = useState<string>("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -100,10 +101,33 @@ export default function NetWorthReportPage(): JSX.Element {
     () => windowTrend.map((point) => ({ label: formatMonthLabel(point.period), value: point.income, average: point.incomeAvg })),
     [windowTrend],
   );
-  const expensePoints = useMemo(
-    () => windowTrend.map((point) => ({ label: formatMonthLabel(point.period), value: point.expense, average: point.expenseAvg })),
-    [windowTrend],
+  const expenseIndex = useMemo(
+    () => monthlyExpenseByBudget(transactions, locationById, budgetById),
+    [transactions, locationById, budgetById],
   );
+  const topLevelBudgets = useMemo(
+    () =>
+      budgets
+        .filter((budget) => !budget.parent || !budgetById.has(budget.parent))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [budgets, budgetById],
+  );
+  const expenseTrend = useMemo(() => {
+    const periods = cashflow.map((bucket) => bucket.period);
+    const amounts = budgetFilter === "all" ? expenseIndex.total : expenseIndex.byBudget.get(budgetFilter);
+    const values = periods.map((period) => amounts?.get(period) ?? 0);
+    return rollingValuePoints(periods, values, 12);
+  }, [cashflow, expenseIndex, budgetFilter]);
+  const expensePoints = useMemo(
+    () =>
+      sliceByRange(expenseTrend, range).map((point) => ({
+        label: formatMonthLabel(point.period),
+        value: point.value,
+        average: point.average,
+      })),
+    [expenseTrend, range],
+  );
+  const selectedBudgetName = budgetFilter === "all" ? null : budgetById.get(budgetFilter)?.name ?? null;
   const savingsRatePoints = useMemo(
     () =>
       windowTrend.map((point) => ({
@@ -333,7 +357,25 @@ export default function NetWorthReportPage(): JSX.Element {
                 averageName="12-mo avg"
               />
             </ChartCard>
-            <ChartCard title="Expense trend" subtitle={`Bars are monthly, dashed line is the 12-month average`}>
+            <ChartCard
+              title="Expense trend"
+              subtitle={`${selectedBudgetName ?? "All budgets"} · bars are monthly, dashed line is the 12-month average`}
+              action={
+                <Select
+                  value={budgetFilter}
+                  onChange={(event) => setBudgetFilter(event.target.value)}
+                  aria-label="Filter expense trend by budget"
+                  className="w-40"
+                >
+                  <option value="all">All budgets</option>
+                  {topLevelBudgets.map((budget) => (
+                    <option key={budget.id} value={budget.id}>
+                      {budget.name}
+                    </option>
+                  ))}
+                </Select>
+              }
+            >
               <RollingTrendChart
                 points={expensePoints}
                 color="#f43f5e"

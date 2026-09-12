@@ -3,11 +3,13 @@ import {
   averageOfLast,
   budgetExpenseTrend,
   cashFlowTrend,
+  monthlyExpenseByBudget,
   rollingAverages,
+  rollingValuePoints,
   runwayMonths,
 } from "@/lib/networthReport";
 import type { CategoryNode } from "@/lib/expenseReport";
-import type { CashFlowBucket } from "@/lib/types";
+import type { BudgetRecord, CashFlowBucket, LocationRecord, TransactionRecord } from "@/lib/types";
 
 const bucket = (period: string, income: string, expense: string): CashFlowBucket => {
   const net = (Number(income) || 0) - (Number(expense) || 0);
@@ -88,5 +90,97 @@ describe("budgetExpenseTrend", () => {
     expect(rows[0].share).toBeCloseTo(60, 5);
     expect(rows[1].previousAvgPerMonth).toBeNull();
     expect(rows[1].delta).toBeNull();
+  });
+});
+
+const location = (id: string, name: string, type: LocationRecord["type"]): LocationRecord => ({
+  id,
+  user: "user-1",
+  name,
+  type,
+  liquid: true,
+  created: "2026-01-01T00:00:00.000Z",
+  updated: "2026-01-01T00:00:00.000Z",
+});
+
+const budgetRecord = (id: string, name: string, parent: string | null = null): BudgetRecord => ({
+  id,
+  user: "user-1",
+  name,
+  parent,
+  created: "2026-01-01T00:00:00.000Z",
+  updated: "2026-01-01T00:00:00.000Z",
+});
+
+const transaction = (overrides: Partial<TransactionRecord>): TransactionRecord => ({
+  id: "tx",
+  transaction_date: "2026-01-15T12:00:00.000Z",
+  amount: "0.00",
+  source_location: "checking",
+  source_budget: "food",
+  destination_location: "shops",
+  destination_budget: "food",
+  description: null,
+  created: "2026-01-15T12:00:00.000Z",
+  updated: "2026-01-15T12:00:00.000Z",
+  ...overrides,
+});
+
+describe("rollingValuePoints", () => {
+  it("pairs periods with their value and trailing average", () => {
+    expect(rollingValuePoints(["2026-01", "2026-02"], [10, 20], 12)).toEqual([
+      { period: "2026-01", value: 10, average: 10 },
+      { period: "2026-02", value: 20, average: 15 },
+    ]);
+  });
+});
+
+describe("monthlyExpenseByBudget", () => {
+  const locationById = new Map<string, LocationRecord>([
+    ["checking", location("checking", "Checking", "internal")],
+    ["cash", location("cash", "Cash", "internal")],
+    ["salary", location("salary", "Salary", "income")],
+    ["shops", location("shops", "Shops", "expense")],
+  ]);
+  const budgetById = new Map<string, BudgetRecord>([
+    ["general", budgetRecord("general", "General")],
+    ["food", budgetRecord("food", "Food", "general")],
+    ["rent", budgetRecord("rent", "Rent")],
+  ]);
+  const transactions = [
+    transaction({
+      id: "e1",
+      amount: "100.00",
+      source_budget: "food",
+      transaction_date: "2026-01-05T00:00:00.000Z",
+    }),
+    transaction({
+      id: "e2",
+      amount: "200.00",
+      source_location: "cash",
+      source_budget: "rent",
+      transaction_date: "2026-02-10T00:00:00.000Z",
+    }),
+    transaction({
+      id: "i1",
+      amount: "1000.00",
+      source_location: "salary",
+      destination_location: "checking",
+      transaction_date: "2026-01-01T00:00:00.000Z",
+    }),
+  ];
+
+  it("indexes expenses by month, overall and rolled up to the top-level budget", () => {
+    const index = monthlyExpenseByBudget(transactions, locationById, budgetById);
+    expect(index.total.get("2026-01")).toBe(100);
+    expect(index.total.get("2026-02")).toBe(200);
+    expect(index.byBudget.get("general")?.get("2026-01")).toBe(100);
+    expect(index.byBudget.get("general")?.get("2026-02")).toBeUndefined();
+    expect(index.byBudget.get("rent")?.get("2026-02")).toBe(200);
+  });
+
+  it("ignores income movements", () => {
+    const index = monthlyExpenseByBudget([transactions[2]], locationById, budgetById);
+    expect(index.total.size).toBe(0);
   });
 });

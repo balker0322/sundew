@@ -1,5 +1,5 @@
-import type { CashFlowBucket } from "./types";
-import type { CategoryNode } from "./expenseReport";
+import { isExpense, utcMonthKey, type CategoryNode } from "./expenseReport";
+import type { BudgetRecord, CashFlowBucket, LocationRecord, TransactionRecord } from "./types";
 
 /** Trailing average at each index using up to `window` values (partial at the start). */
 export function rollingAverages(values: number[], window: number): number[] {
@@ -19,6 +19,22 @@ export function averageOfLast(values: number[], count: number): number {
   if (values.length === 0 || count <= 0) return 0;
   const slice = values.slice(-count);
   return slice.reduce((total, value) => total + value, 0) / slice.length;
+}
+
+export interface RollingValuePoint {
+  period: string;
+  value: number;
+  average: number;
+}
+
+/** Pair each period with its monthly value and trailing rolling average. */
+export function rollingValuePoints(periods: string[], values: number[], window = 12): RollingValuePoint[] {
+  const averages = rollingAverages(values, window);
+  return periods.map((period, index) => ({
+    period,
+    value: values[index] ?? 0,
+    average: averages[index] ?? 0,
+  }));
 }
 
 export interface CashFlowTrendPoint {
@@ -69,6 +85,52 @@ export function cashFlowTrend(buckets: CashFlowBucket[], window = 12): CashFlowT
 export function runwayMonths(available: number, averageMonthlyExpense: number): number | null {
   if (!(averageMonthlyExpense > 0)) return null;
   return available / averageMonthlyExpense;
+}
+
+export interface MonthlyExpenseIndex {
+  /** Total expense per `YYYY-MM` period, across every budget. */
+  total: Map<string, number>;
+  /** Expense per `YYYY-MM` period for each top-level budget id. */
+  byBudget: Map<string, Map<string, number>>;
+}
+
+/**
+ * Index expense transactions by month, overall and rolled up to each
+ * top-level budget, so a monthly trend can be filtered by budget.
+ */
+export function monthlyExpenseByBudget(
+  transactions: TransactionRecord[],
+  locationById: ReadonlyMap<string, LocationRecord>,
+  budgetById: ReadonlyMap<string, BudgetRecord>,
+): MonthlyExpenseIndex {
+  const total = new Map<string, number>();
+  const byBudget = new Map<string, Map<string, number>>();
+  const bump = (map: Map<string, number>, period: string, amount: number) => {
+    map.set(period, (map.get(period) ?? 0) + amount);
+  };
+
+  for (const transaction of transactions) {
+    if (!isExpense(transaction, locationById)) continue;
+    const period = utcMonthKey(transaction.transaction_date);
+    const amount = Math.abs(Number(transaction.amount)) || 0;
+    bump(total, period, amount);
+
+    let id: string | null = transaction.source_budget;
+    const visited = new Set<string>();
+    let root: string | null = null;
+    while (id && !visited.has(id)) {
+      visited.add(id);
+      root = id;
+      id = budgetById.get(id)?.parent ?? null;
+    }
+    if (root) {
+      const bucket = byBudget.get(root) ?? new Map<string, number>();
+      bump(bucket, period, amount);
+      byBudget.set(root, bucket);
+    }
+  }
+
+  return { total, byBudget };
 }
 
 export interface BudgetTrendRow {
