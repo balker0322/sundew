@@ -9,6 +9,7 @@ missing records.
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 
@@ -146,15 +147,29 @@ def seed_transaction(
     destination_budget: str = DEFAULT_DESTINATION_BUDGET,
     user: str = USER_ID,
 ) -> dict:
-    return pb.seed(
-        "transactions",
-        id=record_id,
+    """Seed a movement the way the service stores it: one entry + two lines."""
+    value = Decimal(str(amount))
+    entry = pb.seed("entries", id=record_id, user=user, date=transaction_date, note=None)
+    pb.seed(
+        "journal",
+        id=f"{record_id}-src",
         user=user,
-        amount=float(amount),
-        transaction_date=transaction_date,
-        source_location=source_location,
-        source_budget=source_budget,
-        destination_location=destination_location,
-        destination_budget=destination_budget,
-        description=None,
+        entry=record_id,
+        sequence=1,
+        location=source_location,
+        budget=source_budget,
+        commodity=None,
+        qty=format(-value, "f"),
     )
+    pb.seed(
+        "journal",
+        id=f"{record_id}-dst",
+        user=user,
+        entry=record_id,
+        sequence=2,
+        location=destination_location,
+        budget=destination_budget,
+        commodity=None,
+        qty=format(value, "f"),
+    )
+    return entry

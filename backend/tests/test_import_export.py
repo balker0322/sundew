@@ -40,8 +40,8 @@ def test_gate_default_skips_rows_on_or_before_the_last_ledger_date(pb) -> None:
     assert result.created == 1
     assert result.skipped_before_last == 1
     assert result.skipped_duplicates == 0
-    imported = [row for row in pb.collection("transactions").get_full_list() if row["id"] != "existing"]
-    assert [row["description"] for row in imported] == ["lunch"]
+    imported = [row for row in pb.collection("entries").get_full_list() if row["id"] != "existing"]
+    assert [row["note"] for row in imported] == ["lunch"]
 
 
 def test_gate_disabled_imports_rows_before_the_last_ledger_date(pb) -> None:
@@ -146,7 +146,7 @@ def test_import_commit_creates_nodes_and_transactions(pb) -> None:
 
     types = {record["name"]: record["type"] for record in pb.collection("locations").get_full_list()}
     assert types == {"Gcash": "internal", "Expense": "expense", "Income": "income"}
-    assert len(pb.collection("transactions").get_full_list()) == 2
+    assert len(pb.collection("entries").get_full_list()) == 2
 
     # Re-importing the same content is a no-op thanks to the natural key.
     # The date gate is disabled so duplicate detection is what's exercised.
@@ -156,7 +156,7 @@ def test_import_commit_creates_nodes_and_transactions(pb) -> None:
     assert second.skipped_before_last == 0
     assert second.created_locations == []
     assert second.created_budgets == []
-    assert len(pb.collection("transactions").get_full_list()) == 2
+    assert len(pb.collection("entries").get_full_list()) == 2
 
 
 def test_import_respects_type_overrides(pb) -> None:

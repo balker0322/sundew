@@ -14,7 +14,7 @@ from app.services.money_manager_io import (
     parse_money_manager_xlsx,
 )
 from app.services.pb_service import LedgerService
-from tests.fakes import USER_ID
+from tests.fakes import USER_ID, seed_transaction
 
 EXPENSE_ROW = ("Gcash", "🍜 Weekly Budget", None, "alfamart", 50.0, "Exp.")
 INCOME_ROW = ("BPI", "💰 adi payroll", None, "payroll", 21386.65, "Income")
@@ -121,17 +121,15 @@ def _service(pb) -> LedgerService:
 
 
 def test_money_manager_gate_only_after_last_by_default(pb) -> None:
-    pb.seed(
-        "transactions",
-        id="existing",
-        user=USER_ID,
-        amount=50.0,
+    seed_transaction(
+        pb,
+        "existing",
+        "50.00",
+        "loc-expense",
+        "loc-expense",
         transaction_date="2025-05-15 00:00:00.000Z",
-        source_location="loc-expense",
         source_budget="bud-weekly",
-        destination_location="loc-expense",
         destination_budget="bud-weekly",
-        description="alfamart",
     )
     expense = (
         "2025-05-14",
@@ -193,7 +191,7 @@ def test_money_manager_import_creates_nodes_and_transactions(pb) -> None:
     assert result.skipped_zero == 0
     assert result.skipped_duplicates == 0
 
-    transaction_count = len(pb.collection("transactions").get_full_list())
+    transaction_count = len(pb.collection("entries").get_full_list())
     assert transaction_count == 3
 
     # Re-importing the same workbook is a no-op thanks to the natural key.
@@ -202,7 +200,7 @@ def test_money_manager_import_creates_nodes_and_transactions(pb) -> None:
     assert second.created == 0
     assert second.skipped_duplicates == 3
     assert second.skipped_before_last == 0
-    assert len(pb.collection("transactions").get_full_list()) == 3
+    assert len(pb.collection("entries").get_full_list()) == 3
 
 
 def test_money_manager_import_pairs_with_csv_duplicate_detection(pb) -> None:

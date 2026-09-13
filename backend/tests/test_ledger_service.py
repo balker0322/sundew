@@ -232,18 +232,67 @@ def test_delete_transaction(service: LedgerService, ledger: dict) -> None:
 
 def test_transaction_list_is_tenant_scoped(service: LedgerService, pb: FakePBClient, ledger: dict) -> None:
     service.create_transaction(transaction_payload(ledger))
+    # A foreign user's entry and lines must never surface.
+    pb.seed("entries", id="foreign-entry", user=OTHER_USER_ID, date="2026-01-15 00:00:00.000Z", note=None)
     pb.seed(
-        "transactions",
-        id="foreign-tx",
+        "journal",
+        id="foreign-src",
         user=OTHER_USER_ID,
-        amount=1.0,
-        transaction_date="2026-01-15 00:00:00.000Z",
-        source_location=ledger["income"],
-        source_budget=ledger["available"],
-        destination_location=ledger["checking"],
-        destination_budget=ledger["available"],
-        description=None,
+        entry="foreign-entry",
+        sequence=1,
+        location=ledger["income"],
+        budget=ledger["available"],
+        commodity=None,
+        qty="-1",
+    )
+    pb.seed(
+        "journal",
+        id="foreign-dst",
+        user=OTHER_USER_ID,
+        entry="foreign-entry",
+        sequence=2,
+        location=ledger["checking"],
+        budget=ledger["available"],
+        commodity=None,
+        qty="1",
     )
     transactions = service.list_transactions()
     assert len(transactions) == 1
     assert transactions[0].amount == "100.00"
+
+
+def test_movement_is_stored_as_entry_and_two_journal_lines(
+    service: LedgerService, pb: FakePBClient, ledger: dict
+) -> None:
+    created = service.create_transaction(transaction_payload(ledger, amount="100.00"))
+    assert len(pb.collection("entries").store) == 1
+    lines = sorted(pb.collection("journal").store, key=lambda line: line["sequence"])
+    assert len(lines) == 2
+    assert lines[0]["qty"] == "-100.00"
+    assert lines[0]["location"] == ledger["income"]
+    assert lines[1]["qty"] == "100.00"
+    assert lines[1]["location"] == ledger["checking"]
+    assert all(line["commodity"] is None for line in lines)  # null = base commodity
+    assert created.amount == "100.00"
+
+
+def test_negative_amount_round_trips_through_journal(service: LedgerService, ledger: dict) -> None:
+    created = service.create_transaction(transaction_payload(ledger, amount="-100.00"))
+    assert created.amount == "-100.00"
+    reloaded = service.get_transaction(created.id)
+    assert reloaded.amount == "-100.00"
+    assert reloaded.source_location == ledger["income"]
+
+
+def test_update_replaces_journal_lines(service: LedgerService, pb: FakePBClient, ledger: dict) -> None:
+    created = service.create_transaction(transaction_payload(ledger, amount="50.00"))
+    service.update_transaction(created.id, TransactionUpdate(amount="75.50"))
+    amounts = sorted(line["qty"] for line in pb.collection("journal").store)
+    assert amounts == ["-75.50", "75.50"]  # replaced, not appended
+
+
+def test_delete_removes_entry_and_lines(service: LedgerService, pb: FakePBClient, ledger: dict) -> None:
+    created = service.create_transaction(transaction_payload(ledger))
+    service.delete_transaction(created.id)
+    assert pb.collection("entries").store == []
+    assert pb.collection("journal").store == []

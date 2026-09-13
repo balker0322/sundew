@@ -70,7 +70,8 @@ from app.services.prices import resolve_price
 
 LOCATIONS_COLLECTION = "locations"
 BUDGETS_COLLECTION = "budgets"
-TRANSACTIONS_COLLECTION = "transactions"
+ENTRIES_COLLECTION = "entries"
+JOURNAL_COLLECTION = "journal"
 COMMODITIES_COLLECTION = "commodities"
 PRICES_COLLECTION = "prices"
 
@@ -203,32 +204,49 @@ class LedgerService:
             as_of=_as_datetime(_field(record, "as_of")),
         )
 
-    @staticmethod
-    def _transaction_read(record: Any) -> TransactionRead:
+    @classmethod
+    def _movement(cls, entry: Any, lines: list[Any]) -> tuple[Any, Decimal, Any, Any]:
+        """Reconstruct ``(entry, amount, source_line, destination_line)``.
+
+        A movement is stored as two ordered journal lines: the source
+        (sequence 1, ``qty = -amount``) and the destination (sequence 2,
+        ``qty = +amount``). Ordering, not the sign, identifies the two sides so
+        negative amounts survive a round trip.
+        """
+        ordered = sorted(lines, key=lambda line: _field(line, "sequence") or 0)
+        source = ordered[0] if ordered else {}
+        destination = ordered[1] if len(ordered) > 1 else source
+        amount = -Decimal(str(_field(source, "qty", "0")))
+        return entry, amount, source, destination
+
+    @classmethod
+    def _transaction_read(cls, entry: Any, lines: list[Any]) -> TransactionRead:
+        entry, amount, source, destination = cls._movement(entry, lines)
         return TransactionRead(
-            id=_field(record, "id"),
-            transaction_date=_as_datetime(_field(record, "transaction_date")),
-            amount=format_money(_field(record, "amount")),
-            source_location=_field(record, "source_location"),
-            source_budget=_field(record, "source_budget"),
-            destination_location=_field(record, "destination_location"),
-            destination_budget=_field(record, "destination_budget"),
-            description=_field(record, "description"),
-            created=_as_datetime(_field(record, "created")),
-            updated=_as_datetime(_field(record, "updated")),
+            id=_field(entry, "id"),
+            transaction_date=_as_datetime(_field(entry, "date")),
+            amount=format_money(amount),
+            source_location=_field(source, "location"),
+            source_budget=_field(source, "budget"),
+            destination_location=_field(destination, "location"),
+            destination_budget=_field(destination, "budget"),
+            description=_field(entry, "note"),
+            created=_as_datetime(_field(entry, "created")),
+            updated=_as_datetime(_field(entry, "updated")),
         )
 
-    @staticmethod
-    def _transaction_domain(record: Any) -> LedgerTransaction:
+    @classmethod
+    def _transaction_domain(cls, entry: Any, lines: list[Any]) -> LedgerTransaction:
+        entry, amount, source, destination = cls._movement(entry, lines)
         return LedgerTransaction(
-            id=_field(record, "id"),
-            amount=Decimal(str(_field(record, "amount"))),
-            transaction_date=_as_datetime(_field(record, "transaction_date")),
-            source_location_id=_field(record, "source_location"),
-            source_budget_id=_field(record, "source_budget"),
-            destination_location_id=_field(record, "destination_location"),
-            destination_budget_id=_field(record, "destination_budget"),
-            description=_field(record, "description"),
+            id=_field(entry, "id"),
+            amount=amount,
+            transaction_date=_as_datetime(_field(entry, "date")),
+            source_location_id=_field(source, "location"),
+            source_budget_id=_field(source, "budget"),
+            destination_location_id=_field(destination, "location"),
+            destination_budget_id=_field(destination, "budget"),
+            description=_field(entry, "note"),
         )
 
     # ------------------------------------------------------------------ #
@@ -503,18 +521,73 @@ class LedgerService:
             raise self._translate_error(exc) from exc
 
     # ------------------------------------------------------------------ #
-    # Transactions
+    # Transactions (movements stored as an entry + two journal lines)
     # ------------------------------------------------------------------ #
+    def _entry_lines(self) -> tuple[list[Any], dict[str, list[Any]]]:
+        """All movement entries plus their journal lines, keyed by entry id."""
+        entries = self._fetch_collection(ENTRIES_COLLECTION, "-date")
+        by_entry: dict[str, list[Any]] = defaultdict(list)
+        for line in self._fetch_collection(JOURNAL_COLLECTION, "sequence"):
+            by_entry[_field(line, "entry")].append(line)
+        return entries, by_entry
+
+    def _lines_for(self, entry_id: str) -> list[Any]:
+        """Ordered journal lines belonging to one entry."""
+        lines = [
+            line
+            for line in self._fetch_collection(JOURNAL_COLLECTION, "sequence")
+            if _field(line, "entry") == entry_id
+        ]
+        return sorted(lines, key=lambda line: _field(line, "sequence") or 0)
+
     def list_transactions(self) -> list[TransactionRead]:
-        records = self._fetch_collection(TRANSACTIONS_COLLECTION, "-transaction_date")
-        return [self._transaction_read(record) for record in records]
+        entries, by_entry = self._entry_lines()
+        return [self._transaction_read(entry, by_entry.get(_field(entry, "id"), [])) for entry in entries]
 
     def load_transactions(self) -> list[LedgerTransaction]:
-        records = self._fetch_collection(TRANSACTIONS_COLLECTION, "-transaction_date")
-        return [self._transaction_domain(record) for record in records]
+        entries, by_entry = self._entry_lines()
+        return [
+            self._transaction_domain(entry, by_entry.get(_field(entry, "id"), [])) for entry in entries
+        ]
 
     def get_transaction(self, transaction_id: str) -> TransactionRead:
-        return self._transaction_read(self._fetch_one(TRANSACTIONS_COLLECTION, transaction_id))
+        entry = self._fetch_one(ENTRIES_COLLECTION, transaction_id)
+        return self._transaction_read(entry, self._lines_for(transaction_id))
+
+    def _write_movement_lines(
+        self,
+        entry_id: str,
+        amount: Decimal,
+        source_location: str,
+        source_budget: str,
+        destination_location: str,
+        destination_budget: str,
+    ) -> None:
+        """Persist the two ordered journal lines that make up a movement."""
+        lines = [
+            {
+                "sequence": 1,
+                "location": source_location,
+                "budget": source_budget,
+                "commodity": None,  # null = the user's base commodity
+                "qty": format(-amount, "f"),
+            },
+            {
+                "sequence": 2,
+                "location": destination_location,
+                "budget": destination_budget,
+                "commodity": None,
+                "qty": format(amount, "f"),
+            },
+        ]
+        for line in lines:
+            self.client.collection(JOURNAL_COLLECTION).create(
+                {"user": self.user_id, "entry": entry_id, **line}
+            )
+
+    def _delete_lines(self, entry_id: str) -> None:
+        for line in self._lines_for(entry_id):
+            self.client.collection(JOURNAL_COLLECTION).delete(_field(line, "id"))
 
     def validate_ledger_nodes(
         self,
@@ -568,60 +641,71 @@ class LedgerService:
             destination_location=payload.destination_location,
             destination_budget=payload.destination_budget,
         )
-        data: dict[str, Any] = {
+        entry_data: dict[str, Any] = {
             "user": self.user_id,
-            "transaction_date": _encode_pb_datetime(payload.transaction_date),
-            "amount": float(payload.amount),
-            "source_location": payload.source_location,
-            "source_budget": payload.source_budget,
-            "destination_location": payload.destination_location,
-            "destination_budget": payload.destination_budget,
+            "date": _encode_pb_datetime(payload.transaction_date),
         }
         if payload.description:
-            data["description"] = payload.description
+            entry_data["note"] = payload.description
         try:
-            record = self.client.collection(TRANSACTIONS_COLLECTION).create(data)
+            entry = self.client.collection(ENTRIES_COLLECTION).create(entry_data)
+            entry_id = _field(entry, "id")
+            self._write_movement_lines(
+                entry_id,
+                payload.amount,
+                payload.source_location,
+                payload.source_budget,
+                payload.destination_location,
+                payload.destination_budget,
+            )
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
-        return self._transaction_read(record)
+        return self._transaction_read(entry, self._lines_for(entry_id))
 
     def update_transaction(self, transaction_id: str, payload: TransactionUpdate) -> TransactionRead:
-        self._fetch_one(TRANSACTIONS_COLLECTION, transaction_id)
-        current = self._fetch_one(TRANSACTIONS_COLLECTION, transaction_id)
-        data: dict[str, Any] = {}
-        if payload.transaction_date is not None:
-            data["transaction_date"] = _encode_pb_datetime(payload.transaction_date)
-        if payload.amount is not None:
-            data["amount"] = float(payload.amount)
-        if payload.source_location is not None:
-            data["source_location"] = payload.source_location
-        if payload.source_budget is not None:
-            data["source_budget"] = payload.source_budget
-        if payload.destination_location is not None:
-            data["destination_location"] = payload.destination_location
-        if payload.destination_budget is not None:
-            data["destination_budget"] = payload.destination_budget
-        if payload.description is not None:
-            data["description"] = payload.description
+        entry = self._fetch_one(ENTRIES_COLLECTION, transaction_id)
+        _, amount, source, destination = self._movement(entry, self._lines_for(transaction_id))
 
-        next_nodes = {
-            "source_location": data.get("source_location", _field(current, "source_location")),
-            "source_budget": data.get("source_budget", _field(current, "source_budget")),
-            "destination_location": data.get("destination_location", _field(current, "destination_location")),
-            "destination_budget": data.get("destination_budget", _field(current, "destination_budget")),
-        }
-        self.validate_ledger_nodes(**next_nodes)
+        next_source_location = payload.source_location or _field(source, "location")
+        next_source_budget = payload.source_budget or _field(source, "budget")
+        next_destination_location = payload.destination_location or _field(destination, "location")
+        next_destination_budget = payload.destination_budget or _field(destination, "budget")
+        next_amount = payload.amount if payload.amount is not None else amount
+
+        self.validate_ledger_nodes(
+            source_location=next_source_location,
+            source_budget=next_source_budget,
+            destination_location=next_destination_location,
+            destination_budget=next_destination_budget,
+        )
+
+        entry_data: dict[str, Any] = {}
+        if payload.transaction_date is not None:
+            entry_data["date"] = _encode_pb_datetime(payload.transaction_date)
+        if payload.description is not None:
+            entry_data["note"] = payload.description
 
         try:
-            record = self.client.collection(TRANSACTIONS_COLLECTION).update(transaction_id, data)
+            if entry_data:
+                entry = self.client.collection(ENTRIES_COLLECTION).update(transaction_id, entry_data)
+            self._delete_lines(transaction_id)
+            self._write_movement_lines(
+                transaction_id,
+                next_amount,
+                next_source_location,
+                next_source_budget,
+                next_destination_location,
+                next_destination_budget,
+            )
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
-        return self._transaction_read(record)
+        return self._transaction_read(entry, self._lines_for(transaction_id))
 
     def delete_transaction(self, transaction_id: str) -> None:
-        self._fetch_one(TRANSACTIONS_COLLECTION, transaction_id)
+        entry = self._fetch_one(ENTRIES_COLLECTION, transaction_id)
         try:
-            self.client.collection(TRANSACTIONS_COLLECTION).delete(transaction_id)
+            self._delete_lines(transaction_id)
+            self.client.collection(ENTRIES_COLLECTION).delete(_field(entry, "id"))
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
 
