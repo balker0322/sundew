@@ -611,6 +611,170 @@ def _seed_commodities(client: httpx.Client, headers: dict[str, str]) -> None:
         _log(f"commodities: seeded {created} new, refreshed {refreshed}")
 
 
+def _fetch_all_records(
+    client: httpx.Client, collection_id: str, headers: dict[str, str], extra: dict[str, Any] | None = None
+) -> list[dict[str, Any]]:
+    """Page through every record of a collection."""
+    records: list[dict[str, Any]] = []
+    page = 1
+    while True:
+        params: dict[str, Any] = {"perPage": 200, "page": page}
+        if extra:
+            params.update(extra)
+        response = client.get(
+            f"/api/collections/{collection_id}/records",
+            params=params,
+            headers=headers,
+            timeout=REQUEST_TIMEOUT,
+        )
+        if response.status_code != 200:
+            break
+        items = response.json().get("items", [])
+        records.extend(items)
+        if len(items) < 200:
+            break
+        page += 1
+    return records
+
+
+def _ensure_base_commodity_field(client: httpx.Client, headers: dict[str, str]) -> None:
+    """Add the ``base_commodity`` relation to the users auth collection."""
+    collection_map = _fetch_collection_map(client, headers.get("Authorization", ""))
+    if "users" not in collection_map or "commodities" not in collection_map:
+        return
+    collection_id = collection_map["users"]
+    detail = client.get(f"/api/collections/{collection_id}", headers=headers, timeout=REQUEST_TIMEOUT)
+    if detail.status_code != 200 or "fields" not in detail.json():
+        return
+    payload = detail.json()
+    existing = {field.get("name") for field in payload.get("fields", [])}
+    if "base_commodity" in existing:
+        return
+    payload["fields"] = payload.get("fields", []) + [
+        {
+            "name": "base_commodity",
+            "type": "relation",
+            "required": False,
+            "maxSelect": 1,
+            "collectionId": _resolve_relation(collection_map, "commodities"),
+            "cascadeDelete": False,
+        }
+    ]
+    response = client.patch(
+        f"/api/collections/{collection_id}", json=payload, headers=headers, timeout=REQUEST_TIMEOUT
+    )
+    if response.status_code in (200, 201):
+        _log("users: added missing field 'base_commodity'")
+    else:
+        _log(f"users: failed to add 'base_commodity': {response.status_code} {response.text}")
+
+
+def _backfill_base_commodity(client: httpx.Client, headers: dict[str, str]) -> None:
+    """Point each user's ``base_commodity`` at the commodity for their base symbol."""
+    collection_map = _fetch_collection_map(client, headers.get("Authorization", ""))
+    if not {"users", "commodities"} <= set(collection_map):
+        return
+    by_symbol = {
+        record.get("symbol"): record["id"]
+        for record in _fetch_all_records(client, collection_map["commodities"], headers)
+    }
+    updated = 0
+    for user in _fetch_all_records(client, collection_map["users"], headers):
+        if user.get("base_commodity"):
+            continue
+        symbol = str(user.get("base_currency") or "USD").strip().upper()
+        commodity_id = by_symbol.get(symbol) or by_symbol.get("USD")
+        if not commodity_id:
+            continue
+        response = client.patch(
+            f"/api/collections/{collection_map['users']}/records/{user['id']}",
+            json={"base_commodity": commodity_id},
+            headers=headers,
+            timeout=REQUEST_TIMEOUT,
+        )
+        if response.status_code in (200, 201):
+            updated += 1
+    if updated:
+        _log(f"users: set base_commodity on {updated} record(s)")
+
+
+def _assign_base_commodity_to_journal(client: httpx.Client, headers: dict[str, str]) -> None:
+    """Stamp every journal line with no commodity with its owner's base commodity.
+
+    Every posting carries an explicit commodity; the base is no longer a
+    ``null`` special case, only the default reporting currency. Idempotent.
+    """
+    collection_map = _fetch_collection_map(client, headers.get("Authorization", ""))
+    if not {"users", "commodities", "journal"} <= set(collection_map):
+        return
+    by_symbol = {
+        record.get("symbol"): record["id"]
+        for record in _fetch_all_records(client, collection_map["commodities"], headers)
+    }
+    journal_id = collection_map["journal"]
+    total = 0
+    for user in _fetch_all_records(client, collection_map["users"], headers):
+        commodity_id = (
+            user.get("base_commodity")
+            or by_symbol.get(str(user.get("base_currency") or "USD").strip().upper())
+            or by_symbol.get("USD")
+        )
+        if not commodity_id:
+            continue
+        while True:
+            response = client.get(
+                f"/api/collections/{journal_id}/records",
+                params={
+                    "filter": f'user = "{user["id"]}" && commodity = ""',
+                    "perPage": 200,
+                    "page": 1,
+                },
+                headers=headers,
+                timeout=REQUEST_TIMEOUT,
+            )
+            if response.status_code != 200:
+                break
+            items = response.json().get("items", [])
+            if not items:
+                break
+            for item in items:
+                client.patch(
+                    f"/api/collections/{journal_id}/records/{item['id']}",
+                    json={"commodity": commodity_id},
+                    headers=headers,
+                    timeout=REQUEST_TIMEOUT,
+                )
+                total += 1
+    if total:
+        _log(f"journal: assigned the base commodity to {total} line(s)")
+
+
+def _require_journal_commodity(client: httpx.Client, headers: dict[str, str]) -> None:
+    """Make ``journal.commodity`` required now that every line carries one."""
+    collection_map = _fetch_collection_map(client, headers.get("Authorization", ""))
+    if "journal" not in collection_map:
+        return
+    collection_id = collection_map["journal"]
+    detail = client.get(f"/api/collections/{collection_id}", headers=headers, timeout=REQUEST_TIMEOUT)
+    if detail.status_code != 200 or "fields" not in detail.json():
+        return
+    payload = detail.json()
+    changed = False
+    for field in payload.get("fields", []):
+        if field.get("name") == "commodity" and not field.get("required"):
+            field["required"] = True
+            changed = True
+    if not changed:
+        return
+    response = client.patch(
+        f"/api/collections/{collection_id}", json=payload, headers=headers, timeout=REQUEST_TIMEOUT
+    )
+    if response.status_code in (200, 201):
+        _log("journal: made 'commodity' required")
+    else:
+        _log(f"journal: failed to require 'commodity': {response.status_code} {response.text}")
+
+
 def _relax_commodity_precision(client: httpx.Client, headers: dict[str, str]) -> None:
     """Drop the ``required`` flag on ``commodities.precision``.
 
@@ -811,9 +975,13 @@ def main() -> None:
             _default_internal_locations_to_liquid(client, headers)
         _normalise_non_internal_liquidity(client, headers)
         _ensure_base_currency_field(client, headers)
+        _ensure_base_commodity_field(client, headers)
         _relax_commodity_precision(client, headers)
         _seed_commodities(client, headers)
+        _backfill_base_commodity(client, headers)
         _backfill_entries_from_transactions(client, headers)
+        _assign_base_commodity_to_journal(client, headers)
+        _require_journal_commodity(client, headers)
         _log("done. collections ready.")
 
 

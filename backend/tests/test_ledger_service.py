@@ -120,6 +120,8 @@ def test_budget_parent_must_belong_to_user(service: LedgerService, pb: FakePBCli
 @pytest.fixture
 def ledger(service: LedgerService, pb: FakePBClient) -> dict:
     """Create a minimal valid ledger and return node ids."""
+    pb.seed("commodities", id="c-usd", symbol="USD", name="US Dollar", kind="currency", precision=2)
+    pb.seed("users", id=USER_ID, email="owner@example.com", base_commodity="c-usd")
     checking = service.create_location(LocationCreate(name="Checking", type="internal"))
     income = service.create_location(LocationCreate(name="Salary", type="income"))
     expense = service.create_location(LocationCreate(name="Shops", type="expense"))
@@ -272,7 +274,7 @@ def test_movement_is_stored_as_entry_and_two_journal_lines(
     assert lines[0]["location"] == ledger["income"]
     assert lines[1]["qty"] == "100.00"
     assert lines[1]["location"] == ledger["checking"]
-    assert all(line["commodity"] is None for line in lines)  # null = base commodity
+    assert all(line["commodity"] == "c-usd" for line in lines)  # explicit base commodity
     assert created.amount == "100.00"
 
 
@@ -296,3 +298,11 @@ def test_delete_removes_entry_and_lines(service: LedgerService, pb: FakePBClient
     service.delete_transaction(created.id)
     assert pb.collection("entries").store == []
     assert pb.collection("journal").store == []
+
+
+def test_base_currency_resolves_through_the_base_commodity_relation(
+    service: LedgerService, pb: FakePBClient
+) -> None:
+    pb.seed("commodities", id="c-php", symbol="PHP", name="Philippine Peso", kind="currency", precision=2)
+    pb.seed("users", id=USER_ID, email="owner@example.com", base_commodity="c-php")
+    assert service.get_base_currency() == "PHP"

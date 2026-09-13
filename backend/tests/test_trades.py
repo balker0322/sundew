@@ -73,7 +73,7 @@ def test_create_trade_writes_commodity_and_cash_legs(api_client: TestClient, pb)
         key=lambda line: line["sequence"],
     )
     assert lines[0]["qty"] == "2" and lines[0]["commodity"] == "c-nvda"
-    assert Decimal(lines[1]["qty"]) == Decimal(-500) and lines[1]["commodity"] is None
+    assert Decimal(lines[1]["qty"]) == Decimal(-500) and lines[1]["commodity"] == "c-usd"
 
     # Trades are excluded from the base-currency movement view.
     assert body["id"] not in {tx["id"] for tx in api_client.get("/api/v1/transactions").json()}

@@ -91,14 +91,15 @@ def _field(record: Any, name: str, default: Any = None) -> Any:
 
 
 def _is_movement(lines: list[Any]) -> bool:
-    """A movement is exactly two postings, both in the base commodity.
+    """A movement is two postings in the *same* commodity.
 
-    Anything else (a trade, a multi-leg entry) is a general journal entry and
+    A transfer, income or expense moves one commodity between slots; a trade's
+    two legs are in different commodities and is a general journal entry, so it
     is excluded from the base-currency movement view.
     """
     if len(lines) != 2:
         return False
-    return all(not _field(line, "commodity") for line in lines)
+    return _field(lines[0], "commodity") == _field(lines[1], "commodity")
 
 
 def _as_datetime(value: Any) -> datetime:
@@ -323,12 +324,33 @@ class LedgerService:
     # Prices
     # ------------------------------------------------------------------ #
     def get_base_currency(self) -> str:
-        """The signed-in user's reporting currency (defaults to USD)."""
+        """The signed-in user's reporting currency symbol (defaults to USD).
+
+        The base is only a presentation default: it may be stored as a
+        ``base_commodity`` relation or legacy ``base_currency`` text.
+        """
         try:
             record = self.client.collection("users").get_one(self.user_id)
         except ClientResponseError:
             return "USD"
+        commodity_id = _field(record, "base_commodity")
+        if commodity_id:
+            for commodity in self.load_commodities():
+                if commodity.id == commodity_id:
+                    return commodity.symbol
         return str(_field(record, "base_currency") or "USD")
+
+    def _base_commodity_id(self) -> str | None:
+        """The commodity id matching the user's base symbol, if catalogued.
+
+        Returns ``None`` only when the commodity catalogue has no base row (e.g.
+        an unseeded environment); production catalogues always contain it.
+        """
+        symbol = self.get_base_currency()
+        for commodity in self.load_commodities():
+            if commodity.symbol == symbol:
+                return commodity.id
+        return None
 
     def list_prices(self, commodity_id: str | None = None) -> list[PriceRead]:
         symbols = {item.id: item.symbol for item in self.load_commodities()}
@@ -586,19 +608,20 @@ class LedgerService:
         destination_budget: str,
     ) -> None:
         """Persist the two ordered journal lines that make up a movement."""
+        base_commodity = self._base_commodity_id()
         lines = [
             {
                 "sequence": 1,
                 "location": source_location,
                 "budget": source_budget,
-                "commodity": None,  # null = the user's base commodity
+                "commodity": base_commodity,
                 "qty": format(-amount, "f"),
             },
             {
                 "sequence": 2,
                 "location": destination_location,
                 "budget": destination_budget,
-                "commodity": None,
+                "commodity": base_commodity,
                 "qty": format(amount, "f"),
             },
         ]
@@ -827,7 +850,7 @@ class LedgerService:
                     "sequence": 2,
                     "location": payload.location,
                     "budget": payload.budget,
-                    "commodity": None,
+                    "commodity": self._base_commodity_id(),
                     "qty": format(base_qty, "f"),
                 },
             ]
@@ -858,6 +881,7 @@ class LedgerService:
             _field(entry, "id"): entry for entry in self._fetch_collection(ENTRIES_COLLECTION, "-date")
         }
         symbols = self.commodity_symbols()
+        base_id = self._base_commodity_id()
         by_entry: dict[str, list[Any]] = defaultdict(list)
         for line in self._fetch_collection(JOURNAL_COLLECTION, "sequence"):
             by_entry[_field(line, "entry")].append(line)
@@ -867,8 +891,14 @@ class LedgerService:
             entry = entries.get(entry_id)
             if entry is None or len(lines) != 2:
                 continue
-            commodity_lines = [line for line in lines if _field(line, "commodity")]
-            base_lines = [line for line in lines if not _field(line, "commodity")]
+            commodity_lines = [
+                line for line in lines if _field(line, "commodity") and _field(line, "commodity") != base_id
+            ]
+            base_lines = [
+                line
+                for line in lines
+                if not _field(line, "commodity") or _field(line, "commodity") == base_id
+            ]
             if len(commodity_lines) != 1 or len(base_lines) != 1:
                 continue
             commodity_line, base_line = commodity_lines[0], base_lines[0]

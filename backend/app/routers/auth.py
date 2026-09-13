@@ -160,6 +160,15 @@ def update_profile(
         data["username"] = payload.username
     if payload.base_currency is not None:
         data["base_currency"] = payload.base_currency
+        # Keep the explicit commodity relation in sync with the symbol.
+        try:
+            matches = user.client.collection("commodities").get_full_list(
+                query_params={"filter": f'symbol = "{payload.base_currency}"'}
+            )
+        except ClientResponseError:
+            matches = []
+        if matches:
+            data["base_commodity"] = _value(matches[0], "id")
     if not data:
         return _to_auth_user(user.client.collection("users").get_one(user.user_id))
     try:

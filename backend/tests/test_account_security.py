@@ -149,6 +149,17 @@ def test_auth_user_defaults_base_currency_to_usd(jwt_client: TestClient, pb: Fak
     assert response.json()["user"]["base_currency"] == "USD"
 
 
+def test_update_profile_syncs_the_base_commodity_relation(
+    jwt_client: TestClient, pb: FakePBClient
+) -> None:
+    _seed_user(pb)
+    pb.seed("commodities", id="c-php", symbol="PHP", name="Philippine Peso", kind="currency", precision=2)
+    response = jwt_client.patch("/api/v1/auth/profile", json={"base_currency": "php"})
+    assert response.status_code == 200
+    assert response.json()["base_currency"] == "PHP"
+    assert pb.collection("users").store[0]["base_commodity"] == "c-php"
+
+
 def test_update_profile_rejects_blank_base_currency(jwt_client: TestClient, pb: FakePBClient) -> None:
     _seed_user(pb)
     assert jwt_client.patch("/api/v1/auth/profile", json={"base_currency": "!!!"}).status_code == 422
