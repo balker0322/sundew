@@ -41,6 +41,23 @@
     "viewRule": "@request.auth.id != \"\""
   },
   {
+    "name": "prices",
+    "type": "base",
+    "schema": [
+      { "name": "user", "type": "relation", "required": true, "options": { "collectionId": "users", "maxSelect": 1 } },
+      { "name": "commodity", "type": "relation", "required": true, "options": { "collectionId": "commodities", "maxSelect": 1 } },
+      { "name": "date", "type": "date", "required": true },
+      { "name": "price", "type": "text", "required": true },
+      { "name": "source", "type": "select", "required": true, "options": { "values": ["manual", "frankfurter", "open_er_api", "coingecko"], "maxSelect": 1 } },
+      { "name": "as_of", "type": "date", "required": true }
+    ],
+    "listRule": "@request.auth.id != \"\" && user = @request.auth.id",
+    "viewRule": "@request.auth.id != \"\" && user = @request.auth.id",
+    "createRule": "@request.auth.id != \"\" && @request.body.user = @request.auth.id",
+    "updateRule": "@request.auth.id != \"\" && user = @request.auth.id",
+    "deleteRule": "@request.auth.id != \"\" && user = @request.auth.id"
+  },
+  {
     "name": "transactions",
     "type": "base",
     "schema": [

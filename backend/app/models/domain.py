@@ -59,6 +59,31 @@ class Commodity:
     precision: int
 
 
+class PriceSource(str, Enum):
+    """Where an observed price came from (``manual`` always wins)."""
+
+    MANUAL = "manual"
+    FRANKFURTER = "frankfurter"
+    OPEN_ER_API = "open_er_api"
+    COINGECKO = "coingecko"
+
+
+@dataclass(frozen=True)
+class PricePoint:
+    """One observed price for a commodity, in the user's base currency.
+
+    ``date`` is the day the price applies to; ``as_of`` is when the quote was
+    actually observed (feeds publish with a lag). The value is the price of a
+    single unit of the commodity in the base currency.
+    """
+
+    commodity_id: str
+    date: datetime
+    price: Decimal
+    source: PriceSource
+    as_of: datetime | None = None
+
+
 @dataclass(frozen=True)
 class Location:
     """A real account or a system money flow node.

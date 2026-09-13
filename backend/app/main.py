@@ -19,6 +19,7 @@ from app.routers import (
     budgets,
     commodities,
     locations,
+    prices,
     tokens,
     transactions,
 )
@@ -54,6 +55,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 api_prefix = settings.api_v1_prefix
 app.include_router(auth.router, prefix=api_prefix)
 app.include_router(commodities.router, prefix=api_prefix)
+app.include_router(prices.router, prefix=api_prefix)
 app.include_router(locations.router, prefix=api_prefix)
 app.include_router(budgets.router, prefix=api_prefix)
 app.include_router(transactions.router, prefix=api_prefix)

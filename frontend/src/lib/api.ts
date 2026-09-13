@@ -10,11 +10,13 @@ import type {
   CommodityRecord,
   ImportPreview,
   ImportResult,
+  LatestPrice,
   LocationPayload,
   LocationRecord,
   LocationType,
   NetWorthSeries,
   PasswordChangePayload,
+  PriceRefreshResult,
   ProfilePayload,
   TransactionPayload,
   TransactionRecord,
@@ -138,6 +140,14 @@ export const api = {
   // ---- Commodities ---------------------------------------------------------
   listCommodities(): Promise<CommodityRecord[]> {
     return request("/commodities");
+  },
+
+  // ---- Prices --------------------------------------------------------------
+  latestPrices(): Promise<LatestPrice[]> {
+    return request("/prices/latest");
+  },
+  refreshPrices(symbols?: string[]): Promise<PriceRefreshResult> {
+    return request("/prices/refresh", json("POST", symbols ? { symbols } : {}));
   },
 
   // ---- Locations -----------------------------------------------------------

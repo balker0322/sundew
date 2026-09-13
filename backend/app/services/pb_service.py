@@ -10,6 +10,7 @@ typed ``Record`` model.
 """
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -25,6 +26,8 @@ from app.models.domain import (
     LedgerTransaction,
     Location,
     LocationType,
+    PricePoint,
+    PriceSource,
 )
 from app.models.schemas import (
     BudgetCreate,
@@ -35,15 +38,18 @@ from app.models.schemas import (
     ExistingLocationPlan,
     ImportPreviewResponse,
     ImportResult,
+    LatestPriceRead,
     LocationCreate,
     LocationRead,
     LocationUpdate,
     NewLocationPlan,
+    PriceRead,
     TransactionCreate,
     TransactionRead,
     TransactionUpdate,
     clean_name,
     format_money,
+    format_price,
 )
 from app.services.csv_io import (
     CsvParseError,
@@ -60,11 +66,13 @@ from app.services.money_manager_io import (
     MoneyManagerParseError,
     parse_money_manager_xlsx,
 )
+from app.services.prices import resolve_price
 
 LOCATIONS_COLLECTION = "locations"
 BUDGETS_COLLECTION = "budgets"
 TRANSACTIONS_COLLECTION = "transactions"
 COMMODITIES_COLLECTION = "commodities"
+PRICES_COLLECTION = "prices"
 
 
 def _field(record: Any, name: str, default: Any = None) -> Any:
@@ -172,6 +180,30 @@ class LedgerService:
         )
 
     @staticmethod
+    def _price_read(record: Any, symbol: str) -> PriceRead:
+        return PriceRead(
+            id=_field(record, "id"),
+            commodity=_field(record, "commodity"),
+            symbol=symbol,
+            date=_as_datetime(_field(record, "date")),
+            price=format_price(_field(record, "price")),
+            source=PriceSource(_field(record, "source")),
+            as_of=_as_datetime(_field(record, "as_of")),
+            created=_as_datetime(_field(record, "created")),
+            updated=_as_datetime(_field(record, "updated")),
+        )
+
+    @staticmethod
+    def _price_domain(record: Any) -> PricePoint:
+        return PricePoint(
+            commodity_id=_field(record, "commodity"),
+            date=_as_datetime(_field(record, "date")),
+            price=Decimal(str(_field(record, "price"))),
+            source=PriceSource(_field(record, "source")),
+            as_of=_as_datetime(_field(record, "as_of")),
+        )
+
+    @staticmethod
     def _transaction_read(record: Any) -> TransactionRead:
         return TransactionRead(
             id=_field(record, "id"),
@@ -250,6 +282,118 @@ class LedgerService:
 
     def load_commodities(self) -> list[Commodity]:
         return [self._commodity_domain(record) for record in self._fetch_global_collection(COMMODITIES_COLLECTION)]
+
+    # ------------------------------------------------------------------ #
+    # Prices
+    # ------------------------------------------------------------------ #
+    def get_base_currency(self) -> str:
+        """The signed-in user's reporting currency (defaults to USD)."""
+        record = self.client.collection("users").get_one(self.user_id)
+        return str(_field(record, "base_currency") or "USD")
+
+    def list_prices(self, commodity_id: str | None = None) -> list[PriceRead]:
+        symbols = {item.id: item.symbol for item in self.load_commodities()}
+        records = self._fetch_collection(PRICES_COLLECTION, "-date")
+        prices = [
+            self._price_read(record, symbols.get(_field(record, "commodity"), "")) for record in records
+        ]
+        if commodity_id is not None:
+            prices = [price for price in prices if price.commodity == commodity_id]
+        return prices
+
+    def load_prices(self, commodity_id: str | None = None) -> list[PricePoint]:
+        records = self._fetch_collection(PRICES_COLLECTION, "-date")
+        points = [self._price_domain(record) for record in records]
+        if commodity_id is not None:
+            points = [point for point in points if point.commodity_id == commodity_id]
+        return points
+
+    def _find_price_on(self, commodity_id: str, when: datetime) -> Any:
+        """The existing price row for a commodity on ``when``'s calendar day, if any."""
+        for record in self._fetch_collection(PRICES_COLLECTION, "-date"):
+            if _field(record, "commodity") != commodity_id:
+                continue
+            if _as_datetime(_field(record, "date")).date() == when.date():
+                return record
+        return None
+
+    def upsert_price(
+        self,
+        commodity_id: str,
+        when: datetime,
+        price: Decimal,
+        source: PriceSource,
+        as_of: datetime | None = None,
+    ) -> bool:
+        """Create/refresh a feed price; refuse to overwrite a manual override.
+
+        Returns ``True`` when a row was written, ``False`` when an existing
+        manual price for the same day took precedence.
+        """
+        existing = self._find_price_on(commodity_id, when)
+        if existing is not None and PriceSource(_field(existing, "source")) == PriceSource.MANUAL:
+            return False
+        data = {
+            "user": self.user_id,
+            "commodity": commodity_id,
+            "date": _encode_pb_datetime(when),
+            "price": format_price(price),
+            "source": source.value,
+            "as_of": _encode_pb_datetime(as_of or datetime.now(UTC)),
+        }
+        try:
+            if existing is not None:
+                self.client.collection(PRICES_COLLECTION).update(_field(existing, "id"), data)
+            else:
+                self.client.collection(PRICES_COLLECTION).create(data)
+        except ClientResponseError as exc:
+            raise self._translate_error(exc) from exc
+        return True
+
+    def set_manual_price(self, commodity_id: str, when: datetime, price: Decimal) -> PriceRead:
+        """Store a manual override, replacing a feed value for the same day."""
+        symbols = {item.id: item.symbol for item in self.load_commodities()}
+        if commodity_id not in symbols:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown commodity")
+        existing = self._find_price_on(commodity_id, when)
+        data = {
+            "user": self.user_id,
+            "commodity": commodity_id,
+            "date": _encode_pb_datetime(when),
+            "price": format_price(price),
+            "source": PriceSource.MANUAL.value,
+            "as_of": _encode_pb_datetime(datetime.now(UTC)),
+        }
+        try:
+            if existing is not None:
+                record = self.client.collection(PRICES_COLLECTION).update(_field(existing, "id"), data)
+            else:
+                record = self.client.collection(PRICES_COLLECTION).create(data)
+        except ClientResponseError as exc:
+            raise self._translate_error(exc) from exc
+        return self._price_read(record, symbols.get(commodity_id, ""))
+
+    def latest_prices(self, before: datetime | None = None) -> list[LatestPriceRead]:
+        """Resolve the latest stored price per commodity at or before ``before``."""
+        target = before or datetime.now(UTC)
+        by_commodity: dict[str, list[PricePoint]] = defaultdict(list)
+        for point in self.load_prices():
+            by_commodity[point.commodity_id].append(point)
+        results: list[LatestPriceRead] = []
+        for commodity in self.load_commodities():
+            resolved = resolve_price(by_commodity.get(commodity.id, []), target)
+            if resolved is None:
+                continue
+            results.append(
+                LatestPriceRead(
+                    commodity=commodity.id,
+                    symbol=commodity.symbol,
+                    date=resolved.date,
+                    price=format_price(resolved.price),
+                    source=resolved.source,
+                )
+            )
+        return results
 
     # ------------------------------------------------------------------ #
     # Locations

@@ -88,6 +88,26 @@ COLLECTIONS: list[dict[str, Any]] = [
         "viewRule": '@request.auth.id != ""',
     },
     {
+        # Per-user price history: the value of one unit of a commodity in the
+        # user's base currency on a given day. ``source`` lets manual overrides
+        # win over feed data; ``as_of`` records when the quote was observed.
+        "name": "prices",
+        "type": "base",
+        "schema": [
+            {"name": "user", "type": "relation", "required": True, "options": {"collectionId": "users"}},
+            {"name": "commodity", "type": "relation", "required": True, "options": {"collectionId": "commodities"}},
+            {"name": "date", "type": "date", "required": True},
+            {"name": "price", "type": "text", "required": True},
+            {"name": "source", "type": "select", "required": True, "options": {"values": ["manual", "frankfurter", "open_er_api", "coingecko"]}},
+            {"name": "as_of", "type": "date", "required": True},
+        ],
+        "listRule": '@request.auth.id != "" && user = @request.auth.id',
+        "viewRule": '@request.auth.id != "" && user = @request.auth.id',
+        "createRule": '@request.auth.id != "" && @request.body.user = @request.auth.id',
+        "updateRule": '@request.auth.id != "" && user = @request.auth.id',
+        "deleteRule": '@request.auth.id != "" && user = @request.auth.id',
+    },
+    {
         "name": "transactions",
         "type": "base",
         "schema": [

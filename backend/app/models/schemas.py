@@ -11,12 +11,25 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-from app.models.domain import CommodityKind, LocationType
+from app.models.domain import CommodityKind, LocationType, PriceSource
 
 
 def format_money(value: Decimal | float | str) -> str:
     """Serialize a monetary value to a fixed two-decimal-place string."""
     return f"{Decimal(str(value)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP):.2f}"
+
+
+def format_price(value: Decimal | float | str) -> str:
+    """Serialize a price with up to eight decimal places, trailing zeros trimmed.
+
+    Prices are quoted far more finely than money (a satoshi, a cent of a cent),
+    so they carry more precision than ``format_money`` while staying a string.
+    """
+    quantized = Decimal(str(value)).quantize(Decimal("0.00000001"), rounding=ROUND_HALF_UP)
+    text = format(quantized, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text or "0"
 
 
 def clean_name(value: str) -> str:
@@ -140,6 +153,64 @@ class CommodityRead(BaseModel):
     precision: int
     created: datetime
     updated: datetime
+
+
+# --------------------------------------------------------------------------- #
+# Prices
+# --------------------------------------------------------------------------- #
+class PriceRead(BaseModel):
+    """A stored price point for one commodity on one day (in the user's base)."""
+
+    id: str
+    commodity: str
+    symbol: str
+    date: datetime
+    price: str
+    source: PriceSource
+    as_of: datetime
+    created: datetime
+    updated: datetime
+
+
+class ManualPriceSet(BaseModel):
+    """Set a user-supplied price override for a commodity on a given day."""
+
+    commodity: str
+    date: datetime
+    price: Decimal
+
+    @field_validator("price")
+    @classmethod
+    def price_must_be_positive(cls, value: Decimal) -> Decimal:
+        if value <= 0:
+            raise ValueError("price must be greater than zero")
+        return value
+
+
+class PriceRefreshRequest(BaseModel):
+    """Optionally restrict a refresh to a set of commodity symbols."""
+
+    symbols: list[str] | None = None
+
+
+class PriceRefreshResult(BaseModel):
+    """Outcome of a feed refresh for the current user."""
+
+    base_currency: str
+    as_of: datetime
+    updated: int
+    skipped: int
+    errors: list[str]
+
+
+class LatestPriceRead(BaseModel):
+    """The resolved price (latest at or before ``before``) for one commodity."""
+
+    commodity: str
+    symbol: str
+    date: datetime | None = None
+    price: str | None = None
+    source: PriceSource | None = None
 
 
 # --------------------------------------------------------------------------- #

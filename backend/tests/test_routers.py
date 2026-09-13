@@ -1,13 +1,18 @@
 """API-level tests exercising the FastAPI routers through the HTTP layer."""
 from __future__ import annotations
 
+from datetime import UTC, datetime
+from decimal import Decimal
+
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.models.domain import PriceSource
 from app.models.schemas import RegistrationRequest
 from app.routers.auth import register
+from app.services import prices as price_feeds
 from tests.fakes import OTHER_USER_ID, USER_ID, seed_transaction
 
 
@@ -25,6 +30,7 @@ def test_endpoints_require_authentication(unauth_client: TestClient) -> None:
         "/api/v1/budgets",
         "/api/v1/transactions",
         "/api/v1/commodities",
+        "/api/v1/prices",
         "/api/v1/analytics/overview",
         "/api/v1/analytics/cashflow/series",
         "/api/v1/analytics/networth/series",
@@ -61,6 +67,83 @@ def test_commodities_catalogue_is_listed(api_client: TestClient, pb) -> None:
 
 def test_commodities_catalogue_is_empty_by_default(api_client: TestClient) -> None:
     assert api_client.get("/api/v1/commodities").json() == []
+
+
+# --------------------------------------------------------------------------- #
+# Prices
+# --------------------------------------------------------------------------- #
+def _seed_price_catalogue(pb) -> None:
+    pb.seed("commodities", id="c-usd", symbol="USD", name="US Dollar", kind="currency", precision=2)
+    pb.seed("commodities", id="c-php", symbol="PHP", name="Philippine Peso", kind="currency", precision=2)
+    pb.seed("users", id=USER_ID, email="owner@example.com", base_currency="PHP")
+
+
+def _fake_fx(_client: object) -> dict[str, Decimal]:
+    return {"PHP": Decimal(56)}
+
+
+def test_prices_refresh_stores_quotes(api_client: TestClient, pb, monkeypatch: pytest.MonkeyPatch) -> None:
+    _seed_price_catalogue(pb)
+    monkeypatch.setattr(
+        price_feeds, "FX_PROVIDERS", (("open_er_api", _fake_fx, PriceSource.OPEN_ER_API),)
+    )
+
+    response = api_client.post("/api/v1/prices/refresh", json={})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["base_currency"] == "PHP"
+    assert body["updated"] == 1  # USD priced in PHP
+    assert body["skipped"] == 1  # the base itself
+    assert body["errors"] == []
+
+    listed = api_client.get("/api/v1/prices").json()
+    assert len(listed) == 1
+    assert listed[0]["symbol"] == "USD"
+    assert listed[0]["price"] == "56"
+
+    latest = api_client.get("/api/v1/prices/latest").json()
+    assert [entry["symbol"] for entry in latest] == ["USD"]
+
+
+def test_manual_price_overrides_feed(api_client: TestClient, pb, monkeypatch: pytest.MonkeyPatch) -> None:
+    _seed_price_catalogue(pb)
+    monkeypatch.setattr(
+        price_feeds, "FX_PROVIDERS", (("open_er_api", _fake_fx, PriceSource.OPEN_ER_API),)
+    )
+    today = datetime.now(UTC).isoformat()
+
+    manual = api_client.put(
+        "/api/v1/prices/manual", json={"commodity": "c-usd", "date": today, "price": "60"}
+    )
+    assert manual.status_code == 200
+    assert manual.json()["source"] == "manual"
+    assert manual.json()["price"] == "60"
+
+    # A feed refresh the same day must not clobber the manual value.
+    refresh = api_client.post("/api/v1/prices/refresh", json={}).json()
+    assert refresh["updated"] == 0
+
+    latest = {entry["symbol"]: entry for entry in api_client.get("/api/v1/prices/latest").json()}
+    assert latest["USD"]["price"] == "60"
+    assert latest["USD"]["source"] == "manual"
+
+
+def test_manual_price_rejects_unknown_commodity(api_client: TestClient, pb) -> None:
+    _seed_price_catalogue(pb)
+    today = datetime.now(UTC).isoformat()
+    response = api_client.put(
+        "/api/v1/prices/manual", json={"commodity": "nope", "date": today, "price": "1"}
+    )
+    assert response.status_code == 400
+
+
+def test_manual_price_must_be_positive(api_client: TestClient, pb) -> None:
+    _seed_price_catalogue(pb)
+    today = datetime.now(UTC).isoformat()
+    response = api_client.put(
+        "/api/v1/prices/manual", json={"commodity": "c-usd", "date": today, "price": "0"}
+    )
+    assert response.status_code == 422
 
 
 # --------------------------------------------------------------------------- #

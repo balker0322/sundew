@@ -12,6 +12,36 @@ export interface CommodityRecord {
   updated: string;
 }
 
+export type PriceSource = "manual" | "frankfurter" | "open_er_api" | "coingecko";
+
+export interface PriceRecord {
+  id: string;
+  commodity: string;
+  symbol: string;
+  date: string;
+  price: string;
+  source: PriceSource;
+  as_of: string;
+  created: string;
+  updated: string;
+}
+
+export interface LatestPrice {
+  commodity: string;
+  symbol: string;
+  date: string | null;
+  price: string | null;
+  source: PriceSource | null;
+}
+
+export interface PriceRefreshResult {
+  base_currency: string;
+  as_of: string;
+  updated: number;
+  skipped: number;
+  errors: string[];
+}
+
 export interface AuthUser {
   id: string;
   email: string;

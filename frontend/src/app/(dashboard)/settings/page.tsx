@@ -50,6 +50,8 @@ export default function SettingsPage(): JSX.Element {
   const [baseCurrency, setBaseCurrency] = useState(user?.base_currency ?? "USD");
   const [savingCurrency, setSavingCurrency] = useState(false);
   const [currencyMsg, setCurrencyMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [refreshingPrices, setRefreshingPrices] = useState(false);
+  const [pricesMsg, setPricesMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -135,6 +137,25 @@ export default function SettingsPage(): JSX.Element {
       setCurrencyMsg({ type: "err", text: err instanceof Error ? err.message : "Failed to save base currency" });
     } finally {
       setSavingCurrency(false);
+    }
+  };
+
+  const refreshPrices = async () => {
+    setRefreshingPrices(true);
+    setPricesMsg(null);
+    try {
+      const result = await api.refreshPrices();
+      const parts = [`Updated ${result.updated} price${result.updated === 1 ? "" : "s"}`];
+      if (result.skipped > 0) parts.push(`${result.skipped} skipped`);
+      if (result.errors.length > 0) parts.push(`errors: ${result.errors.join("; ")}`);
+      setPricesMsg({
+        type: result.errors.length > 0 ? "err" : "ok",
+        text: `${parts.join(" · ")} (base ${result.base_currency})`,
+      });
+    } catch (err) {
+      setPricesMsg({ type: "err", text: err instanceof Error ? err.message : "Failed to refresh prices" });
+    } finally {
+      setRefreshingPrices(false);
     }
   };
 
@@ -294,6 +315,38 @@ export default function SettingsPage(): JSX.Element {
             </Button>
           </div>
         </form>
+      </Card>
+
+      {/* Prices */}
+      <Card>
+        <SectionTitle
+          title="Market prices"
+          hint="Fetch the latest fiat and crypto prices for your commodity catalogue and store them in your base currency. Refreshing never overwrites a manual price."
+        />
+        <div className="flex items-center justify-between gap-3">
+          {pricesMsg ? (
+            <p
+              className={cn(
+                "text-sm",
+                pricesMsg.type === "ok"
+                  ? "text-emerald-700 dark:text-emerald-400"
+                  : "text-red-600 dark:text-red-400",
+              )}
+            >
+              {pricesMsg.text}
+            </p>
+          ) : (
+            <p className="text-sm text-slate-500 dark:text-slate-400">No refresh run yet.</p>
+          )}
+          <Button
+            type="button"
+            variant="secondary"
+            loading={refreshingPrices}
+            onClick={() => void refreshPrices()}
+          >
+            Refresh prices
+          </Button>
+        </div>
       </Card>
 
       {/* Tracking: which locations count toward tracked balances */}
