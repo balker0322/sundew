@@ -24,6 +24,7 @@ def test_endpoints_require_authentication(unauth_client: TestClient) -> None:
         "/api/v1/locations",
         "/api/v1/budgets",
         "/api/v1/transactions",
+        "/api/v1/commodities",
         "/api/v1/analytics/overview",
         "/api/v1/analytics/cashflow/series",
         "/api/v1/analytics/networth/series",
@@ -40,6 +41,26 @@ def test_health_is_public(unauth_client: TestClient) -> None:
 
 def test_me_requires_token(unauth_client: TestClient) -> None:
     assert unauth_client.get("/api/v1/auth/me").status_code == 401
+
+
+# --------------------------------------------------------------------------- #
+# Commodities
+# --------------------------------------------------------------------------- #
+def test_commodities_catalogue_is_listed(api_client: TestClient, pb) -> None:
+    pb.seed("commodities", id="com-usd", symbol="USD", name="US Dollar", kind="currency", precision=2)
+    pb.seed("commodities", id="com-btc", symbol="BTC", name="Bitcoin", kind="crypto", precision=8)
+
+    response = api_client.get("/api/v1/commodities")
+    assert response.status_code == 200
+    body = response.json()
+    assert [entry["symbol"] for entry in body] == ["BTC", "USD"]  # ordered by symbol
+    assert body[0]["kind"] == "crypto"
+    assert body[0]["precision"] == 8
+    assert body[1]["name"] == "US Dollar"
+
+
+def test_commodities_catalogue_is_empty_by_default(api_client: TestClient) -> None:
+    assert api_client.get("/api/v1/commodities").json() == []
 
 
 # --------------------------------------------------------------------------- #

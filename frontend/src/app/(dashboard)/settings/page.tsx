@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Button, Spinner } from "@/components/ui/button";
-import { Card, Checkbox, ErrorBanner, Field, Input, Label, SuccessBanner } from "@/components/ui/field";
+import { Card, Checkbox, ErrorBanner, Field, Input, Label, Select, SuccessBanner } from "@/components/ui/field";
 import { useAuth } from "@/hooks/useAuth";
 import { useTheme } from "@/components/theme-provider";
 import { api, getStoredToken } from "@/lib/api";
-import type { ApiTokenIssued, ApiTokenRecord, LocationRecord, LocationType } from "@/lib/types";
+import type { ApiTokenIssued, ApiTokenRecord, CommodityRecord, LocationRecord, LocationType } from "@/lib/types";
 import { THEME_LABELS, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -46,6 +46,11 @@ export default function SettingsPage(): JSX.Element {
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
+  const [commodities, setCommodities] = useState<CommodityRecord[]>([]);
+  const [baseCurrency, setBaseCurrency] = useState(user?.base_currency ?? "USD");
+  const [savingCurrency, setSavingCurrency] = useState(false);
+  const [currencyMsg, setCurrencyMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -81,13 +86,26 @@ export default function SettingsPage(): JSX.Element {
     }
   }, []);
 
+  const loadCommodities = useCallback(async () => {
+    try {
+      setCommodities(await api.listCommodities());
+    } catch (err) {
+      setCurrencyMsg({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to load commodities",
+      });
+    }
+  }, []);
+
   useEffect(() => {
     void loadNodes();
     void loadTokens();
-  }, [loadNodes, loadTokens]);
+    void loadCommodities();
+  }, [loadNodes, loadTokens, loadCommodities]);
 
   useEffect(() => {
     setUsername(user?.username ?? "");
+    setBaseCurrency(user?.base_currency ?? "USD");
   }, [user]);
 
   const saveProfile = async (event: FormEvent) => {
@@ -102,6 +120,21 @@ export default function SettingsPage(): JSX.Element {
       setProfileMsg({ type: "err", text: err instanceof Error ? err.message : "Failed to save profile" });
     } finally {
       setSavingProfile(false);
+    }
+  };
+
+  const saveBaseCurrency = async (event: FormEvent) => {
+    event.preventDefault();
+    setSavingCurrency(true);
+    setCurrencyMsg(null);
+    try {
+      const updated = await api.updateProfile({ base_currency: baseCurrency });
+      updateSession({ token: getStoredToken() ?? "", user: updated });
+      setCurrencyMsg({ type: "ok", text: "Base currency saved." });
+    } catch (err) {
+      setCurrencyMsg({ type: "err", text: err instanceof Error ? err.message : "Failed to save base currency" });
+    } finally {
+      setSavingCurrency(false);
     }
   };
 
@@ -226,6 +259,38 @@ export default function SettingsPage(): JSX.Element {
             {profileMsg?.type === "err" ? <ErrorBanner message={profileMsg.text} /> : null}
             <Button type="submit" loading={savingProfile}>
               Save profile
+            </Button>
+          </div>
+        </form>
+      </Card>
+
+      {/* Base currency */}
+      <Card>
+        <SectionTitle
+          title="Base currency"
+          hint="Your reporting currency. Holdings in other commodities stay in their own unit and are valued in this one once prices are available."
+        />
+        <form className="space-y-4" onSubmit={saveBaseCurrency}>
+          <Field label="Base currency" htmlFor="base_currency">
+            <Select
+              id="base_currency"
+              value={baseCurrency}
+              onChange={(event) => setBaseCurrency(event.target.value)}
+            >
+              {commodities.map((commodity) => (
+                <option key={commodity.id} value={commodity.symbol}>
+                  {commodity.symbol} — {commodity.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <div className="flex items-center justify-end gap-3">
+            {currencyMsg ? (
+              <SuccessBanner message={currencyMsg.type === "ok" ? currencyMsg.text : null} />
+            ) : null}
+            {currencyMsg?.type === "err" ? <ErrorBanner message={currencyMsg.text} /> : null}
+            <Button type="submit" loading={savingCurrency} disabled={commodities.length === 0}>
+              Save
             </Button>
           </div>
         </form>

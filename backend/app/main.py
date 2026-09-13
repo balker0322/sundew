@@ -13,7 +13,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.config import settings
-from app.routers import analytics, auth, budgets, locations, tokens, transactions
+from app.routers import (
+    analytics,
+    auth,
+    budgets,
+    commodities,
+    locations,
+    tokens,
+    transactions,
+)
 
 logger = logging.getLogger("finance_manager.api")
 
@@ -45,6 +53,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 
 api_prefix = settings.api_v1_prefix
 app.include_router(auth.router, prefix=api_prefix)
+app.include_router(commodities.router, prefix=api_prefix)
 app.include_router(locations.router, prefix=api_prefix)
 app.include_router(budgets.router, prefix=api_prefix)
 app.include_router(transactions.router, prefix=api_prefix)

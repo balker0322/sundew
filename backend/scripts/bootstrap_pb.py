@@ -23,9 +23,11 @@ single REST call is not supported by all PocketBase generations.
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -66,6 +68,24 @@ COLLECTIONS: list[dict[str, Any]] = [
         "createRule": '@request.auth.id != "" && @request.body.user = @request.auth.id',
         "updateRule": '@request.auth.id != "" && user = @request.auth.id',
         "deleteRule": '@request.auth.id != "" && user = @request.auth.id',
+    },
+    {
+        # Global, user-independent catalogue of the units money can be held in
+        # (ISO 4217 currencies plus a curated crypto set). Rows are seeded by
+        # this script; regular users may only read them.
+        "name": "commodities",
+        "type": "base",
+        "schema": [
+            {"name": "symbol", "type": "text", "required": True},
+            {"name": "name", "type": "text", "required": True},
+            {"name": "kind", "type": "select", "required": True, "options": {"values": ["currency", "crypto", "stock", "other"]}},
+            # Not required on purpose: PocketBase treats 0 as blank for a
+            # required number field, and zero-decimal currencies (JPY, KRW, ...)
+            # legitimately have precision 0.
+            {"name": "precision", "type": "number", "required": False},
+        ],
+        "listRule": '@request.auth.id != ""',
+        "viewRule": '@request.auth.id != ""',
     },
     {
         "name": "transactions",
@@ -459,6 +479,139 @@ def _normalise_non_internal_liquidity(client: httpx.Client, headers: dict[str, s
     )
 
 
+def _seed_commodities(client: httpx.Client, headers: dict[str, str]) -> None:
+    """Upsert the bundled commodity catalogue into the ``commodities`` collection.
+
+    The seed file (``commodities_seed.json``) is the source of truth for the
+    built-in currencies/crypto, so this creates missing symbols and refreshes
+    the name/kind/precision of existing ones. Idempotent and safe to re-run;
+    user-created commodities are never touched.
+    """
+    seed_path = Path(__file__).with_name("commodities_seed.json")
+    if not seed_path.exists():
+        _log("commodities seed file missing - skipping seed")
+        return
+    seed: list[dict[str, Any]] = json.loads(seed_path.read_text(encoding="utf-8"))
+    collection_map = _fetch_collection_map(client, headers.get("Authorization", ""))
+    if "commodities" not in collection_map:
+        _log("commodities collection missing - skipping seed")
+        return
+    collection_id = collection_map["commodities"]
+
+    existing: dict[str, dict[str, Any]] = {}
+    page = 1
+    while True:
+        response = client.get(
+            f"/api/collections/{collection_id}/records",
+            params={"perPage": 200, "page": page},
+            headers=headers,
+            timeout=REQUEST_TIMEOUT,
+        )
+        if response.status_code != 200:
+            break
+        items = response.json().get("items", [])
+        for item in items:
+            existing[item.get("symbol")] = item
+        if len(items) < 200:
+            break
+        page += 1
+
+    created = 0
+    refreshed = 0
+    for entry in seed:
+        current = existing.get(entry["symbol"])
+        if current is None:
+            response = client.post(
+                f"/api/collections/{collection_id}/records",
+                json=entry,
+                headers=headers,
+                timeout=REQUEST_TIMEOUT,
+            )
+            if response.status_code in (200, 201):
+                created += 1
+            else:
+                _log(f"commodities: could not create {entry['symbol']}: {response.status_code} {response.text}")
+            continue
+        if (
+            current.get("name") != entry["name"]
+            or current.get("kind") != entry["kind"]
+            or current.get("precision") != entry["precision"]
+        ):
+            response = client.patch(
+                f"/api/collections/{collection_id}/records/{current['id']}",
+                json={"name": entry["name"], "kind": entry["kind"], "precision": entry["precision"]},
+                headers=headers,
+                timeout=REQUEST_TIMEOUT,
+            )
+            if response.status_code in (200, 201):
+                refreshed += 1
+            else:
+                _log(f"commodities: could not refresh {entry['symbol']}: {response.status_code} {response.text}")
+    if created or refreshed:
+        _log(f"commodities: seeded {created} new, refreshed {refreshed}")
+
+
+def _relax_commodity_precision(client: httpx.Client, headers: dict[str, str]) -> None:
+    """Drop the ``required`` flag on ``commodities.precision``.
+
+    PocketBase rejects a required number field whose value is 0, so a
+    zero-decimal currency (JPY, KRW, ...) cannot be stored until the field is
+    optional. Idempotent.
+    """
+    collection_map = _fetch_collection_map(client, headers.get("Authorization", ""))
+    if "commodities" not in collection_map:
+        return
+    collection_id = collection_map["commodities"]
+    detail = client.get(f"/api/collections/{collection_id}", headers=headers, timeout=REQUEST_TIMEOUT)
+    if detail.status_code != 200 or "fields" not in detail.json():
+        return
+    payload = detail.json()
+    changed = False
+    for field in payload.get("fields", []):
+        if field.get("name") == "precision" and field.get("required"):
+            field["required"] = False
+            changed = True
+    if not changed:
+        return
+    response = client.patch(
+        f"/api/collections/{collection_id}", json=payload, headers=headers, timeout=REQUEST_TIMEOUT
+    )
+    if response.status_code in (200, 201):
+        _log("commodities: made 'precision' optional (allows 0)")
+    else:
+        _log(f"commodities: failed to relax 'precision': {response.status_code} {response.text}")
+
+
+def _ensure_base_currency_field(client: httpx.Client, headers: dict[str, str]) -> None:
+    """Add the ``base_currency`` text field to the ``users`` auth collection.
+
+    Missing values read back as the default (``USD``) in the gateway, so no
+    backfill is required; this only makes the field persistable.
+    """
+    collection_map = _fetch_collection_map(client, headers.get("Authorization", ""))
+    if "users" not in collection_map:
+        return
+    collection_id = collection_map["users"]
+    detail = client.get(f"/api/collections/{collection_id}", headers=headers, timeout=REQUEST_TIMEOUT)
+    if detail.status_code != 200 or "fields" not in detail.json():
+        _log("users collection is not using the modern fields API - skipping base currency sync")
+        return
+    payload = detail.json()
+    existing = {field.get("name") for field in payload.get("fields", [])}
+    if "base_currency" in existing:
+        return
+    payload["fields"] = payload.get("fields", []) + [
+        {"name": "base_currency", "type": "text", "required": False}
+    ]
+    response = client.patch(
+        f"/api/collections/{collection_id}", json=payload, headers=headers, timeout=REQUEST_TIMEOUT
+    )
+    if response.status_code in (200, 201):
+        _log("users: added missing field 'base_currency'")
+    else:
+        _log(f"users: failed to add 'base_currency': {response.status_code} {response.text}")
+
+
 def main() -> None:
     with httpx.Client(base_url=POCKETBASE_URL) as client:
         token = _ensure_superuser(client)
@@ -489,6 +642,9 @@ def main() -> None:
         if "liquid" in added.get("locations", []):
             _default_internal_locations_to_liquid(client, headers)
         _normalise_non_internal_liquidity(client, headers)
+        _ensure_base_currency_field(client, headers)
+        _relax_commodity_precision(client, headers)
+        _seed_commodities(client, headers)
         _log("done. collections ready.")
 
 

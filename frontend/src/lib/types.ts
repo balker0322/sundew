@@ -1,9 +1,22 @@
 export type LocationType = "internal" | "income" | "expense" | "system";
 
+export type CommodityKind = "currency" | "crypto" | "stock" | "other";
+
+export interface CommodityRecord {
+  id: string;
+  symbol: string;
+  name: string;
+  kind: CommodityKind;
+  precision: number;
+  created: string;
+  updated: string;
+}
+
 export interface AuthUser {
   id: string;
   email: string;
   username?: string | null;
+  base_currency: string;
   verified: boolean;
   created: string;
   updated: string;
@@ -174,6 +187,7 @@ export interface ImportResult {
 // ---- Account settings ------------------------------------------------------
 export interface ProfilePayload {
   username?: string | null;
+  base_currency?: string | null;
 }
 
 export interface PasswordChangePayload {

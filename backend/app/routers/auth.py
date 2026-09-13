@@ -59,6 +59,7 @@ def _to_auth_user(record: Any) -> AuthUserRead:
         id=_value(record, "id"),
         email=_value(record, "email"),
         username=_value(record, "username"),
+        base_currency=_value(record, "base_currency") or "USD",
         verified=bool(_value(record, "verified", False)),
         created=_as_datetime(_value(record, "created")),
         updated=_as_datetime(_value(record, "updated")),
@@ -157,6 +158,8 @@ def update_profile(
     data: dict[str, Any] = {}
     if payload.username is not None:
         data["username"] = payload.username
+    if payload.base_currency is not None:
+        data["base_currency"] = payload.base_currency
     if not data:
         return _to_auth_user(user.client.collection("users").get_one(user.user_id))
     try:

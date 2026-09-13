@@ -18,11 +18,19 @@ from fastapi import HTTPException, status
 from pocketbase import PocketBase
 from pocketbase.errors import ClientResponseError
 
-from app.models.domain import Budget, LedgerTransaction, Location, LocationType
+from app.models.domain import (
+    Budget,
+    Commodity,
+    CommodityKind,
+    LedgerTransaction,
+    Location,
+    LocationType,
+)
 from app.models.schemas import (
     BudgetCreate,
     BudgetRead,
     BudgetUpdate,
+    CommodityRead,
     CsvRowIssue,
     ExistingLocationPlan,
     ImportPreviewResponse,
@@ -56,6 +64,7 @@ from app.services.money_manager_io import (
 LOCATIONS_COLLECTION = "locations"
 BUDGETS_COLLECTION = "budgets"
 TRANSACTIONS_COLLECTION = "transactions"
+COMMODITIES_COLLECTION = "commodities"
 
 
 def _field(record: Any, name: str, default: Any = None) -> Any:
@@ -141,6 +150,28 @@ class LedgerService:
         )
 
     @staticmethod
+    def _commodity_read(record: Any) -> CommodityRead:
+        return CommodityRead(
+            id=_field(record, "id"),
+            symbol=_field(record, "symbol"),
+            name=_field(record, "name"),
+            kind=CommodityKind(_field(record, "kind")),
+            precision=int(_field(record, "precision", 2)),
+            created=_as_datetime(_field(record, "created")),
+            updated=_as_datetime(_field(record, "updated")),
+        )
+
+    @staticmethod
+    def _commodity_domain(record: Any) -> Commodity:
+        return Commodity(
+            id=_field(record, "id"),
+            symbol=_field(record, "symbol"),
+            name=_field(record, "name"),
+            kind=CommodityKind(_field(record, "kind")),
+            precision=int(_field(record, "precision", 2)),
+        )
+
+    @staticmethod
     def _transaction_read(record: Any) -> TransactionRead:
         return TransactionRead(
             id=_field(record, "id"),
@@ -192,6 +223,15 @@ class LedgerService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found")
         return record
 
+    def _fetch_global_collection(self, collection: str, order: str = "symbol") -> list[Any]:
+        """Fetch a user-independent collection (e.g. the commodity catalogue)."""
+        try:
+            return list(
+                self.client.collection(collection).get_full_list(query_params={"order": order})
+            )
+        except ClientResponseError as exc:
+            raise self._translate_error(exc) from exc
+
     @staticmethod
     def _translate_error(exc: ClientResponseError) -> HTTPException:
         if exc.status == 404:
@@ -201,6 +241,15 @@ class LedgerService:
         if exc.status in (401, 403):
             return HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session")
         return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"PocketBase error: {exc}")
+
+    # ------------------------------------------------------------------ #
+    # Commodities (global catalogue)
+    # ------------------------------------------------------------------ #
+    def list_commodities(self) -> list[CommodityRead]:
+        return [self._commodity_read(record) for record in self._fetch_global_collection(COMMODITIES_COLLECTION)]
+
+    def load_commodities(self) -> list[Commodity]:
+        return [self._commodity_domain(record) for record in self._fetch_global_collection(COMMODITIES_COLLECTION)]
 
     # ------------------------------------------------------------------ #
     # Locations

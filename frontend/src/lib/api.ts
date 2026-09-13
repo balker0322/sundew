@@ -7,6 +7,7 @@ import type {
   BudgetPayload,
   BudgetRecord,
   CashFlowSeries,
+  CommodityRecord,
   ImportPreview,
   ImportResult,
   LocationPayload,
@@ -132,6 +133,11 @@ export const api = {
   },
   changePassword(payload: PasswordChangePayload): Promise<AuthSession> {
     return request("/auth/change-password", json("POST", payload));
+  },
+
+  // ---- Commodities ---------------------------------------------------------
+  listCommodities(): Promise<CommodityRecord[]> {
+    return request("/commodities");
   },
 
   // ---- Locations -----------------------------------------------------------

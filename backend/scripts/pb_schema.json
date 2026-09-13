@@ -29,6 +29,18 @@
     "deleteRule": "@request.auth.id != \"\" && user = @request.auth.id"
   },
   {
+    "name": "commodities",
+    "type": "base",
+    "schema": [
+      { "name": "symbol", "type": "text", "required": true },
+      { "name": "name", "type": "text", "required": true },
+      { "name": "kind", "type": "select", "required": true, "options": { "values": ["currency", "crypto", "stock", "other"], "maxSelect": 1 } },
+      { "name": "precision", "type": "number", "required": false }
+    ],
+    "listRule": "@request.auth.id != \"\"",
+    "viewRule": "@request.auth.id != \"\""
+  },
+  {
     "name": "transactions",
     "type": "base",
     "schema": [

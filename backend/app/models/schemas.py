@@ -11,7 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-from app.models.domain import LocationType
+from app.models.domain import CommodityKind, LocationType
 
 
 def format_money(value: Decimal | float | str) -> str:
@@ -44,6 +44,15 @@ def clean_and_validate_name(value: str) -> str:
     return cleaned
 
 
+def clean_symbol(value: str) -> str:
+    """Normalise a commodity symbol to uppercase ASCII alphanumerics.
+
+    ``"usd"`` -> ``"USD"``, ``" btc "`` -> ``"BTC"``. Commodity symbols are
+    short by nature, so this only guards the canonical stored form.
+    """
+    return "".join(ch for ch in value.strip().upper() if ch.isascii() and ch.isalnum())
+
+
 # --------------------------------------------------------------------------- #
 # Auth
 # --------------------------------------------------------------------------- #
@@ -64,6 +73,7 @@ class AuthUserRead(BaseModel):
     id: str
     email: EmailStr
     username: str | None = None
+    base_currency: str = "USD"
     verified: bool = False
     created: datetime
     updated: datetime
@@ -78,6 +88,17 @@ class ProfileUpdateRequest(BaseModel):
     """Editable profile fields on the PocketBase users record."""
 
     username: str | None = Field(default=None, min_length=1, max_length=120)
+    base_currency: str | None = Field(default=None, min_length=1, max_length=12)
+
+    @field_validator("base_currency")
+    @classmethod
+    def clean_base_currency(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = clean_symbol(value)
+        if not cleaned:
+            raise ValueError("Base currency must contain letters or digits")
+        return cleaned
 
 
 class PasswordChangeRequest(BaseModel):
@@ -104,6 +125,21 @@ class ApiTokenIssued(ApiTokenRead):
     """Response after token creation; ``token`` is shown exactly once."""
 
     token: str
+
+
+# --------------------------------------------------------------------------- #
+# Commodities
+# --------------------------------------------------------------------------- #
+class CommodityRead(BaseModel):
+    """A unit money can be held in (fiat currency, crypto, security)."""
+
+    id: str
+    symbol: str
+    name: str
+    kind: CommodityKind
+    precision: int
+    created: datetime
+    updated: datetime
 
 
 # --------------------------------------------------------------------------- #

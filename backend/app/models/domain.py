@@ -33,6 +33,32 @@ class LocationType(str, Enum):
     SYSTEM = "system"
 
 
+class CommodityKind(str, Enum):
+    """The broad class a commodity belongs to (for grouping / formatting)."""
+
+    CURRENCY = "currency"
+    CRYPTO = "crypto"
+    STOCK = "stock"
+    OTHER = "other"
+
+
+@dataclass(frozen=True)
+class Commodity:
+    """A unit money can be held in: a fiat currency, crypto, or a security.
+
+    ``precision`` is the number of decimal places the unit is quoted to
+    (``2`` for USD, ``0`` for JPY, ``8`` for BTC). Commodities are global
+    (not owned by a user) and form the third axis of the ledger, alongside
+    locations and budgets.
+    """
+
+    id: str
+    symbol: str
+    name: str
+    kind: CommodityKind
+    precision: int
+
+
 @dataclass(frozen=True)
 class Location:
     """A real account or a system money flow node.
