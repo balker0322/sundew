@@ -82,11 +82,14 @@ describe("api client", () => {
     await expect(
       api.createTransaction({
         transaction_date: "2026-09-01T00:00:00.000Z",
-        amount: "5.00",
         source_location: "a",
         source_budget: "b",
+        source_commodity: null,
+        source_amount: "5.00",
         destination_location: "c",
         destination_budget: "d",
+        destination_commodity: null,
+        destination_amount: "5.00",
       }),
     ).rejects.toMatchObject({ name: "ApiError", status: 400, message: "Unknown ledger node(s)" });
   });
@@ -128,13 +131,13 @@ describe("api client", () => {
     fetchMock.mockResolvedValue(jsonResponse(200, updated));
 
     await expect(
-      api.updateTransaction("tx-1", { amount: "99.00", description: "corrected" }),
+      api.updateTransaction("tx-1", { source_amount: "99.00", description: "corrected" }),
     ).resolves.toEqual(updated);
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`${API_BASE_URL}/transactions/tx-1`);
     expect(init.method).toBe("PATCH");
-    expect(JSON.parse(String(init.body))).toEqual({ amount: "99.00", description: "corrected" });
+    expect(JSON.parse(String(init.body))).toEqual({ source_amount: "99.00", description: "corrected" });
   });
 
   it("clears the stored session", () => {

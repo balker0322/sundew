@@ -72,11 +72,15 @@ def test_create_trade_writes_commodity_and_cash_legs(api_client: TestClient, pb)
         (line for line in pb.collection("journal").store if line["entry"] == body["id"]),
         key=lambda line: line["sequence"],
     )
-    assert lines[0]["qty"] == "2" and lines[0]["commodity"] == "c-nvda"
-    assert Decimal(lines[1]["qty"]) == Decimal(-500) and lines[1]["commodity"] == "c-usd"
+    assert Decimal(lines[0]["qty"]) == Decimal(-500) and lines[0]["commodity"] == "c-usd"
+    assert lines[1]["qty"] == "2" and lines[1]["commodity"] == "c-nvda"
 
-    # Trades are excluded from the base-currency movement view.
-    assert body["id"] not in {tx["id"] for tx in api_client.get("/api/v1/transactions").json()}
+    # Trades are entries too, so they surface in the general entries list with
+    # a commodity on each side.
+    listed = {tx["id"]: tx for tx in api_client.get("/api/v1/transactions").json()}
+    assert body["id"] in listed
+    assert listed[body["id"]]["source_commodity"] == "c-usd"
+    assert listed[body["id"]]["destination_commodity"] == "c-nvda"
 
 
 def test_trade_holdings_and_valuation(api_client: TestClient, pb) -> None:

@@ -125,6 +125,10 @@ export default function TransactionsPage(): JSX.Element {
 
   const nameByLocationId = useMemo(() => new Map(locations.map((location) => [location.id, location])), [locations]);
   const nameByBudgetId = useMemo(() => new Map(budgets.map((budget) => [budget.id, budget])), [budgets]);
+  const symbolByCommodityId = useMemo(
+    () => new Map(commodities.map((commodity) => [commodity.id, commodity.symbol])),
+    [commodities],
+  );
 
   const locationFilterOptions = useMemo(() => {
     const ids = referencedLocationIds(transactions);
@@ -200,7 +204,7 @@ export default function TransactionsPage(): JSX.Element {
   };
 
   const removeTransaction = async (transaction: TransactionRecord) => {
-    if (!window.confirm("Delete this movement? This cannot be undone.")) return;
+    if (!window.confirm("Delete this entry? This cannot be undone.")) return;
     try {
       await api.deleteTransaction(transaction.id);
       setTransactions((current) => current.filter((entry) => entry.id !== transaction.id));
@@ -211,7 +215,7 @@ export default function TransactionsPage(): JSX.Element {
         return next;
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete movement");
+      setError(err instanceof Error ? err.message : "Failed to delete entry");
     }
   };
 
@@ -248,7 +252,7 @@ export default function TransactionsPage(): JSX.Element {
     const ids = [...selectedIds];
     if (ids.length === 0) return;
     if (
-      !window.confirm(`Delete ${ids.length} selected movement${ids.length === 1 ? "" : "s"}? This cannot be undone.`)
+      !window.confirm(`Delete ${ids.length} selected entr${ids.length === 1 ? "y" : "ies"}? This cannot be undone.`)
     ) {
       return;
     }
@@ -260,7 +264,7 @@ export default function TransactionsPage(): JSX.Element {
       setTransactions((current) => current.filter((transaction) => !removed.has(transaction.id)));
       setSelectedIds(new Set());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete selected movements");
+      setError(err instanceof Error ? err.message : "Failed to delete selected entries");
       await load();
     } finally {
       setDeletingSelected(false);
@@ -273,7 +277,7 @@ export default function TransactionsPage(): JSX.Element {
     try {
       downloadCsv(await api.exportTransactionsCsv());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to export movements");
+      setError(err instanceof Error ? err.message : "Failed to export entries");
     } finally {
       setExporting(false);
     }
@@ -294,13 +298,13 @@ export default function TransactionsPage(): JSX.Element {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Transactions</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">Atomic double-entry movements</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Double-entry ledger entries</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" onClick={() => void exportCsv()} loading={exporting} title="Download all movements as a CSV file">
+          <Button variant="secondary" onClick={() => void exportCsv()} loading={exporting} title="Download all entries as a CSV file">
             Export CSV
           </Button>
-          <Button variant="secondary" onClick={() => setImportVariant("csv")} title="Import movements from a CSV file">
+          <Button variant="secondary" onClick={() => setImportVariant("csv")} title="Import entries from a CSV file">
             Import CSV
           </Button>
           <Button
@@ -311,7 +315,7 @@ export default function TransactionsPage(): JSX.Element {
             Import Money Manager
           </Button>
           <Button onClick={() => setModalOpen(true)} disabled={!canOpenForm} title={canOpenForm ? undefined : "Create a location and a budget first"}>
-            Record movement
+            Add entry
           </Button>
         </div>
       </div>
@@ -319,7 +323,7 @@ export default function TransactionsPage(): JSX.Element {
       {!canOpenForm ? (
         <Card>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Movements require at least one internal location and one budget.{" "}
+            Entries require at least one internal location and one budget.{" "}
             {locations.length === 0 ? (
               <a href="/locations" className="font-medium text-indigo-600 dark:text-indigo-400">
                 Create a location
@@ -340,7 +344,7 @@ export default function TransactionsPage(): JSX.Element {
 
       {transactions.length === 0 ? (
         <Card>
-          <p className="py-12 text-center text-sm text-slate-400 dark:text-slate-500">No movements recorded yet.</p>
+          <p className="py-12 text-center text-sm text-slate-400 dark:text-slate-500">No entries recorded yet.</p>
         </Card>
       ) : (
         <>
@@ -348,12 +352,12 @@ export default function TransactionsPage(): JSX.Element {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">Filters</h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">Narrow the list to the movements you care about.</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Narrow the list to the entries you care about.</p>
               </div>
               <div className="flex items-center gap-3">
                 {pageInfo.total !== transactions.length ? (
                   <span className="text-xs text-slate-500 dark:text-slate-400">
-                    Showing {pageInfo.total} of {transactions.length} movements
+                    Showing {pageInfo.total} of {transactions.length} entries
                   </span>
                 ) : null}
                 {hasActiveFilters ? (
@@ -440,7 +444,7 @@ export default function TransactionsPage(): JSX.Element {
           <Card className="p-0">
             {pageInfo.rows.length === 0 ? (
               <div className="px-5 py-16 text-center">
-                <p className="text-sm font-medium text-slate-600 dark:text-slate-400">No movements match your filters.</p>
+                <p className="text-sm font-medium text-slate-600 dark:text-slate-400">No entries match your filters.</p>
                 {hasActiveFilters ? (
                   <Button variant="secondary" size="sm" className="mt-4" onClick={clearFilters}>
                     Clear filters
@@ -503,7 +507,7 @@ export default function TransactionsPage(): JSX.Element {
                             checked={allOnPageSelected}
                             indeterminate={selectedOnPageCount > 0 && !allOnPageSelected}
                             onChange={toggleAllOnPage}
-                            aria-label="Select all movements on this page"
+                            aria-label="Select all entries on this page"
                           />
                         </th>
                         <th className="px-5 py-3 font-medium">Date</th>
@@ -534,7 +538,7 @@ export default function TransactionsPage(): JSX.Element {
                               <IndeterminateCheckbox
                                 checked={selected}
                                 onChange={() => toggleSelected(transaction.id)}
-                                aria-label={`Select movement on ${formatDate(transaction.transaction_date)}`}
+                                aria-label={`Select entry on ${formatDate(transaction.transaction_date)}`}
                               />
                             </td>
                             <td className="whitespace-nowrap px-5 py-3 text-slate-600 dark:text-slate-400">
@@ -568,21 +572,35 @@ export default function TransactionsPage(): JSX.Element {
                                     : "text-slate-700 dark:text-slate-300",
                               )}
                             >
-                              {formatMoney(transaction.amount)}
+                              {(() => {
+                                const sourceSymbol = transaction.source_commodity
+                                  ? symbolByCommodityId.get(transaction.source_commodity)
+                                  : undefined;
+                                const destinationSymbol = transaction.destination_commodity
+                                  ? symbolByCommodityId.get(transaction.destination_commodity)
+                                  : undefined;
+                                if (!sourceSymbol && !destinationSymbol) {
+                                  return formatMoney(transaction.amount);
+                                }
+                                if (sourceSymbol === destinationSymbol) {
+                                  return `${transaction.destination_amount} ${sourceSymbol ?? ""}`.trim();
+                                }
+                                return `${transaction.source_amount} ${sourceSymbol ?? ""} → ${transaction.destination_amount} ${destinationSymbol ?? ""}`.trim();
+                              })()}
                             </td>
                             <td className="whitespace-nowrap px-5 py-3 text-right">
                               <div className="inline-flex items-center justify-end gap-3">
                                 <button
                                   className="text-xs font-medium text-slate-500 dark:text-slate-400 transition hover:text-indigo-600 dark:hover:text-indigo-400"
                                   onClick={() => setEditingTransaction(transaction)}
-                                  title="Edit this movement"
+                                  title="Edit this entry"
                                 >
                                   Edit
                                 </button>
                                 <button
                                   className="text-xs font-medium text-rose-500 transition hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300"
                                   onClick={() => void removeTransaction(transaction)}
-                                  title="Delete this movement"
+                                  title="Delete this entry"
                                 >
                                   Delete
                                 </button>
@@ -626,6 +644,8 @@ export default function TransactionsPage(): JSX.Element {
         <TransactionForm
           locations={locations}
           budgets={budgets}
+          commodities={commodities}
+          baseCurrency={user?.base_currency ?? "USD"}
           onCreated={() => void load()}
           onClose={() => setModalOpen(false)}
         />
@@ -636,6 +656,8 @@ export default function TransactionsPage(): JSX.Element {
           key={editingTransaction.id}
           locations={locations}
           budgets={budgets}
+          commodities={commodities}
+          baseCurrency={user?.base_currency ?? "USD"}
           transaction={editingTransaction}
           onCreated={() => undefined}
           onUpdated={() => void load()}

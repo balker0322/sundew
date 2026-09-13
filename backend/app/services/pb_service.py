@@ -247,8 +247,12 @@ class LedgerService:
             amount=format_money(amount),
             source_location=_field(source, "location"),
             source_budget=_field(source, "budget"),
+            source_commodity=_field(source, "commodity"),
+            source_amount=format_quantity(amount),
             destination_location=_field(destination, "location"),
             destination_budget=_field(destination, "budget"),
+            destination_commodity=_field(destination, "commodity"),
+            destination_amount=format_quantity(_field(destination, "qty", "0")),
             description=_field(entry, "note"),
             created=_as_datetime(_field(entry, "created")),
             updated=_as_datetime(_field(entry, "updated")),
@@ -580,12 +584,17 @@ class LedgerService:
     # ------------------------------------------------------------------ #
     # Transactions (movements stored as an entry + two journal lines)
     # ------------------------------------------------------------------ #
-    def _entry_lines(self) -> tuple[list[Any], dict[str, list[Any]]]:
-        """Movement entries (base-currency, two postings) and their lines."""
+    def _all_entry_lines(self) -> tuple[list[Any], dict[str, list[Any]]]:
+        """Every entry (any shape) and its lines, ordered newest-first."""
         entries = self._fetch_collection(ENTRIES_COLLECTION, "-date")
         by_entry: dict[str, list[Any]] = defaultdict(list)
         for line in self._fetch_collection(JOURNAL_COLLECTION, "sequence"):
             by_entry[_field(line, "entry")].append(line)
+        return entries, by_entry
+
+    def _entry_lines(self) -> tuple[list[Any], dict[str, list[Any]]]:
+        """Movement entries (base-currency, two postings) and their lines."""
+        entries, by_entry = self._all_entry_lines()
         movements = [entry for entry in entries if _is_movement(by_entry.get(_field(entry, "id"), []))]
         return movements, by_entry
 
@@ -599,7 +608,7 @@ class LedgerService:
         return sorted(lines, key=lambda line: _field(line, "sequence") or 0)
 
     def list_transactions(self) -> list[TransactionRead]:
-        entries, by_entry = self._entry_lines()
+        entries, by_entry = self._all_entry_lines()
         return [self._transaction_read(entry, by_entry.get(_field(entry, "id"), [])) for entry in entries]
 
     def load_transactions(self) -> list[LedgerTransaction]:
@@ -612,37 +621,13 @@ class LedgerService:
         entry = self._fetch_one(ENTRIES_COLLECTION, transaction_id)
         return self._transaction_read(entry, self._lines_for(transaction_id))
 
-    def _write_movement_lines(
-        self,
-        entry_id: str,
-        commodity_id: str | None,
-        amount: Decimal,
-        source_location: str,
-        source_budget: str,
-        destination_location: str,
-        destination_budget: str,
-    ) -> None:
-        """Persist the two ordered journal lines that make up a movement.
+    def _write_entry_lines(self, entry_id: str, lines: list[dict[str, Any]]) -> None:
+        """Persist the ordered journal lines that make up an entry.
 
-        Both legs carry the same (explicit) commodity; ``commodity_id`` is the
-        base commodity for ordinary movements or the import's source commodity.
+        Each line carries its own location, budget, commodity and signed
+        quantity, so a movement (two same-commodity legs) and a trade (two
+        different-commodity legs) are written the same way.
         """
-        lines = [
-            {
-                "sequence": 1,
-                "location": source_location,
-                "budget": source_budget,
-                "commodity": commodity_id,
-                "qty": format(-amount, "f"),
-            },
-            {
-                "sequence": 2,
-                "location": destination_location,
-                "budget": destination_budget,
-                "commodity": commodity_id,
-                "qty": format(amount, "f"),
-            },
-        ]
         for line in lines:
             self.client.collection(JOURNAL_COLLECTION).create(
                 {"user": self.user_id, "entry": entry_id, **line}
@@ -658,12 +643,16 @@ class LedgerService:
         source_budget: str,
         destination_location: str,
         destination_budget: str,
+        source_commodity: str | None = None,
+        destination_commodity: str | None = None,
     ) -> None:
         """
         Enforce double-entry integrity rules before a transaction is persisted.
 
         Every referenced node must exist and belong to the authenticated user,
-        and every financial movement must touch the internal economy.
+        and every financial movement must touch the internal economy. The two
+        sides may share a location/budget only when they differ in commodity
+        (e.g. buying crypto inside the same account).
         """
         locations = {location.id: location for location in self.load_locations()}
         budgets = {budget.id: budget for budget in self.load_budgets()}
@@ -691,18 +680,72 @@ class LedgerService:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="A financial movement must involve at least one internal location",
             )
-        if source.id == destination.id and source_budget == destination_budget:
+        if (
+            source.id == destination.id
+            and source_budget == destination_budget
+            and (source_commodity or None) == (destination_commodity or None)
+        ):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Source and destination must differ in at least one dimension",
             )
 
+    def _entry_sides(
+        self,
+        source_amount: Decimal | None,
+        destination_amount: Decimal | None,
+        source_commodity: str | None,
+        destination_commodity: str | None,
+        fallback_amount: Decimal | None = None,
+        fallback_commodity: str | None = None,
+    ) -> tuple[Decimal, Decimal, Commodity | None, Commodity | None]:
+        """Normalise a two-sided entry's amounts and commodities.
+
+        Missing side amounts fall back to ``fallback_amount`` (the importer's
+        single value) and missing commodities to ``fallback_commodity`` then the
+        user's base. Amounts are magnitudes; the source is stored negated.
+        """
+        source_value = source_amount if source_amount is not None else fallback_amount
+        destination_value = destination_amount if destination_amount is not None else fallback_amount
+        if source_value is None or destination_value is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Both source and destination amounts are required",
+            )
+        source_commodity = self._resolve_commodity(
+            source_commodity if source_commodity is not None else fallback_commodity
+        )
+        destination_commodity = self._resolve_commodity(
+            destination_commodity if destination_commodity is not None else fallback_commodity
+        )
+        if (
+            source_commodity is not None
+            and destination_commodity is not None
+            and source_commodity.id == destination_commodity.id
+            and source_value != destination_value
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="A same-commodity entry must balance: source and destination amounts must match",
+            )
+        return source_value, destination_value, source_commodity, destination_commodity
+
     def create_transaction(self, payload: TransactionCreate) -> TransactionRead:
+        source_amount, destination_amount, source_commodity, destination_commodity = self._entry_sides(
+            payload.source_amount,
+            payload.destination_amount,
+            payload.source_commodity,
+            payload.destination_commodity,
+            payload.amount,
+            payload.commodity,
+        )
         self.validate_ledger_nodes(
             source_location=payload.source_location,
             source_budget=payload.source_budget,
             destination_location=payload.destination_location,
             destination_budget=payload.destination_budget,
+            source_commodity=source_commodity.id if source_commodity else None,
+            destination_commodity=destination_commodity.id if destination_commodity else None,
         )
         entry_data: dict[str, Any] = {
             "user": self.user_id,
@@ -710,18 +753,27 @@ class LedgerService:
         }
         if payload.description:
             entry_data["note"] = payload.description
-        commodity = self._resolve_commodity(payload.commodity)
         try:
             entry = self.client.collection(ENTRIES_COLLECTION).create(entry_data)
             entry_id = _field(entry, "id")
-            self._write_movement_lines(
+            self._write_entry_lines(
                 entry_id,
-                commodity.id if commodity else None,
-                payload.amount,
-                payload.source_location,
-                payload.source_budget,
-                payload.destination_location,
-                payload.destination_budget,
+                [
+                    {
+                        "sequence": 1,
+                        "location": payload.source_location,
+                        "budget": payload.source_budget,
+                        "commodity": source_commodity.id if source_commodity else None,
+                        "qty": format(-source_amount, "f"),
+                    },
+                    {
+                        "sequence": 2,
+                        "location": payload.destination_location,
+                        "budget": payload.destination_budget,
+                        "commodity": destination_commodity.id if destination_commodity else None,
+                        "qty": format(destination_amount, "f"),
+                    },
+                ],
             )
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
@@ -729,19 +781,47 @@ class LedgerService:
 
     def update_transaction(self, transaction_id: str, payload: TransactionUpdate) -> TransactionRead:
         entry = self._fetch_one(ENTRIES_COLLECTION, transaction_id)
-        _, amount, source, destination = self._movement(entry, self._lines_for(transaction_id))
+        _, source_amount, source, destination = self._movement(entry, self._lines_for(transaction_id))
+        destination_amount = Decimal(str(_field(destination, "qty", "0")))
 
         next_source_location = payload.source_location or _field(source, "location")
         next_source_budget = payload.source_budget or _field(source, "budget")
         next_destination_location = payload.destination_location or _field(destination, "location")
         next_destination_budget = payload.destination_budget or _field(destination, "budget")
-        next_amount = payload.amount if payload.amount is not None else amount
+
+        next_source_amount = payload.source_amount
+        if next_source_amount is None:
+            next_source_amount = payload.amount if payload.amount is not None else source_amount
+        next_destination_amount = payload.destination_amount
+        if next_destination_amount is None:
+            next_destination_amount = payload.amount if payload.amount is not None else destination_amount
+
+        source_value = payload.source_commodity if payload.source_commodity is not None else payload.commodity
+        destination_value = payload.destination_commodity if payload.destination_commodity is not None else payload.commodity
+        source_commodity = self._resolve_commodity(
+            source_value if source_value is not None else _field(source, "commodity")
+        )
+        destination_commodity = self._resolve_commodity(
+            destination_value if destination_value is not None else _field(destination, "commodity")
+        )
+        if (
+            source_commodity is not None
+            and destination_commodity is not None
+            and source_commodity.id == destination_commodity.id
+            and next_source_amount != next_destination_amount
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="A same-commodity entry must balance: source and destination amounts must match",
+            )
 
         self.validate_ledger_nodes(
             source_location=next_source_location,
             source_budget=next_source_budget,
             destination_location=next_destination_location,
             destination_budget=next_destination_budget,
+            source_commodity=source_commodity.id if source_commodity else None,
+            destination_commodity=destination_commodity.id if destination_commodity else None,
         )
 
         entry_data: dict[str, Any] = {}
@@ -754,14 +834,24 @@ class LedgerService:
             if entry_data:
                 entry = self.client.collection(ENTRIES_COLLECTION).update(transaction_id, entry_data)
             self._delete_lines(transaction_id)
-            self._write_movement_lines(
+            self._write_entry_lines(
                 transaction_id,
-                _field(source, "commodity"),
-                next_amount,
-                next_source_location,
-                next_source_budget,
-                next_destination_location,
-                next_destination_budget,
+                [
+                    {
+                        "sequence": 1,
+                        "location": next_source_location,
+                        "budget": next_source_budget,
+                        "commodity": source_commodity.id if source_commodity else None,
+                        "qty": format(-next_source_amount, "f"),
+                    },
+                    {
+                        "sequence": 2,
+                        "location": next_destination_location,
+                        "budget": next_destination_budget,
+                        "commodity": destination_commodity.id if destination_commodity else None,
+                        "qty": format(next_destination_amount, "f"),
+                    },
+                ],
             )
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
@@ -859,26 +949,25 @@ class LedgerService:
         try:
             entry = self.client.collection(ENTRIES_COLLECTION).create(entry_data)
             entry_id = _field(entry, "id")
-            lines = [
-                {
-                    "sequence": 1,
-                    "location": payload.location,
-                    "budget": payload.budget,
-                    "commodity": payload.commodity,
-                    "qty": format(commodity_qty, "f"),
-                },
-                {
-                    "sequence": 2,
-                    "location": payload.location,
-                    "budget": payload.budget,
-                    "commodity": self._base_commodity_id(),
-                    "qty": format(base_qty, "f"),
-                },
-            ]
-            for line in lines:
-                self.client.collection(JOURNAL_COLLECTION).create(
-                    {"user": self.user_id, "entry": entry_id, **line}
-                )
+            cash_leg = {
+                "location": payload.location,
+                "budget": payload.budget,
+                "commodity": self._base_commodity_id(),
+                "qty": format(base_qty, "f"),
+            }
+            commodity_leg = {
+                "location": payload.location,
+                "budget": payload.budget,
+                "commodity": payload.commodity,
+                "qty": format(commodity_qty, "f"),
+            }
+            # Source (sequence 1) is the leg leaving the account: cash on a buy,
+            # the commodity on a sell. The destination (sequence 2) is received.
+            ordered = [cash_leg, commodity_leg] if payload.side == TradeSide.BUY else [commodity_leg, cash_leg]
+            self._write_entry_lines(
+                entry_id,
+                [{**line, "sequence": index} for index, line in enumerate(ordered, start=1)],
+            )
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
 

@@ -362,14 +362,26 @@ class BudgetRead(BaseModel):
 # Transactions
 # --------------------------------------------------------------------------- #
 class TransactionCreate(BaseModel):
+    """A general two-sided entry.
+
+    Each side carries its own location, budget, commodity and magnitude. The
+    magnitudes are positive values: the source line is stored negated and the
+    destination stored as-is. ``amount``/``commodity`` remain as a single-sided
+    fallback used by the importers (both sides share them).
+    """
+
     transaction_date: datetime
-    amount: Decimal
     source_location: str
     source_budget: str
     destination_location: str
     destination_budget: str
     description: str | None = Field(default=None, max_length=500)
-    # Commodity id or symbol; omitted means the user's base commodity.
+    source_commodity: str | None = Field(default=None, max_length=64)
+    destination_commodity: str | None = Field(default=None, max_length=64)
+    source_amount: Decimal | None = None
+    destination_amount: Decimal | None = None
+    # Legacy/import single-sided fallbacks.
+    amount: Decimal | None = None
     commodity: str | None = Field(default=None, max_length=64)
 
     @field_validator("amount")
@@ -382,12 +394,17 @@ class TransactionCreate(BaseModel):
 
 class TransactionUpdate(BaseModel):
     transaction_date: datetime | None = None
-    amount: Decimal | None = None
     source_location: str | None = None
     source_budget: str | None = None
+    source_commodity: str | None = Field(default=None, max_length=64)
+    source_amount: Decimal | None = None
     destination_location: str | None = None
     destination_budget: str | None = None
+    destination_commodity: str | None = Field(default=None, max_length=64)
+    destination_amount: Decimal | None = None
     description: str | None = Field(default=None, max_length=500)
+    amount: Decimal | None = None
+    commodity: str | None = Field(default=None, max_length=64)
 
     @field_validator("amount")
     @classmethod
@@ -403,8 +420,12 @@ class TransactionRead(BaseModel):
     amount: str
     source_location: str
     source_budget: str
+    source_commodity: str | None = None
+    source_amount: str
     destination_location: str
     destination_budget: str
+    destination_commodity: str | None = None
+    destination_amount: str
     description: str | None = None
     created: datetime
     updated: datetime

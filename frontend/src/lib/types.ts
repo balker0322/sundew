@@ -130,8 +130,12 @@ export interface TransactionRecord {
   amount: string;
   source_location: string;
   source_budget: string;
+  source_commodity: string | null;
+  source_amount: string;
   destination_location: string;
   destination_budget: string;
+  destination_commodity: string | null;
+  destination_amount: string;
   description: string | null;
   created: string;
   updated: string;
@@ -213,11 +217,14 @@ export interface BudgetPayload {
 
 export interface TransactionPayload {
   transaction_date: string;
-  amount: string;
   source_location: string;
   source_budget: string;
+  source_commodity: string | null;
+  source_amount: string;
   destination_location: string;
   destination_budget: string;
+  destination_commodity: string | null;
+  destination_amount: string;
   description?: string | null;
 }
 

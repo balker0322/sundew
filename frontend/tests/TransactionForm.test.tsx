@@ -29,8 +29,12 @@ const transaction = (overrides: Partial<TransactionRecord> = {}): TransactionRec
   amount: "12.34",
   source_location: "internal-1",
   source_budget: "bud-1",
+  source_commodity: null,
+  source_amount: "12.34",
   destination_location: "expense-1",
   destination_budget: "bud-1",
+  destination_commodity: null,
+  destination_amount: "12.34",
   description: "coffee",
   created: "2026-09-01T04:00:00.000Z",
   updated: "2026-09-01T04:00:00.000Z",
@@ -40,13 +44,13 @@ const transaction = (overrides: Partial<TransactionRecord> = {}): TransactionRec
 describe("TransactionForm", () => {
   it("requires all four ledger nodes when none exist yet", () => {
     render(<TransactionForm locations={[]} budgets={[]} onCreated={vi.fn()} onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: /save movement/i }));
+    fireEvent.click(screen.getByRole("button", { name: /save entry/i }));
     expect(
       screen.getByText("All four ledger nodes (source/destination location & budget) are required."),
     ).toBeInTheDocument();
   });
 
-  it("requires a non-zero amount when nodes are configured", () => {
+  it("requires positive quantities when nodes are configured", () => {
     const locations = [
       location("internal-1", "Checking", "internal"),
       location("income-1", "Salary", "income"),
@@ -57,11 +61,11 @@ describe("TransactionForm", () => {
     render(
       <TransactionForm locations={locations} budgets={budgets} onCreated={vi.fn()} onClose={vi.fn()} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /save movement/i }));
-    expect(screen.getByText("Enter a non-zero amount (positive or negative).")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /save entry/i }));
+    expect(screen.getByText("Enter a positive source quantity.")).toBeInTheDocument();
   });
 
-  it("creates a double-entry expense movement on submit", async () => {
+  it("creates a general entry with both sides on submit", async () => {
     const locations = [
       location("internal-1", "Checking", "internal"),
       location("income-1", "Salary", "income"),
@@ -77,17 +81,19 @@ describe("TransactionForm", () => {
       <TransactionForm locations={locations} budgets={budgets} onCreated={onCreated} onClose={onClose} />,
     );
 
-    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "12.34" } });
-    fireEvent.change(screen.getByLabelText("Description (optional)"), { target: { value: "coffee" } });
-    fireEvent.click(screen.getByRole("button", { name: /save movement/i }));
+    fireEvent.change(screen.getByLabelText(/source quantity/i), { target: { value: "12.34" } });
+    fireEvent.change(screen.getByLabelText(/destination quantity/i), { target: { value: "12.34" } });
+    fireEvent.change(screen.getByLabelText("Note (optional)"), { target: { value: "coffee" } });
+    fireEvent.click(screen.getByRole("button", { name: /save entry/i }));
 
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(created));
     expect(onClose).toHaveBeenCalled();
     expect(createSpy).toHaveBeenCalledWith(
       expect.objectContaining({
-        amount: "12.34",
+        source_amount: "12.34",
         source_location: "internal-1",
         source_budget: "bud-1",
+        destination_amount: "12.34",
         destination_location: "expense-1",
         destination_budget: "bud-1",
         description: "coffee",
@@ -121,7 +127,7 @@ describe("TransactionForm", () => {
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
-  it("pre-fills fields and updates an existing transaction on submit", async () => {
+  it("pre-fills fields and updates an existing entry on submit", async () => {
     const locations = [
       location("internal-1", "Checking", "internal"),
       location("income-1", "Salary", "income"),
@@ -129,7 +135,7 @@ describe("TransactionForm", () => {
     ];
     const budgets = [budget("bud-1", "Available")];
     const existing = transaction();
-    const updated: TransactionRecord = { ...existing, amount: "9.99", description: "lunch" };
+    const updated: TransactionRecord = { ...existing, source_amount: "9.99", destination_amount: "9.99", description: "lunch" };
     const updateSpy = vi.spyOn(api, "updateTransaction").mockResolvedValue(updated);
     const onUpdated = vi.fn();
     const onClose = vi.fn();
@@ -145,14 +151,16 @@ describe("TransactionForm", () => {
       />,
     );
 
-    expect(screen.getByRole("heading", { name: /edit movement/i })).toBeInTheDocument();
-    expect(screen.getByLabelText("Amount")).toHaveValue(12.34);
+    expect(screen.getByRole("heading", { name: /edit entry/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/source quantity/i)).toHaveValue(12.34);
+    expect(screen.getByLabelText(/destination quantity/i)).toHaveValue(12.34);
     expect(screen.getByLabelText("Source location")).toHaveValue("internal-1");
     expect(screen.getByLabelText("Destination location")).toHaveValue("expense-1");
-    expect(screen.getByLabelText("Description (optional)")).toHaveValue("coffee");
+    expect(screen.getByLabelText("Note (optional)")).toHaveValue("coffee");
 
-    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "9.99" } });
-    fireEvent.change(screen.getByLabelText("Description (optional)"), { target: { value: "lunch" } });
+    fireEvent.change(screen.getByLabelText(/source quantity/i), { target: { value: "9.99" } });
+    fireEvent.change(screen.getByLabelText(/destination quantity/i), { target: { value: "9.99" } });
+    fireEvent.change(screen.getByLabelText("Note (optional)"), { target: { value: "lunch" } });
     fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
 
     await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(updated));
@@ -160,7 +168,8 @@ describe("TransactionForm", () => {
     expect(updateSpy).toHaveBeenCalledWith(
       "tx-1",
       expect.objectContaining({
-        amount: "9.99",
+        source_amount: "9.99",
+        destination_amount: "9.99",
         description: "lunch",
         source_location: "internal-1",
         source_budget: "bud-1",
