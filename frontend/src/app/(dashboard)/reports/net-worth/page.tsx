@@ -21,7 +21,7 @@ import {
   type DashboardRange,
 } from "@/lib/dashboard";
 import { buildCategoryTree, expenseTransactions } from "@/lib/expenseReport";
-import { averageOfLast, budgetExpenseTrend, cashFlowTrend, monthlyExpenseByBudget, rollingValuePoints, runwayMonths } from "@/lib/networthReport";
+import { averageOfLast, budgetExpenseTrend, cashFlowTrend, monthlyExpenseByBudget, orderBudgetOptions, rollingValuePoints, runwayMonths } from "@/lib/networthReport";
 import type {
   AnalyticsOverview,
   BudgetRecord,
@@ -106,11 +106,12 @@ export default function NetWorthReportPage(): JSX.Element {
     [transactions, locationById, budgetById],
   );
   const topLevelBudgets = useMemo(
-    () =>
-      budgets
-        .filter((budget) => !budget.parent || !budgetById.has(budget.parent))
-        .sort((a, b) => a.name.localeCompare(b.name)),
+    () => budgets.filter((budget) => !budget.parent || !budgetById.has(budget.parent)),
     [budgets, budgetById],
+  );
+  const budgetOptions = useMemo(
+    () => orderBudgetOptions(topLevelBudgets, expenseIndex.byBudget, windowBuckets.map((bucket) => bucket.period)),
+    [topLevelBudgets, expenseIndex, windowBuckets],
   );
   const expenseTrend = useMemo(() => {
     const periods = cashflow.map((bucket) => bucket.period);
@@ -368,9 +369,19 @@ export default function NetWorthReportPage(): JSX.Element {
                   className="w-40"
                 >
                   <option value="all">All budgets</option>
-                  {topLevelBudgets.map((budget) => (
-                    <option key={budget.id} value={budget.id}>
-                      {budget.name}
+                  {budgetOptions.significant.map((option) => (
+                    <option key={option.budgetId} value={option.budgetId}>
+                      {option.name}
+                    </option>
+                  ))}
+                  {budgetOptions.small.length > 0 && budgetOptions.significant.length > 0 ? (
+                    <option value="__small__" disabled>
+                      — Small amounts —
+                    </option>
+                  ) : null}
+                  {budgetOptions.small.map((option) => (
+                    <option key={option.budgetId} value={option.budgetId}>
+                      {option.name}
                     </option>
                   ))}
                 </Select>

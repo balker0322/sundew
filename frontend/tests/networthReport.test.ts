@@ -4,6 +4,7 @@ import {
   budgetExpenseTrend,
   cashFlowTrend,
   monthlyExpenseByBudget,
+  orderBudgetOptions,
   rollingAverages,
   rollingValuePoints,
   runwayMonths,
@@ -182,5 +183,31 @@ describe("monthlyExpenseByBudget", () => {
   it("ignores income movements", () => {
     const index = monthlyExpenseByBudget([transactions[2]], locationById, budgetById);
     expect(index.total.size).toBe(0);
+  });
+});
+
+describe("orderBudgetOptions", () => {
+  const budgets = [
+    budgetRecord("rent", "Rent"),
+    budgetRecord("food", "Food"),
+    budgetRecord("misc", "Misc"),
+    budgetRecord("empty", "Empty"),
+  ];
+  const byBudget = new Map<string, Map<string, number>>([
+    ["rent", new Map([["2026-01", 900]])],
+    ["food", new Map([["2026-01", 300], ["2026-02", 100]])],
+    ["misc", new Map([["2026-01", 0.05]])],
+  ]);
+
+  it("sorts by spend and splits negligible budgets to the bottom", () => {
+    const { significant, small } = orderBudgetOptions(budgets, byBudget, ["2026-01", "2026-02"]);
+    expect(significant.map((option) => option.budgetId)).toEqual(["rent", "food"]);
+    expect(significant.map((option) => option.amount)).toEqual([900, 400]);
+    expect(small.map((option) => option.budgetId)).toEqual(["misc", "empty"]);
+  });
+
+  it("only counts the given window periods", () => {
+    const { significant } = orderBudgetOptions(budgets, byBudget, ["2026-02"]);
+    expect(significant.map((option) => option.budgetId)).toEqual(["food"]);
   });
 });

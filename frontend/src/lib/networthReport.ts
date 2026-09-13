@@ -133,6 +133,44 @@ export function monthlyExpenseByBudget(
   return { total, byBudget };
 }
 
+/** Budgets below this spend (in the active window) are treated as negligible. */
+export const SMALL_BUDGET_THRESHOLD = 0.1;
+
+export interface BudgetOption {
+  budgetId: string;
+  name: string;
+  amount: number;
+}
+
+/**
+ * Order budget options by spend over `periods` (largest first), splitting out
+ * negligible budgets so a selector can list them at the bottom.
+ */
+export function orderBudgetOptions(
+  budgets: BudgetRecord[],
+  byBudget: ReadonlyMap<string, Map<string, number>>,
+  periods: string[],
+  threshold = SMALL_BUDGET_THRESHOLD,
+): { significant: BudgetOption[]; small: BudgetOption[] } {
+  const window = new Set(periods);
+  const entries: BudgetOption[] = budgets.map((budget) => {
+    const bucket = byBudget.get(budget.id);
+    let amount = 0;
+    if (bucket) {
+      for (const [period, value] of bucket) {
+        if (window.has(period)) amount += value;
+      }
+    }
+    return { budgetId: budget.id, name: budget.name, amount };
+  });
+
+  entries.sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
+  return {
+    significant: entries.filter((entry) => Math.abs(entry.amount) >= threshold),
+    small: entries.filter((entry) => Math.abs(entry.amount) < threshold),
+  };
+}
+
 export interface BudgetTrendRow {
   budgetId: string;
   name: string;
