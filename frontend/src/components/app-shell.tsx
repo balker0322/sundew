@@ -32,6 +32,7 @@ const NAV = [
   { label: "Ledger", items: [
     { href: "/locations", label: "Locations", icon: "M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11zM12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" },
     { href: "/budgets", label: "Budgets", icon: "M3 7h18v13H3zM3 11h18M8 7V4h8v3" },
+    { href: "/holdings", label: "Holdings", icon: "M12 3v18M5 8l7-5 7 5M5 8v8l7 5 7-5V8" },
   ]},
   { label: "Insights", items: [
     { href: "/reports/expenses", label: "Expenses", icon: "M4 20V10M10 20V4M16 20v-7M22 20H2" },

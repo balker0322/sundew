@@ -42,6 +42,13 @@ class CommodityKind(str, Enum):
     OTHER = "other"
 
 
+class TradeSide(str, Enum):
+    """Direction of a commodity trade: acquiring (buy) or disposing (sell)."""
+
+    BUY = "buy"
+    SELL = "sell"
+
+
 @dataclass(frozen=True)
 class Commodity:
     """A unit money can be held in: a fiat currency, crypto, or a security.
@@ -82,6 +89,55 @@ class PricePoint:
     price: Decimal
     source: PriceSource
     as_of: datetime | None = None
+
+
+@dataclass(frozen=True)
+class LedgerPosting:
+    """A single leg of an entry: signed quantity of one commodity at a slot.
+
+    ``commodity`` is the commodity id, or ``None`` for the user's base
+    currency. A movement entry holds two ordered postings; a trade or any
+    multi-leg entry holds as many as it needs.
+    """
+
+    id: str
+    entry_id: str
+    transaction_date: datetime
+    location_id: str
+    budget_id: str
+    commodity: str | None
+    qty: Decimal
+
+
+@dataclass(frozen=True)
+class Holding:
+    """A quantity of one commodity held at one location, with its base value."""
+
+    location: Location
+    commodity_id: str | None
+    symbol: str
+    quantity: Decimal
+    price: Decimal | None
+    value: Decimal | None
+
+
+@dataclass(frozen=True)
+class HoldingsReport:
+    """Per-location commodity holdings plus the valued balance sheet.
+
+    ``holdings`` includes unpriced rows (``value is None``); ``net_worth`` and
+    the asset/liability/available splits only count priced rows, so an unknown
+    price never silently becomes zero.
+    """
+
+    holdings: list[Holding] = field(default_factory=list)
+    net_worth: Decimal = Decimal("0.00")
+    available: Decimal = Decimal("0.00")
+    assets: Decimal = Decimal("0.00")
+    liabilities: Decimal = Decimal("0.00")
+
+    def unpriced(self) -> list[Holding]:
+        return [entry for entry in self.holdings if entry.value is None]
 
 
 @dataclass(frozen=True)

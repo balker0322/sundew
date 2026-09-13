@@ -8,6 +8,7 @@ import type {
   BudgetRecord,
   CashFlowSeries,
   CommodityRecord,
+  Holdings,
   ImportPreview,
   ImportResult,
   LatestPrice,
@@ -18,6 +19,8 @@ import type {
   PasswordChangePayload,
   PriceRefreshResult,
   ProfilePayload,
+  TradePayload,
+  TradeRecord,
   TransactionPayload,
   TransactionRecord,
 } from "./types";
@@ -150,6 +153,17 @@ export const api = {
     return request("/prices/refresh", json("POST", symbols ? { symbols } : {}));
   },
 
+  // ---- Trades --------------------------------------------------------------
+  listTrades(): Promise<TradeRecord[]> {
+    return request("/trades");
+  },
+  createTrade(payload: TradePayload): Promise<TradeRecord> {
+    return request("/trades", json("POST", payload));
+  },
+  deleteTrade(id: string): Promise<void> {
+    return request(`/trades/${id}`, { method: "DELETE" });
+  },
+
   // ---- Locations -----------------------------------------------------------
   listLocations(): Promise<LocationRecord[]> {
     return request("/locations");
@@ -249,6 +263,9 @@ export const api = {
   // ---- Analytics -----------------------------------------------------------
   overview(): Promise<AnalyticsOverview> {
     return request("/analytics/overview");
+  },
+  holdings(): Promise<Holdings> {
+    return request("/analytics/holdings");
   },
   cashflowSeries(months?: number): Promise<CashFlowSeries> {
     return request(`/analytics/cashflow/series${months ? `?months=${months}` : ""}`);

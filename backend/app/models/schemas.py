@@ -11,7 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-from app.models.domain import CommodityKind, LocationType, PriceSource
+from app.models.domain import CommodityKind, LocationType, PriceSource, TradeSide
 
 
 def format_money(value: Decimal | float | str) -> str:
@@ -26,6 +26,19 @@ def format_price(value: Decimal | float | str) -> str:
     so they carry more precision than ``format_money`` while staying a string.
     """
     quantized = Decimal(str(value)).quantize(Decimal("0.00000001"), rounding=ROUND_HALF_UP)
+    text = format(quantized, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def format_quantity(value: Decimal | float | str) -> str:
+    """Serialize a commodity quantity with up to twelve decimal places.
+
+    Quantities (shares, satoshis) need more precision than money; trailing
+    zeros are trimmed so integers stay readable.
+    """
+    quantized = Decimal(str(value)).quantize(Decimal("0.000000000001"), rounding=ROUND_HALF_UP)
     text = format(quantized, "f")
     if "." in text:
         text = text.rstrip("0").rstrip(".")
@@ -211,6 +224,67 @@ class LatestPriceRead(BaseModel):
     date: datetime | None = None
     price: str | None = None
     source: PriceSource | None = None
+
+
+# --------------------------------------------------------------------------- #
+# Trades
+# --------------------------------------------------------------------------- #
+class TradeCreate(BaseModel):
+    """Acquire or dispose of a quantity of a commodity at a known price."""
+
+    date: datetime
+    note: str | None = Field(default=None, max_length=500)
+    location: str
+    budget: str
+    commodity: str
+    side: TradeSide
+    quantity: Decimal
+    price: Decimal
+
+    @field_validator("quantity", "price")
+    @classmethod
+    def must_be_positive(cls, value: Decimal) -> Decimal:
+        if value <= 0:
+            raise ValueError("must be greater than zero")
+        return value
+
+
+class TradeRead(BaseModel):
+    id: str
+    date: datetime
+    note: str | None = None
+    location: str
+    budget: str
+    commodity: str
+    symbol: str
+    side: TradeSide
+    quantity: str
+    price: str
+    base_amount: str
+
+
+# --------------------------------------------------------------------------- #
+# Holdings
+# --------------------------------------------------------------------------- #
+class HoldingRead(BaseModel):
+    location_id: str
+    location_name: str
+    location_type: LocationType
+    liquid: bool
+    commodity_id: str | None = None
+    symbol: str
+    quantity: str
+    price: str | None = None
+    value: str | None = None
+
+
+class HoldingsResponse(BaseModel):
+    base_currency: str
+    net_worth: str
+    available: str
+    assets: str
+    liabilities: str
+    holdings: list[HoldingRead]
 
 
 # --------------------------------------------------------------------------- #

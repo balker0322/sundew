@@ -22,10 +22,14 @@ from app.models.schemas import (
     CashFlowBucketRead,
     CashFlowResponse,
     CashFlowSeriesResponse,
+    HoldingRead,
+    HoldingsResponse,
     LedgerCellRead,
     NetWorthPointRead,
     NetWorthSeriesResponse,
     format_money,
+    format_price,
+    format_quantity,
 )
 from app.services.calculation import (
     compute_cash_flow,
@@ -140,6 +144,40 @@ def cashflow(service: LedgerService = Depends(_require_service)) -> CashFlowResp
     )
 
 
+def _holding_reads(service: LedgerService) -> HoldingsResponse:
+    report = service.holdings()
+    return HoldingsResponse(
+        base_currency=service.get_base_currency(),
+        net_worth=format_money(report.net_worth),
+        available=format_money(report.available),
+        assets=format_money(report.assets),
+        liabilities=format_money(report.liabilities),
+        holdings=[
+            HoldingRead(
+                location_id=holding.location.id,
+                location_name=holding.location.name,
+                location_type=holding.location.location_type,
+                liquid=holding.location.liquid,
+                commodity_id=holding.commodity_id,
+                symbol=holding.symbol,
+                quantity=format_quantity(holding.quantity),
+                price=None if holding.price is None else format_price(holding.price),
+                value=None if holding.value is None else format_money(holding.value),
+            )
+            for holding in report.holdings
+        ],
+    )
+
+
+@router.get(
+    "/holdings",
+    response_model=HoldingsResponse,
+    summary="Per-location commodity holdings valued in the base currency",
+)
+def holdings(service: LedgerService = Depends(_require_service)) -> HoldingsResponse:
+    return _holding_reads(service)
+
+
 @router.get(
     "/overview",
     response_model=AnalyticsOverviewResponse,
@@ -148,6 +186,7 @@ def cashflow(service: LedgerService = Depends(_require_service)) -> CashFlowResp
 def overview(service: LedgerService = Depends(_require_service)) -> AnalyticsOverviewResponse:
     visible, meta = _load_visible(service)
     report = meta["cash_flow"]
+    holdings = service.holdings()
     return AnalyticsOverviewResponse(
         transaction_count=meta["transaction_count"],
         tracked_total=format_money(visible.tracked_total),
@@ -155,11 +194,11 @@ def overview(service: LedgerService = Depends(_require_service)) -> AnalyticsOve
         books_balanced=visible.books_balanced,
         total_income=format_money(report.total_income),
         total_expense=format_money(report.total_expense),
-        net_worth=format_money(meta["net_worth"]),
-        available=format_money(meta["available"]),
-        illiquid=format_money(meta["net_worth"] - meta["available"]),
-        assets=format_money(meta["assets"]),
-        liabilities=format_money(meta["liabilities"]),
+        net_worth=format_money(holdings.net_worth),
+        available=format_money(holdings.available),
+        illiquid=format_money(holdings.net_worth - holdings.available),
+        assets=format_money(holdings.assets),
+        liabilities=format_money(holdings.liabilities),
         net=format_money(report.total_income - report.total_expense),
         savings_rate=format_money(compute_savings_rate(report.total_income, report.total_expense)),
         cells=_sorted_cells(visible.cells),

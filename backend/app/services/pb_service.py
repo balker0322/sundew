@@ -23,11 +23,14 @@ from app.models.domain import (
     Budget,
     Commodity,
     CommodityKind,
+    HoldingsReport,
+    LedgerPosting,
     LedgerTransaction,
     Location,
     LocationType,
     PricePoint,
     PriceSource,
+    TradeSide,
 )
 from app.models.schemas import (
     BudgetCreate,
@@ -44,12 +47,15 @@ from app.models.schemas import (
     LocationUpdate,
     NewLocationPlan,
     PriceRead,
+    TradeCreate,
+    TradeRead,
     TransactionCreate,
     TransactionRead,
     TransactionUpdate,
     clean_name,
     format_money,
     format_price,
+    format_quantity,
 )
 from app.services.csv_io import (
     CsvParseError,
@@ -67,6 +73,7 @@ from app.services.money_manager_io import (
     parse_money_manager_xlsx,
 )
 from app.services.prices import resolve_price
+from app.services.valuation import compute_holdings
 
 LOCATIONS_COLLECTION = "locations"
 BUDGETS_COLLECTION = "budgets"
@@ -81,6 +88,17 @@ def _field(record: Any, name: str, default: Any = None) -> Any:
     if isinstance(record, dict):
         return record.get(name, default)
     return getattr(record, name, default)
+
+
+def _is_movement(lines: list[Any]) -> bool:
+    """A movement is exactly two postings, both in the base commodity.
+
+    Anything else (a trade, a multi-leg entry) is a general journal entry and
+    is excluded from the base-currency movement view.
+    """
+    if len(lines) != 2:
+        return False
+    return all(not _field(line, "commodity") for line in lines)
 
 
 def _as_datetime(value: Any) -> datetime:
@@ -306,7 +324,10 @@ class LedgerService:
     # ------------------------------------------------------------------ #
     def get_base_currency(self) -> str:
         """The signed-in user's reporting currency (defaults to USD)."""
-        record = self.client.collection("users").get_one(self.user_id)
+        try:
+            record = self.client.collection("users").get_one(self.user_id)
+        except ClientResponseError:
+            return "USD"
         return str(_field(record, "base_currency") or "USD")
 
     def list_prices(self, commodity_id: str | None = None) -> list[PriceRead]:
@@ -524,12 +545,13 @@ class LedgerService:
     # Transactions (movements stored as an entry + two journal lines)
     # ------------------------------------------------------------------ #
     def _entry_lines(self) -> tuple[list[Any], dict[str, list[Any]]]:
-        """All movement entries plus their journal lines, keyed by entry id."""
+        """Movement entries (base-currency, two postings) and their lines."""
         entries = self._fetch_collection(ENTRIES_COLLECTION, "-date")
         by_entry: dict[str, list[Any]] = defaultdict(list)
         for line in self._fetch_collection(JOURNAL_COLLECTION, "sequence"):
             by_entry[_field(line, "entry")].append(line)
-        return entries, by_entry
+        movements = [entry for entry in entries if _is_movement(by_entry.get(_field(entry, "id"), []))]
+        return movements, by_entry
 
     def _lines_for(self, entry_id: str) -> list[Any]:
         """Ordered journal lines belonging to one entry."""
@@ -708,6 +730,174 @@ class LedgerService:
             self.client.collection(ENTRIES_COLLECTION).delete(_field(entry, "id"))
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
+
+    # ------------------------------------------------------------------ #
+    # Postings, trades and holdings
+    # ------------------------------------------------------------------ #
+    def load_postings(self) -> list[LedgerPosting]:
+        """Every journal leg as a posting, with its entry's date."""
+        entries = {
+            _field(entry, "id"): entry for entry in self._fetch_collection(ENTRIES_COLLECTION, "-date")
+        }
+        postings: list[LedgerPosting] = []
+        for line in self._fetch_collection(JOURNAL_COLLECTION, "sequence"):
+            entry = entries.get(_field(line, "entry"))
+            if entry is None:
+                continue
+            postings.append(
+                LedgerPosting(
+                    id=_field(line, "id"),
+                    entry_id=_field(line, "entry"),
+                    transaction_date=_as_datetime(_field(entry, "date")),
+                    location_id=_field(line, "location"),
+                    budget_id=_field(line, "budget"),
+                    commodity=_field(line, "commodity") or None,
+                    qty=Decimal(str(_field(line, "qty", "0"))),
+                )
+            )
+        return postings
+
+    def commodity_symbols(self) -> dict[str, str]:
+        return {commodity.id: commodity.symbol for commodity in self.load_commodities()}
+
+    def price_index(self) -> dict[str, Decimal]:
+        """Latest known price per commodity id, in the user's base currency."""
+        prices: dict[str, Decimal] = {}
+        for latest in self.latest_prices():
+            if latest.price is not None:
+                prices[latest.commodity] = Decimal(latest.price)
+        return prices
+
+    def holdings(self) -> HoldingsReport:
+        return compute_holdings(
+            postings=self.load_postings(),
+            locations=self.load_locations(),
+            base_symbol=self.get_base_currency(),
+            symbol_of=self.commodity_symbols(),
+            price_index=self.price_index(),
+        )
+
+    def create_trade(self, payload: TradeCreate) -> TradeRead:
+        """Record a buy/sell as an entry with a commodity leg and a cash leg."""
+        locations = {location.id: location for location in self.load_locations()}
+        budgets = {budget.id: budget for budget in self.load_budgets()}
+        commodities = {commodity.id: commodity for commodity in self.load_commodities()}
+
+        location = locations.get(payload.location)
+        if location is None or location.location_type != LocationType.INTERNAL:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Trades must target an internal account",
+            )
+        if payload.budget not in budgets:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown budget")
+        commodity = commodities.get(payload.commodity)
+        if commodity is None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown commodity")
+        if commodity.symbol == self.get_base_currency():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot trade the base currency against itself",
+            )
+
+        base_amount = payload.quantity * payload.price
+        if payload.side == TradeSide.BUY:
+            commodity_qty, base_qty = payload.quantity, -base_amount
+        else:
+            commodity_qty, base_qty = -payload.quantity, base_amount
+
+        entry_data: dict[str, Any] = {
+            "user": self.user_id,
+            "date": _encode_pb_datetime(payload.date),
+        }
+        if payload.note:
+            entry_data["note"] = payload.note
+        try:
+            entry = self.client.collection(ENTRIES_COLLECTION).create(entry_data)
+            entry_id = _field(entry, "id")
+            lines = [
+                {
+                    "sequence": 1,
+                    "location": payload.location,
+                    "budget": payload.budget,
+                    "commodity": payload.commodity,
+                    "qty": format(commodity_qty, "f"),
+                },
+                {
+                    "sequence": 2,
+                    "location": payload.location,
+                    "budget": payload.budget,
+                    "commodity": None,
+                    "qty": format(base_qty, "f"),
+                },
+            ]
+            for line in lines:
+                self.client.collection(JOURNAL_COLLECTION).create(
+                    {"user": self.user_id, "entry": entry_id, **line}
+                )
+        except ClientResponseError as exc:
+            raise self._translate_error(exc) from exc
+
+        return TradeRead(
+            id=entry_id,
+            date=payload.date,
+            note=payload.note,
+            location=payload.location,
+            budget=payload.budget,
+            commodity=payload.commodity,
+            symbol=commodity.symbol,
+            side=payload.side,
+            quantity=format_quantity(payload.quantity),
+            price=format_price(payload.price),
+            base_amount=format_money(base_amount),
+        )
+
+    def list_trades(self) -> list[TradeRead]:
+        """Every two-leg entry with exactly one commodity leg, newest first."""
+        entries = {
+            _field(entry, "id"): entry for entry in self._fetch_collection(ENTRIES_COLLECTION, "-date")
+        }
+        symbols = self.commodity_symbols()
+        by_entry: dict[str, list[Any]] = defaultdict(list)
+        for line in self._fetch_collection(JOURNAL_COLLECTION, "sequence"):
+            by_entry[_field(line, "entry")].append(line)
+
+        trades: list[TradeRead] = []
+        for entry_id, lines in by_entry.items():
+            entry = entries.get(entry_id)
+            if entry is None or len(lines) != 2:
+                continue
+            commodity_lines = [line for line in lines if _field(line, "commodity")]
+            base_lines = [line for line in lines if not _field(line, "commodity")]
+            if len(commodity_lines) != 1 or len(base_lines) != 1:
+                continue
+            commodity_line, base_line = commodity_lines[0], base_lines[0]
+            commodity_qty = Decimal(str(_field(commodity_line, "qty", "0")))
+            base_qty = Decimal(str(_field(base_line, "qty", "0")))
+            if commodity_qty == 0:
+                continue
+            side = TradeSide.BUY if commodity_qty > 0 else TradeSide.SELL
+            quantity = abs(commodity_qty)
+            base_amount = -base_qty if side == TradeSide.BUY else base_qty
+            price = base_amount / quantity if quantity else Decimal(0)
+            commodity_id = _field(commodity_line, "commodity")
+            trades.append(
+                TradeRead(
+                    id=entry_id,
+                    date=_as_datetime(_field(entry, "date")),
+                    note=_field(entry, "note"),
+                    location=_field(commodity_line, "location"),
+                    budget=_field(commodity_line, "budget"),
+                    commodity=commodity_id,
+                    symbol=symbols.get(commodity_id, commodity_id),
+                    side=side,
+                    quantity=format_quantity(quantity),
+                    price=format_price(price),
+                    base_amount=format_money(base_amount),
+                )
+            )
+        trades.sort(key=lambda trade: trade.date, reverse=True)
+        return trades
 
     # ------------------------------------------------------------------ #
     # CSV import / export

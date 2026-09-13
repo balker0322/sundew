@@ -31,7 +31,9 @@ def test_endpoints_require_authentication(unauth_client: TestClient) -> None:
         "/api/v1/transactions",
         "/api/v1/commodities",
         "/api/v1/prices",
+        "/api/v1/trades",
         "/api/v1/analytics/overview",
+        "/api/v1/analytics/holdings",
         "/api/v1/analytics/cashflow/series",
         "/api/v1/analytics/networth/series",
     ]:

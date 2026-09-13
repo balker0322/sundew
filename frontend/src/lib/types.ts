@@ -42,6 +42,54 @@ export interface PriceRefreshResult {
   errors: string[];
 }
 
+export type TradeSide = "buy" | "sell";
+
+export interface TradeRecord {
+  id: string;
+  date: string;
+  note: string | null;
+  location: string;
+  budget: string;
+  commodity: string;
+  symbol: string;
+  side: TradeSide;
+  quantity: string;
+  price: string;
+  base_amount: string;
+}
+
+export interface TradePayload {
+  date: string;
+  note?: string | null;
+  location: string;
+  budget: string;
+  commodity: string;
+  side: TradeSide;
+  quantity: string;
+  price: string;
+}
+
+export interface Holding {
+  location_id: string;
+  location_name: string;
+  location_type: LocationType;
+  liquid: boolean;
+  commodity_id: string | null;
+  symbol: string;
+  quantity: string;
+  price: string | null;
+  value: string | null;
+}
+
+export interface Holdings {
+  base_currency: string;
+  net_worth: string;
+  available: string;
+  assets: string;
+  liabilities: string;
+  holdings: Holding[];
+}
+
 export interface AuthUser {
   id: string;
   email: string;

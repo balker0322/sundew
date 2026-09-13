@@ -21,6 +21,7 @@ from app.routers import (
     locations,
     prices,
     tokens,
+    trades,
     transactions,
 )
 
@@ -56,6 +57,7 @@ api_prefix = settings.api_v1_prefix
 app.include_router(auth.router, prefix=api_prefix)
 app.include_router(commodities.router, prefix=api_prefix)
 app.include_router(prices.router, prefix=api_prefix)
+app.include_router(trades.router, prefix=api_prefix)
 app.include_router(locations.router, prefix=api_prefix)
 app.include_router(budgets.router, prefix=api_prefix)
 app.include_router(transactions.router, prefix=api_prefix)
