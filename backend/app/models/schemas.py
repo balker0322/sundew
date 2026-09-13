@@ -369,6 +369,8 @@ class TransactionCreate(BaseModel):
     destination_location: str
     destination_budget: str
     description: str | None = Field(default=None, max_length=500)
+    # Commodity id or symbol; omitted means the user's base commodity.
+    commodity: str | None = Field(default=None, max_length=64)
 
     @field_validator("amount")
     @classmethod
@@ -517,6 +519,7 @@ class ImportPreviewResponse(BaseModel):
     rows_to_skip_before_last: int = 0
     rows_to_skip_zero: int
     last_transaction_date: datetime | None = None
+    commodity: str = "USD"
     invalid_rows: list[CsvRowIssue]
     existing_locations: list[ExistingLocationPlan]
     new_locations: list[NewLocationPlan]
@@ -532,3 +535,4 @@ class ImportResult(BaseModel):
     created_locations: list[str]
     created_budgets: list[str]
     last_transaction_date: datetime | None = None
+    commodity: str = "USD"

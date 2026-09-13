@@ -352,6 +352,20 @@ class LedgerService:
                 return commodity.id
         return None
 
+    def _resolve_commodity(self, value: str | None) -> Commodity | None:
+        """Resolve a commodity id or symbol to a commodity (base when omitted)."""
+        commodities = self.load_commodities()
+        if not value:
+            base_symbol = self.get_base_currency()
+            return next((item for item in commodities if item.symbol == base_symbol), None)
+        key = value.strip().upper()
+        for commodity in commodities:
+            if commodity.id == value or commodity.symbol.upper() == key:
+                return commodity
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unknown commodity {value!r}"
+        )
+
     def list_prices(self, commodity_id: str | None = None) -> list[PriceRead]:
         symbols = {item.id: item.symbol for item in self.load_commodities()}
         records = self._fetch_collection(PRICES_COLLECTION, "-date")
@@ -601,27 +615,31 @@ class LedgerService:
     def _write_movement_lines(
         self,
         entry_id: str,
+        commodity_id: str | None,
         amount: Decimal,
         source_location: str,
         source_budget: str,
         destination_location: str,
         destination_budget: str,
     ) -> None:
-        """Persist the two ordered journal lines that make up a movement."""
-        base_commodity = self._base_commodity_id()
+        """Persist the two ordered journal lines that make up a movement.
+
+        Both legs carry the same (explicit) commodity; ``commodity_id`` is the
+        base commodity for ordinary movements or the import's source commodity.
+        """
         lines = [
             {
                 "sequence": 1,
                 "location": source_location,
                 "budget": source_budget,
-                "commodity": base_commodity,
+                "commodity": commodity_id,
                 "qty": format(-amount, "f"),
             },
             {
                 "sequence": 2,
                 "location": destination_location,
                 "budget": destination_budget,
-                "commodity": base_commodity,
+                "commodity": commodity_id,
                 "qty": format(amount, "f"),
             },
         ]
@@ -692,11 +710,13 @@ class LedgerService:
         }
         if payload.description:
             entry_data["note"] = payload.description
+        commodity = self._resolve_commodity(payload.commodity)
         try:
             entry = self.client.collection(ENTRIES_COLLECTION).create(entry_data)
             entry_id = _field(entry, "id")
             self._write_movement_lines(
                 entry_id,
+                commodity.id if commodity else None,
                 payload.amount,
                 payload.source_location,
                 payload.source_budget,
@@ -736,6 +756,7 @@ class LedgerService:
             self._delete_lines(transaction_id)
             self._write_movement_lines(
                 transaction_id,
+                _field(source, "commodity"),
                 next_amount,
                 next_source_location,
                 next_source_budget,
@@ -953,18 +974,25 @@ class LedgerService:
     def _existing_ledger_keys(self) -> set[tuple[object, ...]]:
         location_names = {location.id: location.name for location in self.load_locations()}
         budget_names = {budget.id: budget.name for budget in self.load_budgets()}
+        symbols = self.commodity_symbols()
+        base_symbol = self.get_base_currency()
+        entries, by_entry = self._entry_lines()
 
         keys: set[tuple[object, ...]] = set()
-        for transaction in self.load_transactions():
+        for entry in entries:
+            _, amount, source, destination = self._movement(entry, by_entry.get(_field(entry, "id"), []))
+            commodity_id = _field(source, "commodity")
+            symbol = symbols.get(commodity_id, base_symbol) if commodity_id else base_symbol
             keys.add(
                 (
-                    transaction.transaction_date.date(),
-                    format_money(transaction.amount),
-                    location_names.get(transaction.source_location_id, transaction.source_location_id),
-                    budget_names.get(transaction.source_budget_id, transaction.source_budget_id),
-                    location_names.get(transaction.destination_location_id, transaction.destination_location_id),
-                    budget_names.get(transaction.destination_budget_id, transaction.destination_budget_id),
-                    transaction.description or "",
+                    _as_datetime(_field(entry, "date")).date(),
+                    format_money(amount),
+                    symbol,
+                    location_names.get(_field(source, "location"), _field(source, "location")),
+                    budget_names.get(_field(source, "budget"), _field(source, "budget")),
+                    location_names.get(_field(destination, "location"), _field(destination, "location")),
+                    budget_names.get(_field(destination, "budget"), _field(destination, "budget")),
+                    _field(entry, "note") or "",
                 )
             )
         return keys
@@ -1008,14 +1036,16 @@ class LedgerService:
         return serialise_transactions_csv(rows)
 
     def import_preview(
-        self, content: bytes, file_name: str, only_after_last: bool = True
+        self, content: bytes, file_name: str, only_after_last: bool = True, commodity: str | None = None
     ) -> ImportPreviewResponse:
-        return self._preview_parsed(self._parse_csv(content), file_name, only_after_last)
+        return self._preview_parsed(self._parse_csv(content), file_name, only_after_last, commodity)
 
     def money_manager_preview(
-        self, content: bytes, file_name: str, only_after_last: bool = True
+        self, content: bytes, file_name: str, only_after_last: bool = True, commodity: str | None = None
     ) -> ImportPreviewResponse:
-        return self._preview_parsed(self._parse_money_manager(content), file_name, only_after_last)
+        return self._preview_parsed(
+            self._parse_money_manager(content), file_name, only_after_last, commodity
+        )
 
     def _latest_transaction_date(self) -> datetime | None:
         """Most recent transaction_date across the user's ledger (or None)."""
@@ -1049,13 +1079,19 @@ class LedgerService:
         return kept, skipped, last_date
 
     def _preview_parsed(
-        self, parsed: ParsedCsv, file_name: str, only_after_last: bool = True
+        self,
+        parsed: ParsedCsv,
+        file_name: str,
+        only_after_last: bool = True,
+        commodity: str | None = None,
     ) -> ImportPreviewResponse:
+        resolved = self._resolve_commodity(commodity)
+        symbol = resolved.symbol if resolved else self.get_base_currency()
         existing_keys = self._existing_ledger_keys()
         gated_rows, skipped_before_last, last_date = self._gate_rows_to_after_last(
             parsed.rows, only_after_last
         )
-        rows_to_create = [row for row in gated_rows if natural_key(row) not in existing_keys]
+        rows_to_create = [row for row in gated_rows if natural_key(row, symbol) not in existing_keys]
 
         existing_locations = self._location_by_name()
         existing_budgets = self._budget_by_name()
@@ -1090,6 +1126,7 @@ class LedgerService:
             rows_to_skip_before_last=skipped_before_last,
             rows_to_skip_zero=len(parsed.zero_row_numbers),
             last_transaction_date=last_date,
+            commodity=symbol,
             invalid_rows=[CsvRowIssue(row_number=issue.row_number, reason=issue.reason) for issue in parsed.issues],
             existing_locations=existing_location_plans,
             new_locations=new_location_plans,
@@ -1101,28 +1138,36 @@ class LedgerService:
         content: bytes,
         location_types: dict[str, str] | None = None,
         only_after_last: bool = True,
+        commodity: str | None = None,
     ) -> ImportResult:
-        return self._import_parsed(self._parse_csv(content), location_types, only_after_last)
+        return self._import_parsed(self._parse_csv(content), location_types, only_after_last, commodity)
 
     def import_money_manager(
         self,
         content: bytes,
         location_types: dict[str, str] | None = None,
         only_after_last: bool = True,
+        commodity: str | None = None,
     ) -> ImportResult:
-        return self._import_parsed(self._parse_money_manager(content), location_types, only_after_last)
+        return self._import_parsed(
+            self._parse_money_manager(content), location_types, only_after_last, commodity
+        )
 
     def _import_parsed(
         self,
         parsed: ParsedCsv,
         location_types: dict[str, str] | None = None,
         only_after_last: bool = True,
+        commodity: str | None = None,
     ) -> ImportResult:
+        resolved = self._resolve_commodity(commodity)
+        symbol = resolved.symbol if resolved else self.get_base_currency()
+        commodity_id = resolved.id if resolved else None
         existing_keys = self._existing_ledger_keys()
         gated_rows, skipped_before_last, last_date = self._gate_rows_to_after_last(
             parsed.rows, only_after_last
         )
-        rows_to_create = [row for row in gated_rows if natural_key(row) not in existing_keys]
+        rows_to_create = [row for row in gated_rows if natural_key(row, symbol) not in existing_keys]
         duplicates_skipped = len(gated_rows) - len(rows_to_create)
 
         resolved_types: dict[str, LocationType] = {}
@@ -1194,6 +1239,7 @@ class LedgerService:
                         destination_location=location_ids[row.destination_location],
                         destination_budget=budget_ids[row.destination_budget],
                         description=row.description,
+                        commodity=commodity_id,
                     )
                 )
                 created += 1
@@ -1209,4 +1255,5 @@ class LedgerService:
             created_locations=created_locations,
             created_budgets=created_budgets,
             last_transaction_date=last_date,
+            commodity=symbol,
         )

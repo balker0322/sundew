@@ -210,40 +210,46 @@ export const api = {
   exportTransactionsCsv(): Promise<string> {
     return rawFetch("/transactions/export", { method: "GET" }).then((response) => response.text());
   },
-  previewTransactionsImport(file: File, onlyAfterLast = true): Promise<ImportPreview> {
+  previewTransactionsImport(file: File, onlyAfterLast = true, commodity?: string): Promise<ImportPreview> {
     const form = new FormData();
     form.append("file", file);
     form.append("only_after_last", String(onlyAfterLast));
+    if (commodity) form.append("commodity", commodity);
     return upload<ImportPreview>("/transactions/import/preview", form);
   },
   importTransactions(
     file: File,
     locationTypes: Record<string, LocationType>,
     onlyAfterLast = true,
+    commodity?: string,
   ): Promise<ImportResult> {
     const form = new FormData();
     form.append("file", file);
     form.append("only_after_last", String(onlyAfterLast));
+    if (commodity) form.append("commodity", commodity);
     const names = Object.keys(locationTypes);
     if (names.length > 0) form.append("location_types", JSON.stringify(locationTypes));
     return upload<ImportResult>("/transactions/import", form);
   },
 
   // ---- Money Manager workbook import -------------------------------------
-  previewMoneyManagerImport(file: File, onlyAfterLast = true): Promise<ImportPreview> {
+  previewMoneyManagerImport(file: File, onlyAfterLast = true, commodity?: string): Promise<ImportPreview> {
     const form = new FormData();
     form.append("file", file);
     form.append("only_after_last", String(onlyAfterLast));
+    if (commodity) form.append("commodity", commodity);
     return upload<ImportPreview>("/transactions/import/money-manager/preview", form);
   },
   importMoneyManager(
     file: File,
     locationTypes: Record<string, LocationType>,
     onlyAfterLast = true,
+    commodity?: string,
   ): Promise<ImportResult> {
     const form = new FormData();
     form.append("file", file);
     form.append("only_after_last", String(onlyAfterLast));
+    if (commodity) form.append("commodity", commodity);
     const names = Object.keys(locationTypes);
     if (names.length > 0) form.append("location_types", JSON.stringify(locationTypes));
     return upload<ImportResult>("/transactions/import/money-manager", form);

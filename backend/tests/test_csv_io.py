@@ -98,10 +98,11 @@ def test_suggest_location_type() -> None:
 def test_natural_key_shape_matches_stored_rows() -> None:
     text = f"{HEADER}\n2022-11-22,43403.41,Adjustment,Adjustment Source,Unallocated,BDO,\n"
     row = parse_transactions_csv(text).rows[0]
-    key = natural_key(row)
+    key = natural_key(row, "USD")
     assert key == (
         row.transaction_date.date(),
         "43403.41",
+        "USD",
         "Adjustment Source",
         "Adjustment",
         "BDO",

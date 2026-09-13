@@ -12,6 +12,7 @@ const PREVIEW: ImportPreview = {
   rows_to_skip_before_last: 0,
   rows_to_skip_zero: 0,
   last_transaction_date: null,
+  commodity: "USD",
   invalid_rows: [],
   existing_locations: [],
   new_locations: [
@@ -31,6 +32,7 @@ const RESULT: ImportResult = {
   created_locations: ["Gcash", "Expense"],
   created_budgets: ["Weekly Budget"],
   last_transaction_date: null,
+  commodity: "USD",
 };
 
 describe("ImportMovementsModal", () => {
@@ -51,7 +53,7 @@ describe("ImportMovementsModal", () => {
     expect(input).not.toBeNull();
     fireEvent.change(input as HTMLInputElement, { target: { files: [file] } });
 
-    await waitFor(() => expect(previewSpy).toHaveBeenCalledWith(file, true));
+    await waitFor(() => expect(previewSpy).toHaveBeenCalledWith(file, true, "USD"));
     expect(screen.getByText(/2 to import/i)).toBeInTheDocument();
     expect(screen.getByText(/Weekly Budget, Payroll/i)).toBeInTheDocument();
     expect(screen.getByLabelText("Type for Gcash")).toHaveValue("internal");
@@ -70,6 +72,7 @@ describe("ImportMovementsModal", () => {
           Income: "internal",
         },
         true,
+        "USD",
       ),
     );
     expect(onImported).toHaveBeenCalled();
@@ -132,10 +135,10 @@ describe("ImportMovementsModal", () => {
 
     expect(await screen.findByText(/will be skipped to keep the import from duplicating old history/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /import 1 movement/i })).toBeEnabled();
-    expect(previewSpy).toHaveBeenNthCalledWith(1, file, true);
+    expect(previewSpy).toHaveBeenNthCalledWith(1, file, true, "USD");
 
     fireEvent.click(screen.getByRole("checkbox", { name: /only import movements after my last recorded one/i }));
-    await waitFor(() => expect(previewSpy).toHaveBeenNthCalledWith(2, file, false));
+    await waitFor(() => expect(previewSpy).toHaveBeenNthCalledWith(2, file, false, "USD"));
     expect(await screen.findByRole("button", { name: /import 3 movements/i })).toBeEnabled();
     expect(importSpy).not.toHaveBeenCalled();
   });

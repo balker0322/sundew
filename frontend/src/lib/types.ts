@@ -245,6 +245,7 @@ export interface ImportPreview {
   rows_to_skip_before_last: number;
   rows_to_skip_zero: number;
   last_transaction_date: string | null;
+  commodity: string;
   invalid_rows: CsvRowIssue[];
   existing_locations: ExistingLocationPlan[];
   new_locations: NewLocationPlan[];
@@ -260,6 +261,7 @@ export interface ImportResult {
   created_locations: string[];
   created_budgets: string[];
   last_transaction_date: string | null;
+  commodity: string;
 }
 
 // ---- Account settings ------------------------------------------------------

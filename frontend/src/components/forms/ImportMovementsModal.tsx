@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button, Spinner } from "@/components/ui/button";
 import { ErrorBanner, Select } from "@/components/ui/field";
 import { api } from "@/lib/api";
-import type { ImportPreview, ImportResult, LocationType } from "@/lib/types";
+import type { CommodityRecord, ImportPreview, ImportResult, LocationType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const TYPE_LABELS: Array<{ value: LocationType; label: string }> = [
@@ -60,40 +60,54 @@ export function ImportMovementsModal({
   onClose,
   onImported,
   variant = "csv",
+  baseCurrency = "USD",
+  commodities = [],
 }: {
   onClose: () => void;
   onImported: () => void;
   variant?: ImportVariant;
+  baseCurrency?: string;
+  commodities?: CommodityRecord[];
 }): JSX.Element {
   const meta = VARIANT_META[variant];
   const isMoneyManager = variant === "money-manager";
 
-  const previewFile = (file: File, onlyAfterLast: boolean): Promise<ImportPreview> =>
+  const previewFile = (
+    file: File,
+    onlyAfterLast: boolean,
+    commodity: string,
+  ): Promise<ImportPreview> =>
     isMoneyManager
-      ? api.previewMoneyManagerImport(file, onlyAfterLast)
-      : api.previewTransactionsImport(file, onlyAfterLast);
+      ? api.previewMoneyManagerImport(file, onlyAfterLast, commodity)
+      : api.previewTransactionsImport(file, onlyAfterLast, commodity);
   const importFile = (
     file: File,
     overrides: Record<string, LocationType>,
     onlyAfterLast: boolean,
+    commodity: string,
   ): Promise<ImportResult> =>
     isMoneyManager
-      ? api.importMoneyManager(file, overrides, onlyAfterLast)
-      : api.importTransactions(file, overrides, onlyAfterLast);
+      ? api.importMoneyManager(file, overrides, onlyAfterLast, commodity)
+      : api.importTransactions(file, overrides, onlyAfterLast, commodity);
 
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [overrides, setOverrides] = useState<Record<string, LocationType>>({});
   const [result, setResult] = useState<ImportResult | null>(null);
   const [onlyAfterLast, setOnlyAfterLast] = useState(true);
+  const [commodity, setCommodity] = useState(baseCurrency);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const runPreview = async (selected: File, flag: boolean = onlyAfterLast) => {
+  const runPreview = async (
+    selected: File,
+    flag: boolean = onlyAfterLast,
+    selectedCommodity: string = commodity,
+  ) => {
     setBusy(true);
     setError(null);
     try {
-      const next = await previewFile(selected, flag);
+      const next = await previewFile(selected, flag, selectedCommodity);
       setPreview(next);
       setOverrides(
         Object.fromEntries(next.new_locations.map((location) => [location.name, location.suggested_type])),
@@ -102,6 +116,13 @@ export function ImportMovementsModal({
       setError(err instanceof Error ? err.message : `Failed to read the ${isMoneyManager ? "workbook" : "CSV file"}`);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const changeCommodity = async (value: string) => {
+    setCommodity(value);
+    if (file && preview) {
+      await runPreview(file, onlyAfterLast, value);
     }
   };
 
@@ -115,13 +136,13 @@ export function ImportMovementsModal({
     setPreview(null);
     setOverrides({});
     setError(null);
-    await runPreview(selected);
+    await runPreview(selected, onlyAfterLast, commodity);
   };
 
   const toggleOnlyAfterLast = async (enabled: boolean) => {
     setOnlyAfterLast(enabled);
     if (file && preview) {
-      await runPreview(file, enabled);
+      await runPreview(file, enabled, commodity);
     }
   };
 
@@ -130,7 +151,7 @@ export function ImportMovementsModal({
     setBusy(true);
     setError(null);
     try {
-      const next = await importFile(file, overrides, onlyAfterLast);
+      const next = await importFile(file, overrides, onlyAfterLast, commodity);
       setResult(next);
       onImported();
     } catch (err) {
@@ -155,6 +176,33 @@ export function ImportMovementsModal({
         </div>
 
         <ErrorBanner message={error} />
+
+        {!result ? (
+          <div className="mb-4 max-w-xs space-y-1.5">
+            <label
+              htmlFor="import_commodity"
+              className="block text-sm font-medium text-slate-700 dark:text-slate-300"
+            >
+              Source commodity
+            </label>
+            <Select
+              id="import_commodity"
+              value={commodity}
+              disabled={busy}
+              onChange={(event) => void changeCommodity(event.target.value)}
+            >
+              {commodities.length === 0 ? <option value={commodity}>{commodity}</option> : null}
+              {commodities.map((entry) => (
+                <option key={entry.id} value={entry.symbol}>
+                  {entry.symbol} — {entry.name}
+                </option>
+              ))}
+            </Select>
+            <p className="text-xs text-slate-400 dark:text-slate-500">
+              Amounts are kept in this commodity and valued later. Nothing is converted.
+            </p>
+          </div>
+        ) : null}
 
         {!preview && !result ? (
           <div className="space-y-4">

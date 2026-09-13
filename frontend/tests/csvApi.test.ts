@@ -22,6 +22,7 @@ const PREVIEW: ImportPreview = {
   rows_to_skip_before_last: 0,
   rows_to_skip_zero: 0,
   last_transaction_date: null,
+  commodity: "USD",
   invalid_rows: [],
   existing_locations: [],
   new_locations: [
@@ -40,6 +41,7 @@ const RESULT: ImportResult = {
   created_locations: ["Gcash", "Expense"],
   created_budgets: ["Weekly Budget"],
   last_transaction_date: null,
+  commodity: "USD",
 };
 
 describe("api CSV helpers", () => {
@@ -125,6 +127,16 @@ describe("api CSV helpers", () => {
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     const form = init.body as FormData;
     expect(form.has("location_types")).toBe(false);
+  });
+
+  it("forwards the source commodity", async () => {
+    fetchMock.mockResolvedValue(responseWith(PREVIEW, "application/json"));
+    const file = new File(["csv"], "migration.csv", { type: "text/csv" });
+
+    await api.previewTransactionsImport(file, true, "PHP");
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect((init.body as FormData).get("commodity")).toBe("PHP");
   });
 
   it("uploads an xlsx to the Money Manager preview endpoint", async () => {

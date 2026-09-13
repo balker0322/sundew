@@ -12,6 +12,7 @@ const PREVIEW: ImportPreview = {
   rows_to_skip_before_last: 0,
   rows_to_skip_zero: 0,
   last_transaction_date: null,
+  commodity: "USD",
   invalid_rows: [],
   existing_locations: [],
   new_locations: [
@@ -30,6 +31,7 @@ const RESULT: ImportResult = {
   created_locations: ["Gcash", "Expense"],
   created_budgets: ["Weekly Budget"],
   last_transaction_date: null,
+  commodity: "USD",
 };
 
 describe("ImportMovementsModal money-manager variant", () => {
@@ -56,7 +58,7 @@ describe("ImportMovementsModal money-manager variant", () => {
     expect(input).not.toBeNull();
     fireEvent.change(input as HTMLInputElement, { target: { files: [file] } });
 
-    await waitFor(() => expect(previewSpy).toHaveBeenCalledWith(file, true));
+    await waitFor(() => expect(previewSpy).toHaveBeenCalledWith(file, true, "USD"));
     expect(screen.getByText(/2 to import/i)).toBeInTheDocument();
     expect(screen.getByText(/1 already present/i)).toBeInTheDocument();
     expect(screen.getByLabelText("Type for Gcash")).toHaveValue("internal");
@@ -68,6 +70,7 @@ describe("ImportMovementsModal money-manager variant", () => {
         file,
         { Gcash: "internal", Expense: "expense" },
         true,
+        "USD",
       ),
     );
     expect(onImported).toHaveBeenCalled();

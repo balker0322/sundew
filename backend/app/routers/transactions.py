@@ -68,10 +68,11 @@ def export_transactions(service: LedgerService = Depends(_service)) -> Response:
 async def preview_transactions_import(
     file: UploadFile = File(...),
     only_after_last: bool = Form(default=True),
+    commodity: str | None = Form(default=None),
     service: LedgerService = Depends(_service),
 ) -> ImportPreviewResponse:
     content = await file.read()
-    return service.import_preview(content, file.filename or "transactions.csv", only_after_last)
+    return service.import_preview(content, file.filename or "transactions.csv", only_after_last, commodity)
 
 
 @router.post(
@@ -82,10 +83,13 @@ async def preview_transactions_import(
 async def preview_money_manager_import(
     file: UploadFile = File(...),
     only_after_last: bool = Form(default=True),
+    commodity: str | None = Form(default=None),
     service: LedgerService = Depends(_service),
 ) -> ImportPreviewResponse:
     content = await file.read()
-    return service.money_manager_preview(content, file.filename or "money-manager.xlsx", only_after_last)
+    return service.money_manager_preview(
+        content, file.filename or "money-manager.xlsx", only_after_last, commodity
+    )
 
 
 @router.post(
@@ -97,6 +101,7 @@ async def import_transactions(
     file: UploadFile = File(...),
     location_types: str | None = Form(default=None),
     only_after_last: bool = Form(default=True),
+    commodity: str | None = Form(default=None),
     service: LedgerService = Depends(_service),
 ) -> ImportResult:
     content = await file.read()
@@ -117,7 +122,7 @@ async def import_transactions(
             )
         overrides = {str(name): str(location_type) for name, location_type in parsed.items()}
 
-    return service.import_csv(content, overrides, only_after_last)
+    return service.import_csv(content, overrides, only_after_last, commodity)
 
 
 @router.post(
@@ -129,6 +134,7 @@ async def import_money_manager(
     file: UploadFile = File(...),
     location_types: str | None = Form(default=None),
     only_after_last: bool = Form(default=True),
+    commodity: str | None = Form(default=None),
     service: LedgerService = Depends(_service),
 ) -> ImportResult:
     content = await file.read()
@@ -149,7 +155,7 @@ async def import_money_manager(
             )
         overrides = {str(name): str(location_type) for name, location_type in parsed.items()}
 
-    return service.import_money_manager(content, overrides, only_after_last)
+    return service.import_money_manager(content, overrides, only_after_last, commodity)
 
 
 @router.get("/{transaction_id}", response_model=TransactionRead, summary="Fetch a single transaction")

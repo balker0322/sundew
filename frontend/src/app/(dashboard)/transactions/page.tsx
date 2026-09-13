@@ -5,8 +5,9 @@ import { Button, Spinner } from "@/components/ui/button";
 import { Card, ErrorBanner, Field, Input, Select } from "@/components/ui/field";
 import { TransactionForm } from "@/components/forms/TransactionForm";
 import { ImportMovementsModal } from "@/components/forms/ImportMovementsModal";
+import { useAuth } from "@/hooks/useAuth";
 import { api } from "@/lib/api";
-import type { BudgetRecord, LocationRecord, TransactionRecord } from "@/lib/types";
+import type { BudgetRecord, CommodityRecord, LocationRecord, TransactionRecord } from "@/lib/types";
 import { cn, formatDate, formatMoney } from "@/lib/utils";
 import {
   matchesTransactionFilters,
@@ -63,9 +64,11 @@ function IndeterminateCheckbox({
 }
 
 export default function TransactionsPage(): JSX.Element {
+  const { user } = useAuth();
   const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
   const [locations, setLocations] = useState<LocationRecord[]>([]);
   const [budgets, setBudgets] = useState<BudgetRecord[]>([]);
+  const [commodities, setCommodities] = useState<CommodityRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -89,10 +92,11 @@ export default function TransactionsPage(): JSX.Element {
     setLoading(true);
     setError(null);
     try {
-      const [transactionList, locationList, budgetList] = await Promise.all([
+      const [transactionList, locationList, budgetList, commodityList] = await Promise.all([
         api.listTransactions(),
         api.listLocations(),
         api.listBudgets(),
+        api.listCommodities(),
       ]);
       setTransactions(transactionList);
       setSelectedIds((current) => {
@@ -103,6 +107,7 @@ export default function TransactionsPage(): JSX.Element {
       });
       setLocations(locationList);
       setBudgets(budgetList);
+      setCommodities(commodityList);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load transactions");
     } finally {
@@ -641,6 +646,8 @@ export default function TransactionsPage(): JSX.Element {
       {importVariant ? (
         <ImportMovementsModal
           variant={importVariant}
+          baseCurrency={user?.base_currency ?? "USD"}
+          commodities={commodities}
           onClose={() => setImportVariant(null)}
           onImported={() => void load()}
         />

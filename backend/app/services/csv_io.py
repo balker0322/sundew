@@ -208,15 +208,18 @@ def suggest_location_type(name: str) -> LocationType:
     return LocationType.INTERNAL
 
 
-def natural_key(row: ImportRow) -> tuple[object, ...]:
+def natural_key(row: ImportRow, commodity: str = "") -> tuple[object, ...]:
     """Stable identity of a row for idempotent re-imports.
 
     The shape must match the ledger keys built by the persistence layer so a
-    row that already exists in the database is recognised as a duplicate.
+    row that already exists in the database is recognised as a duplicate. The
+    commodity is part of the identity: the same amount/locations/note in two
+    different commodities are distinct movements.
     """
     return (
         row.transaction_date.date(),
         f"{row.amount.quantize(Decimal('0.01')):.2f}",
+        commodity,
         row.source_location,
         row.source_budget,
         row.destination_location,

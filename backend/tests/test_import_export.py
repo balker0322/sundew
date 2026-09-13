@@ -312,3 +312,66 @@ def test_import_structural_error_via_api(api_client: TestClient) -> None:
     )
     assert response.status_code == 400
     assert "header" in response.json()["detail"]
+
+
+def _seed_currencies(pb) -> None:
+    pb.seed("commodities", id="c-usd", symbol="USD", name="US Dollar", kind="currency", precision=2)
+    pb.seed("commodities", id="c-php", symbol="PHP", name="Philippine Peso", kind="currency", precision=2)
+    pb.seed("users", id=USER_ID, email="owner@example.com", base_currency="USD")
+
+
+def test_import_tags_rows_with_the_source_commodity(pb) -> None:
+    _seed_currencies(pb)
+    content = _csv("2024-06-23,1500.0,Weekly Budget,Gcash,Weekly Budget,Expense,alfamart")
+    service = _service(pb)
+
+    preview = service.import_preview(content, "f.csv", commodity="PHP")
+    assert preview.commodity == "PHP"
+
+    result = service.import_csv(content, commodity="PHP")
+    assert result.created == 1
+    assert result.commodity == "PHP"
+    lines = pb.collection("journal").store
+    assert lines and all(line["commodity"] == "c-php" for line in lines)
+
+
+def test_import_defaults_to_the_base_commodity(pb) -> None:
+    _seed_currencies(pb)
+    content = _csv("2024-06-23,10.0,Weekly Budget,Gcash,Weekly Budget,Expense,coffee")
+    result = _service(pb).import_csv(content)
+    assert result.commodity == "USD"
+    assert all(line["commodity"] == "c-usd" for line in pb.collection("journal").store)
+
+
+def test_import_dedup_distinguishes_commodities(pb) -> None:
+    _seed_currencies(pb)
+    content = _csv("2024-06-23,100.0,Weekly Budget,Gcash,Weekly Budget,Expense,alfamart")
+    service = _service(pb)
+
+    first = service.import_csv(content, commodity="USD")
+    assert first.created == 1
+    # Same amount/nodes/note but a different commodity is a distinct movement.
+    second = service.import_csv(content, only_after_last=False, commodity="PHP")
+    assert second.created == 1
+    assert second.skipped_duplicates == 0
+
+
+def test_import_rejects_an_unknown_commodity(pb) -> None:
+    _seed_currencies(pb)
+    content = _csv("2024-06-23,10.0,Weekly Budget,Gcash,Weekly Budget,Expense,coffee")
+    with pytest.raises(HTTPException) as exc:
+        _service(pb).import_csv(content, commodity="XXX")
+    assert exc.value.status_code == 400
+
+
+def test_import_commodity_via_api(api_client: TestClient, pb) -> None:
+    _seed_currencies(pb)
+    content = _csv("2024-06-23,1500.0,Weekly Budget,Gcash,Weekly Budget,Expense,alfamart")
+    response = api_client.post(
+        "/api/v1/transactions/import",
+        files={"file": ("f.csv", content, "text/csv")},
+        data={"commodity": "PHP"},
+    )
+    assert response.status_code == 200
+    assert response.json()["commodity"] == "PHP"
+    assert all(line["commodity"] == "c-php" for line in pb.collection("journal").store)
