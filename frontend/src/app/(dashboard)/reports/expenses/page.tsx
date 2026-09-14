@@ -149,7 +149,7 @@ export default function ExpensesReportPage(): JSX.Element {
       lines.push(
         [
           transaction.transaction_date.slice(0, 10),
-          String(Math.abs(Number(transaction.amount)) || 0),
+          String(Math.abs(Number(transaction.base_amount ?? transaction.amount)) || 0),
           budgetById.get(transaction.source_budget)?.name ?? "",
           locationById.get(transaction.source_location)?.name ?? "",
           transaction.description ?? "",
@@ -405,7 +405,7 @@ export default function ExpensesReportPage(): JSX.Element {
                         </p>
                       </div>
                       <span className="shrink-0 text-sm font-semibold tabular-nums text-rose-600 dark:text-rose-400">
-                        {formatSignedMoney(-(Math.abs(Number(transaction.amount)) || 0))}
+                        {formatSignedMoney(-(Math.abs(Number(transaction.base_amount ?? transaction.amount)) || 0))}
                       </span>
                     </li>
                   ))}
@@ -446,7 +446,7 @@ export default function ExpensesReportPage(): JSX.Element {
                         {transaction.description || "—"}
                       </td>
                       <td className="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums text-rose-600 dark:text-rose-400">
-                        {formatSignedMoney(-(Math.abs(Number(transaction.amount)) || 0))}
+                        {formatSignedMoney(-(Math.abs(Number(transaction.base_amount ?? transaction.amount)) || 0))}
                       </td>
                     </tr>
                   ))}

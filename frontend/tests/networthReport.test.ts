@@ -129,6 +129,7 @@ const transaction = (overrides: Partial<TransactionRecord>): TransactionRecord =
   created: "2026-01-15T12:00:00.000Z",
   updated: "2026-01-15T12:00:00.000Z",
   ...overrides,
+  base_amount: overrides.base_amount ?? overrides.amount ?? "0.00",
 });
 
 describe("rollingValuePoints", () => {

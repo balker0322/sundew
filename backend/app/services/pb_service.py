@@ -11,6 +11,7 @@ typed ``Record`` model.
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -73,7 +74,7 @@ from app.services.money_manager_io import (
     parse_money_manager_xlsx,
 )
 from app.services.prices import resolve_price
-from app.services.valuation import compute_holdings
+from app.services.valuation import PriceBook, compute_holdings
 
 LOCATIONS_COLLECTION = "locations"
 BUDGETS_COLLECTION = "budgets"
@@ -239,15 +240,23 @@ class LedgerService:
         return entry, amount, source, destination
 
     @classmethod
-    def _transaction_read(cls, entry: Any, lines: list[Any]) -> TransactionRead:
+    def _transaction_read(
+        cls, entry: Any, lines: list[Any], price_book: PriceBook | None = None
+    ) -> TransactionRead:
         entry, amount, source, destination = cls._movement(entry, lines)
+        commodity = _field(source, "commodity")
+        base_amount: str | None = None
+        if price_book is not None:
+            _, _, value = price_book.value(commodity, amount, _as_datetime(_field(entry, "date")))
+            base_amount = None if value is None else format_money(value)
         return TransactionRead(
             id=_field(entry, "id"),
             transaction_date=_as_datetime(_field(entry, "date")),
             amount=format_money(amount),
+            base_amount=base_amount,
             source_location=_field(source, "location"),
             source_budget=_field(source, "budget"),
-            source_commodity=_field(source, "commodity"),
+            source_commodity=commodity,
             source_amount=format_quantity(amount),
             destination_location=_field(destination, "location"),
             destination_budget=_field(destination, "budget"),
@@ -270,6 +279,7 @@ class LedgerService:
             destination_location_id=_field(destination, "location"),
             destination_budget_id=_field(destination, "budget"),
             description=_field(entry, "note"),
+            commodity=_field(source, "commodity"),
         )
 
     # ------------------------------------------------------------------ #
@@ -609,7 +619,11 @@ class LedgerService:
 
     def list_transactions(self) -> list[TransactionRead]:
         entries, by_entry = self._all_entry_lines()
-        return [self._transaction_read(entry, by_entry.get(_field(entry, "id"), [])) for entry in entries]
+        book = self.price_book()
+        return [
+            self._transaction_read(entry, by_entry.get(_field(entry, "id"), []), book)
+            for entry in entries
+        ]
 
     def load_transactions(self) -> list[LedgerTransaction]:
         entries, by_entry = self._entry_lines()
@@ -617,9 +631,27 @@ class LedgerService:
             self._transaction_domain(entry, by_entry.get(_field(entry, "id"), [])) for entry in entries
         ]
 
+    def load_valued_transactions(self, price_book: PriceBook, latest: bool = False) -> list[LedgerTransaction]:
+        """Movements with ``amount`` converted to base currency.
+
+        Flow reports value at each movement's transaction date; stock reports
+        pass ``latest=True`` to value at the most recent price. Unpriced
+        movements are dropped so a missing price never becomes a silent zero.
+        """
+        entries, by_entry = self._entry_lines()
+        valued: list[LedgerTransaction] = []
+        for entry in entries:
+            movement = self._transaction_domain(entry, by_entry.get(_field(entry, "id"), []))
+            target = datetime.now(UTC) if latest else movement.transaction_date
+            _, _, value = price_book.value(movement.commodity, movement.amount, target)
+            if value is None:
+                continue
+            valued.append(replace(movement, amount=value))
+        return valued
+
     def get_transaction(self, transaction_id: str) -> TransactionRead:
         entry = self._fetch_one(ENTRIES_COLLECTION, transaction_id)
-        return self._transaction_read(entry, self._lines_for(transaction_id))
+        return self._transaction_read(entry, self._lines_for(transaction_id), self.price_book())
 
     def _write_entry_lines(self, entry_id: str, lines: list[dict[str, Any]]) -> None:
         """Persist the ordered journal lines that make up an entry.
@@ -777,7 +809,7 @@ class LedgerService:
             )
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
-        return self._transaction_read(entry, self._lines_for(entry_id))
+        return self._transaction_read(entry, self._lines_for(entry_id), self.price_book())
 
     def update_transaction(self, transaction_id: str, payload: TransactionUpdate) -> TransactionRead:
         entry = self._fetch_one(ENTRIES_COLLECTION, transaction_id)
@@ -855,7 +887,7 @@ class LedgerService:
             )
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
-        return self._transaction_read(entry, self._lines_for(transaction_id))
+        return self._transaction_read(entry, self._lines_for(transaction_id), self.price_book())
 
     def delete_transaction(self, transaction_id: str) -> None:
         entry = self._fetch_one(ENTRIES_COLLECTION, transaction_id)
@@ -901,6 +933,17 @@ class LedgerService:
             if latest.price is not None:
                 prices[latest.commodity] = Decimal(latest.price)
         return prices
+
+    def price_book(self) -> PriceBook:
+        """Dated price lookup for valuing movements at a point in time."""
+        points_by: dict[str, list[PricePoint]] = defaultdict(list)
+        for point in self.load_prices():
+            points_by[point.commodity_id].append(point)
+        return PriceBook(
+            base_symbol=self.get_base_currency(),
+            symbol_of=self.commodity_symbols(),
+            points_by_commodity=points_by,
+        )
 
     def holdings(self) -> HoldingsReport:
         return compute_holdings(

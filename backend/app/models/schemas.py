@@ -418,6 +418,7 @@ class TransactionRead(BaseModel):
     id: str
     transaction_date: datetime
     amount: str
+    base_amount: str | None = None
     source_location: str
     source_budget: str
     source_commodity: str | None = None

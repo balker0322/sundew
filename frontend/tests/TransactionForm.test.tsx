@@ -27,6 +27,7 @@ const transaction = (overrides: Partial<TransactionRecord> = {}): TransactionRec
   id: "tx-1",
   transaction_date: "2026-09-01T04:00:00.000Z",
   amount: "12.34",
+  base_amount: "12.34",
   source_location: "internal-1",
   source_budget: "bud-1",
   source_commodity: null,

@@ -50,6 +50,7 @@ const tx = (
   created: date,
   updated: date,
   ...fields,
+  base_amount: fields.base_amount ?? fields.amount ?? "1.00",
 });
 
 const LOCATIONS = [

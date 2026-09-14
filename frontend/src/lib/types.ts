@@ -128,6 +128,7 @@ export interface TransactionRecord {
   id: string;
   transaction_date: string;
   amount: string;
+  base_amount: string | null;
   source_location: string;
   source_budget: string;
   source_commodity: string | null;

@@ -46,6 +46,7 @@ const transaction = (overrides: Partial<TransactionRecord>): TransactionRecord =
   created: "2026-09-15T12:00:00.000Z",
   updated: "2026-09-15T12:00:00.000Z",
   ...overrides,
+  base_amount: overrides.base_amount ?? overrides.amount ?? "0.00",
 });
 
 const locationById = new Map<string, LocationRecord>([

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 from app.models.domain import (
@@ -19,7 +20,9 @@ from app.models.domain import (
     LedgerPosting,
     Location,
     LocationType,
+    PricePoint,
 )
+from app.services.prices import resolve_price
 
 CENT = Decimal("0.01")
 ZERO = Decimal("0.00")
@@ -27,6 +30,53 @@ ZERO = Decimal("0.00")
 
 def _quantize(value: Decimal) -> Decimal:
     return value.quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+class PriceBook:
+    """Dated, per-commodity price lookup in the user's base currency.
+
+    Stock reports value at the **latest** known price while flow reports value
+    each movement at its **transaction date**; both use the same book. The base
+    commodity is implicit (price ``1``), and a commodity with no price at or
+    before the target falls back to its earliest known price so old activity is
+    still valued rather than silently dropped.
+    """
+
+    def __init__(
+        self,
+        base_symbol: str,
+        symbol_of: Mapping[str, str],
+        points_by_commodity: Mapping[str, list[PricePoint]],
+    ) -> None:
+        self._base = base_symbol
+        self._symbol_of = symbol_of
+        self._points = points_by_commodity
+
+    def symbol(self, commodity: str | None) -> str:
+        if commodity is None:
+            return self._base
+        return self._symbol_of.get(commodity, commodity)
+
+    def value(
+        self, commodity: str | None, qty: Decimal, target: date | datetime
+    ) -> tuple[str, Decimal | None, Decimal | None]:
+        """Return ``(symbol, price, value)`` at ``target`` (``None`` if unpriced)."""
+        symbol = self.symbol(commodity)
+        if commodity is None or symbol == self._base:
+            return symbol, Decimal(1), qty
+        points = self._points.get(commodity, [])
+        if not points:
+            return symbol, None, None
+        point = resolve_price(points, target) or min(points, key=lambda item: item.date)
+        return symbol, point.price, qty * point.price
+
+    def index_at(self, target: date | datetime) -> dict[str, Decimal]:
+        """Per-commodity price at ``target`` (for ``compute_holdings``)."""
+        index: dict[str, Decimal] = {}
+        for commodity, points in self._points.items():
+            point = resolve_price(points, target) or min(points, key=lambda item: item.date)
+            index[commodity] = point.price
+        return index
 
 
 def resolve_value(

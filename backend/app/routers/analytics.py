@@ -35,8 +35,8 @@ from app.services.calculation import (
     compute_cash_flow,
     compute_cashflow_series,
     compute_location_balances,
-    compute_networth_series,
     compute_savings_rate,
+    compute_valued_networth_series,
     compute_visible_ledger,
 )
 from app.services.pb_service import LedgerService
@@ -53,18 +53,22 @@ def _load_visible(service: LedgerService) -> tuple[VisibleLedgerReport, dict]:
     """Fetch the user's full ledger and derive the visible slot report + cash flow."""
     locations = service.load_locations()
     budgets = service.load_budgets()
-    transactions = service.load_transactions()
+    book = service.price_book()
+    # Stock views (cells/balances) value at the latest price; flows (income &
+    # expense) value each movement at its transaction-date price.
+    stock = service.load_valued_transactions(book, latest=True)
+    flows = service.load_valued_transactions(book)
 
-    visible = compute_visible_ledger(transactions=transactions, locations=locations, budgets=budgets)
+    visible = compute_visible_ledger(transactions=stock, locations=locations, budgets=budgets)
     cash_flow = compute_cash_flow(
-        transactions=transactions,
+        transactions=flows,
         locations={location.id: location for location in locations},
         budgets={budget.id: budget for budget in budgets},
     )
-    balances = compute_location_balances(transactions=transactions, locations=locations)
+    balances = compute_location_balances(transactions=stock, locations=locations)
     return visible, {
         "cash_flow": cash_flow,
-        "transaction_count": len(transactions),
+        "transaction_count": len(service.load_transactions()),
         "net_worth": balances.net_worth,
         "available": balances.available,
         "assets": balances.assets,
@@ -223,7 +227,7 @@ def cashflow_series(
     months: int | None = Query(default=None, ge=1, le=600, description="Limit to the trailing N months"),
     service: LedgerService = Depends(_require_service),
 ) -> CashFlowSeriesResponse:
-    transactions = service.load_transactions()
+    transactions = service.load_valued_transactions(service.price_book())
     locations = service.load_locations()
     report = compute_cashflow_series(transactions=transactions, locations=locations)
     buckets = report.buckets[-months:] if months else report.buckets
@@ -249,9 +253,11 @@ def networth_series(
     months: int | None = Query(default=None, ge=1, le=600, description="Limit to the trailing N months"),
     service: LedgerService = Depends(_require_service),
 ) -> NetWorthSeriesResponse:
-    transactions = service.load_transactions()
+    postings = service.load_postings()
     locations = service.load_locations()
-    report = compute_networth_series(transactions=transactions, locations=locations)
+    report = compute_valued_networth_series(
+        postings=postings, locations=locations, price_book=service.price_book()
+    )
     points = report.points[-months:] if months else report.points
     return NetWorthSeriesResponse(
         points=[

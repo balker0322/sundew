@@ -112,7 +112,7 @@ export function monthlyExpenseByBudget(
   for (const transaction of transactions) {
     if (!isExpense(transaction, locationById)) continue;
     const period = utcMonthKey(transaction.transaction_date);
-    const amount = Math.abs(Number(transaction.amount)) || 0;
+    const amount = Math.abs(Number(transaction.base_amount ?? transaction.amount)) || 0;
     bump(total, period, amount);
 
     let id: string | null = transaction.source_budget;

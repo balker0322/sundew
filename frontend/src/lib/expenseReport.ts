@@ -82,11 +82,11 @@ export function summarize(expenses: TransactionRecord[], income: TransactionReco
   let expense = 0;
   let largest = 0;
   for (const transaction of expenses) {
-    const amount = Math.abs(Number(transaction.amount)) || 0;
+    const amount = Math.abs(Number(transaction.base_amount ?? transaction.amount)) || 0;
     expense += amount;
     if (amount > largest) largest = amount;
   }
-  const incomeTotal = income.reduce((total, transaction) => total + (Math.abs(Number(transaction.amount)) || 0), 0);
+  const incomeTotal = income.reduce((total, transaction) => total + (Math.abs(Number(transaction.base_amount ?? transaction.amount)) || 0), 0);
   return {
     expense,
     income: incomeTotal,
@@ -118,7 +118,7 @@ export function buildCategoryTree(
   };
 
   for (const transaction of transactions) {
-    const amount = Math.abs(Number(transaction.amount)) || 0;
+    const amount = Math.abs(Number(transaction.base_amount ?? transaction.amount)) || 0;
     let id: string | null = transaction[budgetField];
     const visited = new Set<string>();
     while (id && !visited.has(id)) {
@@ -168,7 +168,7 @@ export function buildExpenseByLocation(
       amount: 0,
       count: 0,
     };
-    current.amount += Math.abs(Number(transaction.amount)) || 0;
+    current.amount += Math.abs(Number(transaction.base_amount ?? transaction.amount)) || 0;
     current.count += 1;
     totals.set(id, current);
   }

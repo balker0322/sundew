@@ -369,7 +369,7 @@ export default function OverviewPage(): JSX.Element {
                   const destination = locationMap.get(transaction.destination_location);
                   const isIncome = source?.type === "income";
                   const isExpense = destination?.type === "expense";
-                  const amount = Math.abs(Number(transaction.amount)) || 0;
+                  const amount = Math.abs(Number(transaction.base_amount ?? transaction.amount)) || 0;
                   return (
                     <li key={transaction.id} className="flex items-center justify-between gap-3 py-2.5">
                       <div className="min-w-0">

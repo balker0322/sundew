@@ -186,6 +186,7 @@ class LedgerTransaction:
     destination_location_id: str
     destination_budget_id: str
     description: str | None = None
+    commodity: str | None = None
 
 
 @dataclass(frozen=True)

@@ -17,7 +17,7 @@ Two views are produced:
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 CENT = Decimal("0.01")
@@ -29,6 +29,7 @@ from app.models.domain import (
     CashFlowReport,
     CashFlowSeriesReport,
     LedgerCell,
+    LedgerPosting,
     LedgerTransaction,
     Location,
     LocationBalance,
@@ -38,6 +39,7 @@ from app.models.domain import (
     NetWorthSeriesReport,
     VisibleLedgerReport,
 )
+from app.services.valuation import PriceBook
 
 ZERO = Decimal("0.00")
 
@@ -348,6 +350,82 @@ def compute_networth_series(
         if tx.source_location_id in internal:
             running[tx.source_location_id] -= tx.amount
         snapshot_at_month[_month_period(tx.transaction_date)] = snapshot()
+
+    present = sorted(snapshot_at_month)
+    points: list[NetWorthPoint] = []
+    if present:
+        carried: dict[str, Decimal] = {}
+        for period in _month_span(present[0], present[-1]):
+            if period in snapshot_at_month:
+                carried = snapshot_at_month[period]
+            points.append(
+                NetWorthPoint(
+                    period=period,
+                    net_worth=_quantize(carried["net_worth"]),
+                    assets=_quantize(carried["assets"]),
+                    liabilities=_quantize(carried["liabilities"]),
+                    available=_quantize(carried["available"]),
+                    illiquid=_quantize(carried["illiquid"]),
+                )
+            )
+
+    return NetWorthSeriesReport(points=points)
+
+
+def _month_end(period: str) -> date:
+    """Last calendar day of a ``YYYY-MM`` key."""
+    year, month = (int(part) for part in period.split("-"))
+    return date(year, 12, 31) if month == 12 else date(year, month + 1, 1) - timedelta(days=1)
+
+
+def compute_valued_networth_series(
+    postings: list[LedgerPosting],
+    locations: list[Location],
+    price_book: PriceBook,
+) -> NetWorthSeriesReport:
+    """Running net worth by month end, revaluing every commodity at that date.
+
+    Postings are replayed chronologically keeping a per``(location, commodity)``
+    quantity; at each month end the internal holdings are valued with the price
+    known by then, so an appreciating crypto balance lifts net worth even
+    without a new transaction. Unpriced holdings are excluded from the totals
+    rather than counted as zero.
+    """
+    internal = {location.id: location for location in locations if location.location_type == LocationType.INTERNAL}
+    ordered = sorted(postings, key=lambda posting: (posting.transaction_date, posting.id))
+
+    running: dict[tuple[str, str | None], Decimal] = defaultdict(lambda: ZERO)
+    snapshot_at_month: dict[str, dict[str, Decimal]] = {}
+
+    def snapshot(period: str) -> dict[str, Decimal]:
+        target = _month_end(period)
+        location_value: dict[str, Decimal] = defaultdict(lambda: ZERO)
+        for (location_id, commodity), quantity in running.items():
+            if location_id not in internal or quantity == ZERO:
+                continue
+            _, _, value = price_book.value(commodity, quantity, target)
+            if value is None:
+                continue
+            location_value[location_id] += value
+        assets = sum((value for value in location_value.values() if value > ZERO), ZERO)
+        liabilities = -sum((value for value in location_value.values() if value < ZERO), ZERO)
+        available = sum(
+            (value for location_id, value in location_value.items() if internal[location_id].liquid), ZERO
+        )
+        net_worth = assets - liabilities
+        return {
+            "net_worth": net_worth,
+            "assets": assets,
+            "liabilities": liabilities,
+            "available": available,
+            "illiquid": net_worth - available,
+        }
+
+    for posting in ordered:
+        if posting.location_id in internal:
+            running[(posting.location_id, posting.commodity)] += posting.qty
+        period = _month_period(posting.transaction_date)
+        snapshot_at_month[period] = snapshot(period)
 
     present = sorted(snapshot_at_month)
     points: list[NetWorthPoint] = []
