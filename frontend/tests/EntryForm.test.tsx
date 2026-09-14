@@ -203,21 +203,19 @@ describe("EntryForm", () => {
     const locationTexts = Array.from(
       (screen.getByLabelText("Source location") as HTMLSelectElement).options,
     ).map((option) => option.text);
-    expect(locationTexts).toContain("Checking · 1,000.00 USD");
-    expect(locationTexts).toContain("Savings · 0.02 USD");
+    expect(locationTexts).toContain("Checking");
+    expect(locationTexts).toContain("Savings");
+    expect(locationTexts.every((text) => !text.includes("USD"))).toBe(true);
     expect(locationTexts.indexOf("— Small balances —")).toBeGreaterThan(-1);
-    expect(locationTexts.indexOf("Checking · 1,000.00 USD")).toBeLessThan(
-      locationTexts.indexOf("— Small balances —"),
-    );
-    expect(locationTexts.indexOf("— Small balances —")).toBeLessThan(
-      locationTexts.indexOf("Savings · 0.02 USD"),
-    );
+    expect(locationTexts.indexOf("Checking")).toBeLessThan(locationTexts.indexOf("— Small balances —"));
+    expect(locationTexts.indexOf("— Small balances —")).toBeLessThan(locationTexts.indexOf("Savings"));
 
     const budgetTexts = Array.from(
       (screen.getByLabelText("Source budget") as HTMLSelectElement).options,
     ).map((option) => option.text);
-    expect(budgetTexts[0]).toBe("Food · 500.00 USD");
-    expect(budgetTexts).toContain("Rent · 0.01 USD");
-    expect(budgetTexts.indexOf("— Small balances —")).toBeLessThan(budgetTexts.indexOf("Rent · 0.01 USD"));
+    expect(budgetTexts[0]).toBe("Food");
+    expect(budgetTexts).toContain("Rent");
+    expect(budgetTexts.every((text) => !text.includes("USD"))).toBe(true);
+    expect(budgetTexts.indexOf("— Small balances —")).toBeLessThan(budgetTexts.indexOf("Rent"));
   });
 });

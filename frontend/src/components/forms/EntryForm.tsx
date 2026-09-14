@@ -11,7 +11,6 @@ import type {
   EntryRecord,
 } from "@/lib/types";
 import { api } from "@/lib/api";
-import { formatMoney } from "@/lib/utils";
 
 const SMALL_BALANCE_THRESHOLD = 0.1;
 
@@ -96,9 +95,6 @@ export function EntryForm({
     [locations],
   );
 
-  const optionLabel = (name: string, balance: number | undefined): string =>
-    balance === undefined ? name : `${name} · ${formatMoney(balance)}`;
-
   const renderOptions = (
     items: Array<{ id: string; name: string }>,
     balances: Record<string, number>,
@@ -118,7 +114,7 @@ export function EntryForm({
       <>
         {significant.map((item) => (
           <option key={item.id} value={item.id}>
-            {optionLabel(item.name, balances[item.id])}
+            {item.name}
           </option>
         ))}
         {small.length > 0 && significant.length > 0 ? (
@@ -128,7 +124,7 @@ export function EntryForm({
         ) : null}
         {small.map((item) => (
           <option key={item.id} value={item.id}>
-            {optionLabel(item.name, balances[item.id])}
+            {item.name}
           </option>
         ))}
       </>
