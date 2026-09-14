@@ -130,6 +130,28 @@ export default function EntriesPage(): JSX.Element {
     [commodities],
   );
 
+  const locationBalances = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const entry of entries) {
+      const amount = Number(entry.base_amount ?? entry.amount);
+      if (!Number.isFinite(amount)) continue;
+      map[entry.source_location] = (map[entry.source_location] ?? 0) - amount;
+      map[entry.destination_location] = (map[entry.destination_location] ?? 0) + amount;
+    }
+    return map;
+  }, [entries]);
+
+  const budgetBalances = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const entry of entries) {
+      const amount = Number(entry.base_amount ?? entry.amount);
+      if (!Number.isFinite(amount)) continue;
+      map[entry.source_budget] = (map[entry.source_budget] ?? 0) - amount;
+      map[entry.destination_budget] = (map[entry.destination_budget] ?? 0) + amount;
+    }
+    return map;
+  }, [entries]);
+
   const locationFilterOptions = useMemo(() => {
     const ids = referencedLocationIds(entries);
     return ids
@@ -646,6 +668,8 @@ export default function EntriesPage(): JSX.Element {
           budgets={budgets}
           commodities={commodities}
           baseCurrency={user?.base_currency ?? "USD"}
+          locationBalances={locationBalances}
+          budgetBalances={budgetBalances}
           onCreated={() => void load()}
           onClose={() => setModalOpen(false)}
         />
@@ -658,6 +682,8 @@ export default function EntriesPage(): JSX.Element {
           budgets={budgets}
           commodities={commodities}
           baseCurrency={user?.base_currency ?? "USD"}
+          locationBalances={locationBalances}
+          budgetBalances={budgetBalances}
           entry={editingEntry}
           onCreated={() => undefined}
           onUpdated={() => void load()}

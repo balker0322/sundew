@@ -180,4 +180,44 @@ describe("EntryForm", () => {
     );
     expect(updateSpy).not.toHaveBeenCalledWith("tx-1", expect.objectContaining({ transaction_date: undefined }));
   });
+
+  it("orders locations and budgets by balance and separates the small ones", () => {
+    const locations = [
+      location("internal-1", "Checking", "internal"),
+      location("internal-2", "Savings", "internal"),
+      location("expense-1", "Shops", "expense"),
+    ];
+    const budgets = [budget("bud-1", "Food"), budget("bud-2", "Rent")];
+
+    render(
+      <EntryForm
+        locations={locations}
+        budgets={budgets}
+        locationBalances={{ "internal-1": 1000, "internal-2": 0.02, "expense-1": 5 }}
+        budgetBalances={{ "bud-1": 500, "bud-2": 0.01 }}
+        onCreated={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const locationTexts = Array.from(
+      (screen.getByLabelText("Source location") as HTMLSelectElement).options,
+    ).map((option) => option.text);
+    expect(locationTexts).toContain("Checking · 1,000.00 USD");
+    expect(locationTexts).toContain("Savings · 0.02 USD");
+    expect(locationTexts.indexOf("— Small balances —")).toBeGreaterThan(-1);
+    expect(locationTexts.indexOf("Checking · 1,000.00 USD")).toBeLessThan(
+      locationTexts.indexOf("— Small balances —"),
+    );
+    expect(locationTexts.indexOf("— Small balances —")).toBeLessThan(
+      locationTexts.indexOf("Savings · 0.02 USD"),
+    );
+
+    const budgetTexts = Array.from(
+      (screen.getByLabelText("Source budget") as HTMLSelectElement).options,
+    ).map((option) => option.text);
+    expect(budgetTexts[0]).toBe("Food · 500.00 USD");
+    expect(budgetTexts).toContain("Rent · 0.01 USD");
+    expect(budgetTexts.indexOf("— Small balances —")).toBeLessThan(budgetTexts.indexOf("Rent · 0.01 USD"));
+  });
 });

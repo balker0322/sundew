@@ -11,6 +11,9 @@ import type {
   EntryRecord,
 } from "@/lib/types";
 import { api } from "@/lib/api";
+import { formatMoney } from "@/lib/utils";
+
+const SMALL_BALANCE_THRESHOLD = 0.1;
 
 function toLocalInputValue(date: Date): string {
   const pad = (n: number): string => String(n).padStart(2, "0");
@@ -24,6 +27,8 @@ export function EntryForm({
   budgets,
   commodities = [],
   baseCurrency = "USD",
+  locationBalances = {},
+  budgetBalances = {},
   entry = null,
   onCreated,
   onUpdated,
@@ -33,6 +38,8 @@ export function EntryForm({
   budgets: BudgetRecord[];
   commodities?: CommodityRecord[];
   baseCurrency?: string;
+  locationBalances?: Record<string, number>;
+  budgetBalances?: Record<string, number>;
   entry?: EntryRecord | null;
   onCreated: (entry: EntryRecord) => void;
   onUpdated?: (entry: EntryRecord) => void;
@@ -89,15 +96,49 @@ export function EntryForm({
     [locations],
   );
 
-  const locationOptions = (label: string, entries: LocationRecord[]) => (
-    <optgroup label={label}>
-      {entries.map((location) => (
-        <option key={location.id} value={location.id}>
-          {location.name}
-        </option>
-      ))}
-    </optgroup>
-  );
+  const optionLabel = (name: string, balance: number | undefined): string =>
+    balance === undefined ? name : `${name} · ${formatMoney(balance)}`;
+
+  const renderOptions = (
+    items: Array<{ id: string; name: string }>,
+    balances: Record<string, number>,
+  ): JSX.Element => {
+    const hasBalances = items.some((item) => balances[item.id] !== undefined);
+    const sorted = [...items].sort((a, b) => {
+      const diff = (balances[b.id] ?? 0) - (balances[a.id] ?? 0);
+      return diff !== 0 ? diff : a.name.localeCompare(b.name);
+    });
+    const significant = hasBalances
+      ? sorted.filter((item) => Math.abs(balances[item.id] ?? 0) >= SMALL_BALANCE_THRESHOLD)
+      : sorted;
+    const small = hasBalances
+      ? sorted.filter((item) => Math.abs(balances[item.id] ?? 0) < SMALL_BALANCE_THRESHOLD)
+      : [];
+    return (
+      <>
+        {significant.map((item) => (
+          <option key={item.id} value={item.id}>
+            {optionLabel(item.name, balances[item.id])}
+          </option>
+        ))}
+        {small.length > 0 && significant.length > 0 ? (
+          <option key="__small__" value="__small__" disabled>
+            — Small balances —
+          </option>
+        ) : null}
+        {small.map((item) => (
+          <option key={item.id} value={item.id}>
+            {optionLabel(item.name, balances[item.id])}
+          </option>
+        ))}
+      </>
+    );
+  };
+
+  const locationOptions = (label: string, group: LocationRecord[]) => {
+    if (group.length === 0) return null;
+    return <optgroup label={label}>{renderOptions(group, locationBalances)}</optgroup>;
+  };
 
   const commodityOptions = () =>
     commodities.map((commodity) => (
@@ -183,11 +224,7 @@ export function EntryForm({
         </Field>
         <Field label={`${label} budget`} htmlFor={`${prefix}_budget`}>
           <Select id={`${prefix}_budget`} value={budgetId} onChange={(event) => setBudget(event.target.value)}>
-            {budgets.map((budget) => (
-              <option key={budget.id} value={budget.id}>
-                {budget.name}
-              </option>
-            ))}
+            {renderOptions(budgets, budgetBalances)}
           </Select>
         </Field>
         <Field label={`${label} commodity`} htmlFor={`${prefix}_commodity`}>
