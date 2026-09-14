@@ -102,7 +102,7 @@ export function EntryForm({
   const commodityOptions = () =>
     commodities.map((commodity) => (
       <option key={commodity.id} value={commodity.id}>
-        {commodity.symbol}
+        {commodity.symbol} — {commodity.name}
       </option>
     ));
 
