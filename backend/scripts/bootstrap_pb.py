@@ -27,7 +27,6 @@ import json
 import os
 import sys
 import time
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -110,14 +109,12 @@ COLLECTIONS: list[dict[str, Any]] = [
     },
     {
         # A logical transaction: a dated header whose legs live in ``journal``.
-        # ``legacy_ref`` records the old ``transactions`` id during migration.
         "name": "entries",
         "type": "base",
         "schema": [
             {"name": "user", "type": "relation", "required": True, "options": {"collectionId": "users"}},
             {"name": "date", "type": "date", "required": True},
             {"name": "note", "type": "text", "required": False},
-            {"name": "legacy_ref", "type": "text", "required": False},
         ],
         "listRule": '@request.auth.id != "" && user = @request.auth.id',
         "viewRule": '@request.auth.id != "" && user = @request.auth.id',
@@ -138,25 +135,6 @@ COLLECTIONS: list[dict[str, Any]] = [
             {"name": "commodity", "type": "relation", "required": False, "options": {"collectionId": "commodities"}},
             {"name": "qty", "type": "text", "required": True},
             {"name": "sequence", "type": "number", "required": False},
-        ],
-        "listRule": '@request.auth.id != "" && user = @request.auth.id',
-        "viewRule": '@request.auth.id != "" && user = @request.auth.id',
-        "createRule": '@request.auth.id != "" && @request.body.user = @request.auth.id',
-        "updateRule": '@request.auth.id != "" && user = @request.auth.id',
-        "deleteRule": '@request.auth.id != "" && user = @request.auth.id',
-    },
-    {
-        "name": "transactions",
-        "type": "base",
-        "schema": [
-            {"name": "user", "type": "relation", "required": True, "options": {"collectionId": "users"}},
-            {"name": "transaction_date", "type": "date", "required": True},
-            {"name": "amount", "type": "number", "required": True},
-            {"name": "source_location", "type": "relation", "required": True, "options": {"collectionId": "locations"}},
-            {"name": "source_budget", "type": "relation", "required": True, "options": {"collectionId": "budgets"}},
-            {"name": "destination_location", "type": "relation", "required": True, "options": {"collectionId": "locations"}},
-            {"name": "destination_budget", "type": "relation", "required": True, "options": {"collectionId": "budgets"}},
-            {"name": "description", "type": "text", "required": False},
         ],
         "listRule": '@request.auth.id != "" && user = @request.auth.id',
         "viewRule": '@request.auth.id != "" && user = @request.auth.id',
@@ -806,112 +784,52 @@ def _relax_commodity_precision(client: httpx.Client, headers: dict[str, str]) ->
         _log(f"commodities: failed to relax 'precision': {response.status_code} {response.text}")
 
 
-def _backfill_entries_from_transactions(client: httpx.Client, headers: dict[str, str]) -> None:
-    """One-time migration: expand each legacy transaction into an entry + two lines.
+def _retire_legacy_ledger(client: httpx.Client, headers: dict[str, str]) -> None:
+    """Phase 7 cleanup: remove the migrated ``transactions`` collection.
 
-    Idempotent: a transaction is migrated only when no entry already carries
-    its id in ``legacy_ref``. The old ``transactions`` rows are left in place
-    for a later cleanup.
+    The legacy rows were expanded into ``entries`` + ``journal`` back in the
+    Phase 3 migration; this drops the now-unused collection and the
+    ``entries.legacy_ref`` pointer that tracked it. Guarded so it will not
+    delete the source until every legacy row has a matching entry.
     """
     collection_map = _fetch_collection_map(client, headers.get("Authorization", ""))
-    if not {"transactions", "entries", "journal"} <= set(collection_map):
-        return
-    transactions_id = collection_map["transactions"]
-    entries_id = collection_map["entries"]
-    journal_id = collection_map["journal"]
-
-    existing_refs: set[str] = set()
-    page = 1
-    while True:
-        response = client.get(
-            f"/api/collections/{entries_id}/records",
-            params={"perPage": 200, "page": page},
-            headers=headers,
-            timeout=REQUEST_TIMEOUT,
-        )
-        if response.status_code != 200:
-            break
-        items = response.json().get("items", [])
-        for item in items:
-            ref = item.get("legacy_ref")
-            if ref:
-                existing_refs.add(ref)
-        if len(items) < 200:
-            break
-        page += 1
-
-    migrated = 0
-    page = 1
-    while True:
-        response = client.get(
-            f"/api/collections/{transactions_id}/records",
-            params={"perPage": 200, "page": page},
-            headers=headers,
-            timeout=REQUEST_TIMEOUT,
-        )
-        if response.status_code != 200:
-            break
-        items = response.json().get("items", [])
-        if not items:
-            break
-        for tx in items:
-            tx_id = tx.get("id")
-            if tx_id in existing_refs:
-                continue
-            user = tx.get("user")
-            amount = Decimal(str(tx.get("amount") or "0"))
-            entry_body: dict[str, Any] = {
-                "user": user,
-                "date": tx.get("transaction_date"),
-                "legacy_ref": tx_id,
-            }
-            if tx.get("description"):
-                entry_body["note"] = tx.get("description")
-            created = client.post(
-                f"/api/collections/{entries_id}/records",
-                json=entry_body,
-                headers=headers,
-                timeout=REQUEST_TIMEOUT,
-            )
-            if created.status_code not in (200, 201):
-                _log(f"entries: could not migrate {tx_id}: {created.status_code} {created.text}")
-                continue
-            entry_id = created.json()["id"]
-            lines = [
-                {
-                    "sequence": 1,
-                    "location": tx.get("source_location"),
-                    "budget": tx.get("source_budget"),
-                    "qty": format(-amount, "f"),
-                },
-                {
-                    "sequence": 2,
-                    "location": tx.get("destination_location"),
-                    "budget": tx.get("destination_budget"),
-                    "qty": format(amount, "f"),
-                },
-            ]
-            ok = True
-            for line in lines:
-                line_response = client.post(
-                    f"/api/collections/{journal_id}/records",
-                    json={"user": user, "entry": entry_id, **line},
-                    headers=headers,
-                    timeout=REQUEST_TIMEOUT,
+    entries_id = collection_map.get("entries")
+    if entries_id is not None:
+        detail = client.get(f"/api/collections/{entries_id}", headers=headers, timeout=REQUEST_TIMEOUT)
+        if detail.status_code == 200 and "fields" in detail.json():
+            payload = detail.json()
+            fields = [field for field in payload.get("fields", []) if field.get("name") != "legacy_ref"]
+            if len(fields) != len(payload.get("fields", [])):
+                payload["fields"] = fields
+                response = client.patch(
+                    f"/api/collections/{entries_id}", json=payload, headers=headers, timeout=REQUEST_TIMEOUT
                 )
-                if line_response.status_code not in (200, 201):
-                    ok = False
-                    _log(
-                        f"journal: could not write line for {tx_id}: "
-                        f"{line_response.status_code} {line_response.text}"
-                    )
-            if ok:
-                migrated += 1
-        if len(items) < 200:
-            break
-        page += 1
-    if migrated:
-        _log(f"entries: migrated {migrated} legacy transaction(s) into journal")
+                _log(f"entries: dropped legacy_ref field: {response.status_code}")
+
+    transactions_id = collection_map.get("transactions")
+    if transactions_id is None:
+        return
+
+    def _total(collection_id: str) -> int:
+        response = client.get(
+            f"/api/collections/{collection_id}/records",
+            params={"perPage": 1},
+            headers=headers,
+            timeout=REQUEST_TIMEOUT,
+        )
+        if response.status_code != 200:
+            return 0
+        payload = response.json()
+        # PocketBase >= 0.23 reports ``totalItems``; older builds used ``total``.
+        return payload.get("totalItems", payload.get("total", 0))
+
+    legacy = _total(transactions_id)
+    entries = _total(entries_id) if entries_id else 0
+    if legacy and entries < legacy:
+        _log(f"keeping legacy 'transactions': {legacy} rows but only {entries} entries")
+        return
+    response = client.delete(f"/api/collections/{transactions_id}", headers=headers, timeout=REQUEST_TIMEOUT)
+    _log(f"dropped legacy 'transactions' collection: {response.status_code}")
 
 
 def _ensure_base_currency_field(client: httpx.Client, headers: dict[str, str]) -> None:
@@ -979,9 +897,9 @@ def main() -> None:
         _relax_commodity_precision(client, headers)
         _seed_commodities(client, headers)
         _backfill_base_commodity(client, headers)
-        _backfill_entries_from_transactions(client, headers)
         _assign_base_commodity_to_journal(client, headers)
         _require_journal_commodity(client, headers)
+        _retire_legacy_ledger(client, headers)
         _log("done. collections ready.")
 
 

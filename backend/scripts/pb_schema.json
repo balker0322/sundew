@@ -58,32 +58,12 @@
     "deleteRule": "@request.auth.id != \"\" && user = @request.auth.id"
   },
   {
-    "name": "transactions",
-    "type": "base",
-    "schema": [
-      { "name": "user", "type": "relation", "required": true, "options": { "collectionId": "users", "maxSelect": 1 } },
-      { "name": "transaction_date", "type": "date", "required": true },
-      { "name": "amount", "type": "number", "required": true },
-      { "name": "source_location", "type": "relation", "required": true, "options": { "collectionId": "locations", "maxSelect": 1 } },
-      { "name": "source_budget", "type": "relation", "required": true, "options": { "collectionId": "budgets", "maxSelect": 1 } },
-      { "name": "destination_location", "type": "relation", "required": true, "options": { "collectionId": "locations", "maxSelect": 1 } },
-      { "name": "destination_budget", "type": "relation", "required": true, "options": { "collectionId": "budgets", "maxSelect": 1 } },
-      { "name": "description", "type": "text", "required": false }
-    ],
-    "listRule": "@request.auth.id != \"\" && user = @request.auth.id",
-    "viewRule": "@request.auth.id != \"\" && user = @request.auth.id",
-    "createRule": "@request.auth.id != \"\" && @request.body.user = @request.auth.id",
-    "updateRule": "@request.auth.id != \"\" && user = @request.auth.id",
-    "deleteRule": "@request.auth.id != \"\" && user = @request.auth.id"
-  },
-  {
     "name": "entries",
     "type": "base",
     "schema": [
       { "name": "user", "type": "relation", "required": true, "options": { "collectionId": "users", "maxSelect": 1 } },
       { "name": "date", "type": "date", "required": true },
-      { "name": "note", "type": "text", "required": false },
-      { "name": "legacy_ref", "type": "text", "required": false }
+      { "name": "note", "type": "text", "required": false }
     ],
     "listRule": "@request.auth.id != \"\" && user = @request.auth.id",
     "viewRule": "@request.auth.id != \"\" && user = @request.auth.id",

@@ -8,6 +8,7 @@ import pytest
 
 from app.models.domain import (
     Budget,
+    LedgerPosting,
     LedgerTransaction,
     Location,
     LocationBalancesReport,
@@ -18,12 +19,44 @@ from app.services.calculation import (
     compute_cash_flow,
     compute_cashflow_series,
     compute_location_balances,
-    compute_networth_series,
     compute_savings_rate,
+    compute_valued_networth_series,
     compute_visible_ledger,
 )
+from app.services.valuation import PriceBook
 
 DAY = datetime(2026, 1, 15, tzinfo=UTC)
+
+
+def _base_book() -> PriceBook:
+    """A base-only price book: every quantity is already in the base currency."""
+    return PriceBook(base_symbol="USD", symbol_of={}, points_by_commodity={})
+
+
+def _to_postings(transactions: list[LedgerTransaction]) -> list[LedgerPosting]:
+    """Expand base-currency movements into the two postings the series replays."""
+    postings: list[LedgerPosting] = []
+    for tx in transactions:
+        for suffix, location, qty in (
+            ("src", tx.source_location_id, -tx.amount),
+            ("dst", tx.destination_location_id, tx.amount),
+        ):
+            postings.append(
+                LedgerPosting(
+                    id=f"{tx.id}-{suffix}",
+                    entry_id=tx.id,
+                    transaction_date=tx.transaction_date,
+                    location_id=location,
+                    budget_id="bud",
+                    commodity=None,
+                    qty=qty,
+                )
+            )
+    return postings
+
+
+def _networth_series(transactions: list[LedgerTransaction], locations: list[Location]):
+    return compute_valued_networth_series(_to_postings(transactions), locations, _base_book())
 
 
 def make_transaction(
@@ -187,7 +220,7 @@ def test_networth_series_includes_illiquid_internal_accounts() -> None:
         _dated("t1", "1000.00", "salary", "checking", datetime(2026, 1, 10, tzinfo=UTC)),
         _dated("t2", "400.00", "checking", "locked", datetime(2026, 1, 20, tzinfo=UTC)),
     ]
-    report = compute_networth_series(transactions, locations)
+    report = _networth_series(transactions, locations)
     assert [point.net_worth for point in report.points] == [Decimal("1000.00")]
     point = report.points[0]
     assert point.assets == Decimal("1000.00")
@@ -208,7 +241,7 @@ def test_networth_series_splits_assets_from_liabilities() -> None:
         # A purchase on a credit card leaves the card with a negative balance.
         _dated("t2", "250.00", "card", "shops", datetime(2026, 1, 20, tzinfo=UTC)),
     ]
-    report = compute_networth_series(transactions, locations)
+    report = _networth_series(transactions, locations)
     point = report.points[0]
     assert point.assets == Decimal("1000.00")
     assert point.liabilities == Decimal("250.00")
@@ -382,7 +415,7 @@ def test_networth_series_snapshots_running_internal_balance(world) -> None:
         _dated("t2", "300.00", "checking", "shops", datetime(2026, 1, 20, tzinfo=UTC)),
         _dated("t3", "500.00", "salary", "checking", datetime(2026, 3, 5, tzinfo=UTC)),
     ]
-    report = compute_networth_series(transactions, world["locations"])
+    report = _networth_series(transactions, world["locations"])
     assert [point.period for point in report.points] == ["2026-01", "2026-02", "2026-03"]
     by_period = {point.period: point.net_worth for point in report.points}
     assert by_period["2026-01"] == Decimal("700.00")
@@ -392,13 +425,13 @@ def test_networth_series_snapshots_running_internal_balance(world) -> None:
 
 def test_networth_series_ignores_internal_transfers(world) -> None:
     transactions = [_dated("t1", "100.00", "checking", "cash", datetime(2026, 1, 5, tzinfo=UTC))]
-    report = compute_networth_series(transactions, world["locations"])
+    report = _networth_series(transactions, world["locations"])
     assert report.points[0].net_worth == Decimal("0.00")
 
 
 def test_series_are_empty_for_empty_ledger(world) -> None:
     assert compute_cashflow_series([], world["locations"]).buckets == []
-    assert compute_networth_series([], world["locations"]).points == []
+    assert _networth_series([], world["locations"]).points == []
 
 
 def test_savings_rate_is_net_over_income_percent() -> None:
