@@ -10,7 +10,7 @@ import {
   runwayMonths,
 } from "@/lib/networthReport";
 import type { CategoryNode } from "@/lib/expenseReport";
-import type { BudgetRecord, CashFlowBucket, LocationRecord, TransactionRecord } from "@/lib/types";
+import type { BudgetRecord, CashFlowBucket, LocationRecord, EntryRecord } from "@/lib/types";
 
 const bucket = (period: string, income: string, expense: string): CashFlowBucket => {
   const net = (Number(income) || 0) - (Number(expense) || 0);
@@ -113,7 +113,7 @@ const budgetRecord = (id: string, name: string, parent: string | null = null): B
   updated: "2026-01-01T00:00:00.000Z",
 });
 
-const transaction = (overrides: Partial<TransactionRecord>): TransactionRecord => ({
+const entry = (overrides: Partial<EntryRecord>): EntryRecord => ({
   id: "tx",
   transaction_date: "2026-01-15T12:00:00.000Z",
   amount: "0.00",
@@ -153,21 +153,21 @@ describe("monthlyExpenseByBudget", () => {
     ["food", budgetRecord("food", "Food", "general")],
     ["rent", budgetRecord("rent", "Rent")],
   ]);
-  const transactions = [
-    transaction({
+  const entries = [
+    entry({
       id: "e1",
       amount: "100.00",
       source_budget: "food",
       transaction_date: "2026-01-05T00:00:00.000Z",
     }),
-    transaction({
+    entry({
       id: "e2",
       amount: "200.00",
       source_location: "cash",
       source_budget: "rent",
       transaction_date: "2026-02-10T00:00:00.000Z",
     }),
-    transaction({
+    entry({
       id: "i1",
       amount: "1000.00",
       source_location: "salary",
@@ -177,7 +177,7 @@ describe("monthlyExpenseByBudget", () => {
   ];
 
   it("indexes expenses by month, overall and rolled up to the top-level budget", () => {
-    const index = monthlyExpenseByBudget(transactions, locationById, budgetById);
+    const index = monthlyExpenseByBudget(entries, locationById, budgetById);
     expect(index.total.get("2026-01")).toBe(100);
     expect(index.total.get("2026-02")).toBe(200);
     expect(index.byBudget.get("general")?.get("2026-01")).toBe(100);
@@ -186,7 +186,7 @@ describe("monthlyExpenseByBudget", () => {
   });
 
   it("ignores income movements", () => {
-    const index = monthlyExpenseByBudget([transactions[2]], locationById, budgetById);
+    const index = monthlyExpenseByBudget([entries[2]], locationById, budgetById);
     expect(index.total.size).toBe(0);
   });
 });

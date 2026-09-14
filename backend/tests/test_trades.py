@@ -20,7 +20,7 @@ def _seed_env(pb) -> None:
 
 def _fund(api_client: TestClient) -> None:
     api_client.post(
-        "/api/v1/transactions",
+        "/api/v1/entries",
         json={
             "transaction_date": "2026-09-01T09:00:00.000Z",
             "amount": "1000.00",
@@ -77,7 +77,7 @@ def test_create_trade_writes_commodity_and_cash_legs(api_client: TestClient, pb)
 
     # Trades are entries too, so they surface in the general entries list with
     # a commodity on each side.
-    listed = {tx["id"]: tx for tx in api_client.get("/api/v1/transactions").json()}
+    listed = {tx["id"]: tx for tx in api_client.get("/api/v1/entries").json()}
     assert body["id"] in listed
     assert listed[body["id"]]["source_commodity"] == "c-usd"
     assert listed[body["id"]]["destination_commodity"] == "c-nvda"

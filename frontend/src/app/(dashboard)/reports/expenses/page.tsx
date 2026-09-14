@@ -22,14 +22,14 @@ import {
 import {
   buildCategoryTree,
   buildExpenseByLocation,
-  expenseTransactions,
+  expenseEntries,
   flattenCategories,
-  incomeTransactions,
+  incomeEntries,
   summarize,
   topExpenses,
 } from "@/lib/expenseReport";
-import { paginateTransactions, sortTransactions } from "@/lib/transactionList";
-import type { BudgetRecord, CashFlowBucket, LocationRecord, TransactionRecord } from "@/lib/types";
+import { paginateEntries, sortEntries } from "@/lib/entryList";
+import type { BudgetRecord, CashFlowBucket, LocationRecord, EntryRecord } from "@/lib/types";
 import { cn, formatDate, formatMoney, formatPercent, formatSignedMoney } from "@/lib/utils";
 
 const PAGE_SIZE = 20;
@@ -51,7 +51,7 @@ function downloadCsv(filename: string, content: string): void {
 const signedPercent = (value: number): string => `${value >= 0 ? "+" : "-"}${formatPercent(Math.abs(value))}`;
 
 export default function ExpensesReportPage(): JSX.Element {
-  const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
+  const [entries, setEntries] = useState<EntryRecord[]>([]);
   const [locations, setLocations] = useState<LocationRecord[]>([]);
   const [budgets, setBudgets] = useState<BudgetRecord[]>([]);
   const [cashflow, setCashflow] = useState<CashFlowBucket[]>([]);
@@ -65,13 +65,13 @@ export default function ExpensesReportPage(): JSX.Element {
     setLoading(true);
     setError(null);
     try {
-      const [transactionList, locationList, budgetList, cashflowData] = await Promise.all([
-        api.listTransactions(),
+      const [entryList, locationList, budgetList, cashflowData] = await Promise.all([
+        api.listEntries(),
         api.listLocations(),
         api.listBudgets(),
         api.cashflowSeries(),
       ]);
-      setTransactions(transactionList);
+      setEntries(entryList);
       setLocations(locationList);
       setBudgets(budgetList);
       setCashflow(cashflowData.buckets);
@@ -103,20 +103,20 @@ export default function ExpensesReportPage(): JSX.Element {
   const previousEnd = previousBounds?.end;
 
   const expenses = useMemo(
-    () => expenseTransactions(transactions, locationById, start, end),
-    [transactions, locationById, start, end],
+    () => expenseEntries(entries, locationById, start, end),
+    [entries, locationById, start, end],
   );
   const income = useMemo(
-    () => incomeTransactions(transactions, locationById, start, end),
-    [transactions, locationById, start, end],
+    () => incomeEntries(entries, locationById, start, end),
+    [entries, locationById, start, end],
   );
   const previousExpenses = useMemo(
-    () => expenseTransactions(transactions, locationById, previousStart, previousEnd),
-    [transactions, locationById, previousStart, previousEnd],
+    () => expenseEntries(entries, locationById, previousStart, previousEnd),
+    [entries, locationById, previousStart, previousEnd],
   );
   const previousIncome = useMemo(
-    () => incomeTransactions(transactions, locationById, previousStart, previousEnd),
-    [transactions, locationById, previousStart, previousEnd],
+    () => incomeEntries(entries, locationById, previousStart, previousEnd),
+    [entries, locationById, previousStart, previousEnd],
   );
 
   const summary = useMemo(() => summarize(expenses, income), [expenses, income]);
@@ -131,8 +131,8 @@ export default function ExpensesReportPage(): JSX.Element {
   const categoryRows = useMemo(() => flattenCategories(categories, expanded), [categories, expanded]);
   const byLocation = useMemo(() => buildExpenseByLocation(expenses, locationById), [expenses, locationById]);
   const top = useMemo(() => topExpenses(expenses, 5), [expenses]);
-  const sortedExpenses = useMemo(() => sortTransactions(expenses, "newest"), [expenses]);
-  const pageInfo = useMemo(() => paginateTransactions(sortedExpenses, page, PAGE_SIZE), [sortedExpenses, page]);
+  const sortedExpenses = useMemo(() => sortEntries(expenses, "newest"), [expenses]);
+  const pageInfo = useMemo(() => paginateEntries(sortedExpenses, page, PAGE_SIZE), [sortedExpenses, page]);
 
   const toggleExpanded = (id: string) => {
     setExpanded((current) => {
@@ -145,14 +145,14 @@ export default function ExpensesReportPage(): JSX.Element {
 
   const exportCsv = () => {
     const lines = [["DATE", "AMOUNT", "BUDGET", "ACCOUNT", "DESCRIPTION"].join(",")];
-    for (const transaction of sortedExpenses) {
+    for (const entry of sortedExpenses) {
       lines.push(
         [
-          transaction.transaction_date.slice(0, 10),
-          String(Math.abs(Number(transaction.base_amount ?? transaction.amount)) || 0),
-          budgetById.get(transaction.source_budget)?.name ?? "",
-          locationById.get(transaction.source_location)?.name ?? "",
-          transaction.description ?? "",
+          entry.transaction_date.slice(0, 10),
+          String(Math.abs(Number(entry.base_amount ?? entry.amount)) || 0),
+          budgetById.get(entry.source_budget)?.name ?? "",
+          locationById.get(entry.source_location)?.name ?? "",
+          entry.description ?? "",
         ]
           .map(csvCell)
           .join(","),
@@ -238,14 +238,14 @@ export default function ExpensesReportPage(): JSX.Element {
               hint={comparisonHint}
             />
             <MetricCard
-              label="Avg / transaction"
+              label="Avg / entry"
               value={formatMoney(summary.average)}
               delta={averageDelta !== null ? signedPercent(averageDelta) : null}
               deltaTone={(averageDelta ?? 0) <= 0 ? "positive" : "negative"}
               hint={comparisonHint}
             />
             <MetricCard
-              label="Transactions"
+              label="Entries"
               value={String(summary.count)}
               delta={countDelta !== null ? signedPercent(countDelta) : null}
               deltaTone="neutral"
@@ -393,19 +393,19 @@ export default function ExpensesReportPage(): JSX.Element {
                 <p className="py-6 text-center text-sm text-slate-400 dark:text-slate-500">No expenses recorded.</p>
               ) : (
                 <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {top.map((transaction) => (
-                    <li key={transaction.id} className="flex items-center justify-between gap-3 py-2.5">
+                  {top.map((entry) => (
+                    <li key={entry.id} className="flex items-center justify-between gap-3 py-2.5">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium text-slate-800 dark:text-slate-200">
-                          {transaction.description || budgetById.get(transaction.source_budget)?.name || "Expense"}
+                          {entry.description || budgetById.get(entry.source_budget)?.name || "Expense"}
                         </p>
                         <p className="truncate text-xs text-slate-400 dark:text-slate-500">
-                          {formatDate(transaction.transaction_date)} ·{" "}
-                          {locationById.get(transaction.source_location)?.name ?? "Unknown"}
+                          {formatDate(entry.transaction_date)} ·{" "}
+                          {locationById.get(entry.source_location)?.name ?? "Unknown"}
                         </p>
                       </div>
                       <span className="shrink-0 text-sm font-semibold tabular-nums text-rose-600 dark:text-rose-400">
-                        {formatSignedMoney(-(Math.abs(Number(transaction.base_amount ?? transaction.amount)) || 0))}
+                        {formatSignedMoney(-(Math.abs(Number(entry.base_amount ?? entry.amount)) || 0))}
                       </span>
                     </li>
                   ))}
@@ -415,7 +415,7 @@ export default function ExpensesReportPage(): JSX.Element {
           </div>
 
           <Card className="p-0">
-            <CardHeader title="Expense transactions" />
+            <CardHeader title="Expense entries" />
             <div className="border-b border-slate-200 px-5 py-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
               Showing {pageInfo.pageStart + 1}–{pageInfo.pageEnd} of {pageInfo.total}
             </div>
@@ -431,22 +431,22 @@ export default function ExpensesReportPage(): JSX.Element {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {pageInfo.rows.map((transaction) => (
-                    <tr key={transaction.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60">
+                  {pageInfo.rows.map((entry) => (
+                    <tr key={entry.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60">
                       <td className="whitespace-nowrap px-5 py-3 text-slate-600 dark:text-slate-400">
-                        {formatDate(transaction.transaction_date)}
+                        {formatDate(entry.transaction_date)}
                       </td>
                       <td className="px-5 py-3 text-slate-600 dark:text-slate-400">
-                        {budgetById.get(transaction.source_budget)?.name ?? "Unknown"}
+                        {budgetById.get(entry.source_budget)?.name ?? "Unknown"}
                       </td>
                       <td className="px-5 py-3 text-slate-600 dark:text-slate-400">
-                        {locationById.get(transaction.source_location)?.name ?? "Unknown"}
+                        {locationById.get(entry.source_location)?.name ?? "Unknown"}
                       </td>
                       <td className="max-w-[240px] truncate px-5 py-3 text-slate-500 dark:text-slate-400">
-                        {transaction.description || "—"}
+                        {entry.description || "—"}
                       </td>
                       <td className="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums text-rose-600 dark:text-rose-400">
-                        {formatSignedMoney(-(Math.abs(Number(transaction.base_amount ?? transaction.amount)) || 0))}
+                        {formatSignedMoney(-(Math.abs(Number(entry.base_amount ?? entry.amount)) || 0))}
                       </td>
                     </tr>
                   ))}

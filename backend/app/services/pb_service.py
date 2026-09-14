@@ -25,8 +25,8 @@ from app.models.domain import (
     Commodity,
     CommodityKind,
     HoldingsReport,
+    LedgerMovement,
     LedgerPosting,
-    LedgerTransaction,
     Location,
     LocationType,
     PricePoint,
@@ -39,6 +39,9 @@ from app.models.schemas import (
     BudgetUpdate,
     CommodityRead,
     CsvRowIssue,
+    EntryCreate,
+    EntryRead,
+    EntryUpdate,
     ExistingLocationPlan,
     ImportPreviewResponse,
     ImportResult,
@@ -50,9 +53,6 @@ from app.models.schemas import (
     PriceRead,
     TradeCreate,
     TradeRead,
-    TransactionCreate,
-    TransactionRead,
-    TransactionUpdate,
     clean_name,
     format_money,
     format_price,
@@ -240,16 +240,16 @@ class LedgerService:
         return entry, amount, source, destination
 
     @classmethod
-    def _transaction_read(
+    def _entry_read(
         cls, entry: Any, lines: list[Any], price_book: PriceBook | None = None
-    ) -> TransactionRead:
+    ) -> EntryRead:
         entry, amount, source, destination = cls._movement(entry, lines)
         commodity = _field(source, "commodity")
         base_amount: str | None = None
         if price_book is not None:
             _, _, value = price_book.value(commodity, amount, _as_datetime(_field(entry, "date")))
             base_amount = None if value is None else format_money(value)
-        return TransactionRead(
+        return EntryRead(
             id=_field(entry, "id"),
             transaction_date=_as_datetime(_field(entry, "date")),
             amount=format_money(amount),
@@ -268,9 +268,9 @@ class LedgerService:
         )
 
     @classmethod
-    def _transaction_domain(cls, entry: Any, lines: list[Any]) -> LedgerTransaction:
+    def _entry_domain(cls, entry: Any, lines: list[Any]) -> LedgerMovement:
         entry, amount, source, destination = cls._movement(entry, lines)
-        return LedgerTransaction(
+        return LedgerMovement(
             id=_field(entry, "id"),
             amount=amount,
             transaction_date=_as_datetime(_field(entry, "date")),
@@ -592,7 +592,7 @@ class LedgerService:
             raise self._translate_error(exc) from exc
 
     # ------------------------------------------------------------------ #
-    # Transactions (movements stored as an entry + two journal lines)
+    # Movements (movements stored as an entry + two journal lines)
     # ------------------------------------------------------------------ #
     def _all_entry_lines(self) -> tuple[list[Any], dict[str, list[Any]]]:
         """Every entry (any shape) and its lines, ordered newest-first."""
@@ -617,31 +617,31 @@ class LedgerService:
         ]
         return sorted(lines, key=lambda line: _field(line, "sequence") or 0)
 
-    def list_transactions(self) -> list[TransactionRead]:
+    def list_entries(self) -> list[EntryRead]:
         entries, by_entry = self._all_entry_lines()
         book = self.price_book()
         return [
-            self._transaction_read(entry, by_entry.get(_field(entry, "id"), []), book)
+            self._entry_read(entry, by_entry.get(_field(entry, "id"), []), book)
             for entry in entries
         ]
 
-    def load_transactions(self) -> list[LedgerTransaction]:
+    def load_movements(self) -> list[LedgerMovement]:
         entries, by_entry = self._entry_lines()
         return [
-            self._transaction_domain(entry, by_entry.get(_field(entry, "id"), [])) for entry in entries
+            self._entry_domain(entry, by_entry.get(_field(entry, "id"), [])) for entry in entries
         ]
 
-    def load_valued_transactions(self, price_book: PriceBook, latest: bool = False) -> list[LedgerTransaction]:
+    def load_valued_movements(self, price_book: PriceBook, latest: bool = False) -> list[LedgerMovement]:
         """Movements with ``amount`` converted to base currency.
 
-        Flow reports value at each movement's transaction date; stock reports
+        Flow reports value at each movement's movement date; stock reports
         pass ``latest=True`` to value at the most recent price. Unpriced
         movements are dropped so a missing price never becomes a silent zero.
         """
         entries, by_entry = self._entry_lines()
-        valued: list[LedgerTransaction] = []
+        valued: list[LedgerMovement] = []
         for entry in entries:
-            movement = self._transaction_domain(entry, by_entry.get(_field(entry, "id"), []))
+            movement = self._entry_domain(entry, by_entry.get(_field(entry, "id"), []))
             target = datetime.now(UTC) if latest else movement.transaction_date
             _, _, value = price_book.value(movement.commodity, movement.amount, target)
             if value is None:
@@ -649,9 +649,9 @@ class LedgerService:
             valued.append(replace(movement, amount=value))
         return valued
 
-    def get_transaction(self, transaction_id: str) -> TransactionRead:
-        entry = self._fetch_one(ENTRIES_COLLECTION, transaction_id)
-        return self._transaction_read(entry, self._lines_for(transaction_id), self.price_book())
+    def get_entry(self, entry_id: str) -> EntryRead:
+        entry = self._fetch_one(ENTRIES_COLLECTION, entry_id)
+        return self._entry_read(entry, self._lines_for(entry_id), self.price_book())
 
     def _write_entry_lines(self, entry_id: str, lines: list[dict[str, Any]]) -> None:
         """Persist the ordered journal lines that make up an entry.
@@ -679,7 +679,7 @@ class LedgerService:
         destination_commodity: str | None = None,
     ) -> None:
         """
-        Enforce double-entry integrity rules before a transaction is persisted.
+        Enforce double-entry integrity rules before a movement is persisted.
 
         Every referenced node must exist and belong to the authenticated user,
         and every financial movement must touch the internal economy. The two
@@ -762,7 +762,7 @@ class LedgerService:
             )
         return source_value, destination_value, source_commodity, destination_commodity
 
-    def create_transaction(self, payload: TransactionCreate) -> TransactionRead:
+    def create_entry(self, payload: EntryCreate) -> EntryRead:
         source_amount, destination_amount, source_commodity, destination_commodity = self._entry_sides(
             payload.source_amount,
             payload.destination_amount,
@@ -809,11 +809,11 @@ class LedgerService:
             )
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
-        return self._transaction_read(entry, self._lines_for(entry_id), self.price_book())
+        return self._entry_read(entry, self._lines_for(entry_id), self.price_book())
 
-    def update_transaction(self, transaction_id: str, payload: TransactionUpdate) -> TransactionRead:
-        entry = self._fetch_one(ENTRIES_COLLECTION, transaction_id)
-        _, source_amount, source, destination = self._movement(entry, self._lines_for(transaction_id))
+    def update_entry(self, entry_id: str, payload: EntryUpdate) -> EntryRead:
+        entry = self._fetch_one(ENTRIES_COLLECTION, entry_id)
+        _, source_amount, source, destination = self._movement(entry, self._lines_for(entry_id))
         destination_amount = Decimal(str(_field(destination, "qty", "0")))
 
         next_source_location = payload.source_location or _field(source, "location")
@@ -864,10 +864,10 @@ class LedgerService:
 
         try:
             if entry_data:
-                entry = self.client.collection(ENTRIES_COLLECTION).update(transaction_id, entry_data)
-            self._delete_lines(transaction_id)
+                entry = self.client.collection(ENTRIES_COLLECTION).update(entry_id, entry_data)
+            self._delete_lines(entry_id)
             self._write_entry_lines(
-                transaction_id,
+                entry_id,
                 [
                     {
                         "sequence": 1,
@@ -887,12 +887,12 @@ class LedgerService:
             )
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
-        return self._transaction_read(entry, self._lines_for(transaction_id), self.price_book())
+        return self._entry_read(entry, self._lines_for(entry_id), self.price_book())
 
-    def delete_transaction(self, transaction_id: str) -> None:
-        entry = self._fetch_one(ENTRIES_COLLECTION, transaction_id)
+    def delete_entry(self, entry_id: str) -> None:
+        entry = self._fetch_one(ENTRIES_COLLECTION, entry_id)
         try:
-            self._delete_lines(transaction_id)
+            self._delete_lines(entry_id)
             self.client.collection(ENTRIES_COLLECTION).delete(_field(entry, "id"))
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
@@ -1144,25 +1144,25 @@ class LedgerService:
         except MoneyManagerParseError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-    def export_transactions_csv(self) -> str:
+    def export_entries_csv(self) -> str:
         location_names = {location.id: location.name for location in self.load_locations()}
         budget_names = {budget.id: budget.name for budget in self.load_budgets()}
 
         rows: list[ExportRow] = []
-        for transaction in self.load_transactions():
+        for movement in self.load_movements():
             rows.append(
                 ExportRow(
-                    transaction_date=transaction.transaction_date,
-                    amount=transaction.amount,
-                    source_location_name=location_names.get(transaction.source_location_id, transaction.source_location_id),
-                    source_budget_name=budget_names.get(transaction.source_budget_id, transaction.source_budget_id),
+                    transaction_date=movement.transaction_date,
+                    amount=movement.amount,
+                    source_location_name=location_names.get(movement.source_location_id, movement.source_location_id),
+                    source_budget_name=budget_names.get(movement.source_budget_id, movement.source_budget_id),
                     destination_location_name=location_names.get(
-                        transaction.destination_location_id, transaction.destination_location_id
+                        movement.destination_location_id, movement.destination_location_id
                     ),
                     destination_budget_name=budget_names.get(
-                        transaction.destination_budget_id, transaction.destination_budget_id
+                        movement.destination_budget_id, movement.destination_budget_id
                     ),
-                    description=transaction.description,
+                    description=movement.description,
                 )
             )
         return serialise_transactions_csv(rows)
@@ -1179,9 +1179,9 @@ class LedgerService:
             self._parse_money_manager(content), file_name, only_after_last, commodity
         )
 
-    def _latest_transaction_date(self) -> datetime | None:
+    def _latest_entry_date(self) -> datetime | None:
         """Most recent transaction_date across the user's ledger (or None)."""
-        dates = [transaction.transaction_date for transaction in self.load_transactions()]
+        dates = [movement.transaction_date for movement in self.load_movements()]
         return max(dates) if dates else None
 
     def _gate_rows_to_after_last(
@@ -1191,13 +1191,13 @@ class LedgerService:
         Restrict parsed rows to those strictly newer than the latest ledger day.
 
         When ``only_after_last`` is true, any row dated on or before the latest
-        existing transaction is excluded (the whole last day is dropped) and
+        existing movement is excluded (the whole last day is dropped) and
         counted separately. Returns ``(kept_rows, skipped_count, last_date)``.
         With an empty ledger there is no reference date and nothing is skipped.
         """
         if not only_after_last:
             return rows, 0, None
-        last_date = self._latest_transaction_date()
+        last_date = self._latest_entry_date()
         if last_date is None:
             return rows, 0, None
         cutoff = last_date.date()
@@ -1362,8 +1362,8 @@ class LedgerService:
         failed: list[CsvRowIssue] = []
         for row in rows_to_create:
             try:
-                self.create_transaction(
-                    TransactionCreate(
+                self.create_entry(
+                    EntryCreate(
                         transaction_date=row.transaction_date,
                         amount=row.amount,
                         source_location=location_ids[row.source_location],

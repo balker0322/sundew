@@ -21,8 +21,8 @@ import type {
   ProfilePayload,
   TradePayload,
   TradeRecord,
-  TransactionPayload,
-  TransactionRecord,
+  EntryPayload,
+  EntryRecord,
 } from "./types";
 
 export const API_BASE_URL = (
@@ -192,32 +192,32 @@ export const api = {
     return request(`/budgets/${id}`, { method: "DELETE" });
   },
 
-  // ---- Transactions --------------------------------------------------------
-  listTransactions(): Promise<TransactionRecord[]> {
-    return request("/transactions");
+  // ---- Entries --------------------------------------------------------
+  listEntries(): Promise<EntryRecord[]> {
+    return request("/entries");
   },
-  createTransaction(payload: TransactionPayload): Promise<TransactionRecord> {
-    return request("/transactions", json("POST", payload));
+  createEntry(payload: EntryPayload): Promise<EntryRecord> {
+    return request("/entries", json("POST", payload));
   },
-  updateTransaction(id: string, payload: Partial<TransactionPayload>): Promise<TransactionRecord> {
-    return request(`/transactions/${id}`, json("PATCH", payload));
+  updateEntry(id: string, payload: Partial<EntryPayload>): Promise<EntryRecord> {
+    return request(`/entries/${id}`, json("PATCH", payload));
   },
-  deleteTransaction(id: string): Promise<void> {
-    return request(`/transactions/${id}`, { method: "DELETE" });
+  deleteEntry(id: string): Promise<void> {
+    return request(`/entries/${id}`, { method: "DELETE" });
   },
 
   // ---- CSV import / export -------------------------------------------------
-  exportTransactionsCsv(): Promise<string> {
-    return rawFetch("/transactions/export", { method: "GET" }).then((response) => response.text());
+  exportEntriesCsv(): Promise<string> {
+    return rawFetch("/entries/export", { method: "GET" }).then((response) => response.text());
   },
-  previewTransactionsImport(file: File, onlyAfterLast = true, commodity?: string): Promise<ImportPreview> {
+  previewEntriesImport(file: File, onlyAfterLast = true, commodity?: string): Promise<ImportPreview> {
     const form = new FormData();
     form.append("file", file);
     form.append("only_after_last", String(onlyAfterLast));
     if (commodity) form.append("commodity", commodity);
-    return upload<ImportPreview>("/transactions/import/preview", form);
+    return upload<ImportPreview>("/entries/import/preview", form);
   },
-  importTransactions(
+  importEntries(
     file: File,
     locationTypes: Record<string, LocationType>,
     onlyAfterLast = true,
@@ -229,7 +229,7 @@ export const api = {
     if (commodity) form.append("commodity", commodity);
     const names = Object.keys(locationTypes);
     if (names.length > 0) form.append("location_types", JSON.stringify(locationTypes));
-    return upload<ImportResult>("/transactions/import", form);
+    return upload<ImportResult>("/entries/import", form);
   },
 
   // ---- Money Manager workbook import -------------------------------------
@@ -238,7 +238,7 @@ export const api = {
     form.append("file", file);
     form.append("only_after_last", String(onlyAfterLast));
     if (commodity) form.append("commodity", commodity);
-    return upload<ImportPreview>("/transactions/import/money-manager/preview", form);
+    return upload<ImportPreview>("/entries/import/money-manager/preview", form);
   },
   importMoneyManager(
     file: File,
@@ -252,7 +252,7 @@ export const api = {
     if (commodity) form.append("commodity", commodity);
     const names = Object.keys(locationTypes);
     if (names.length > 0) form.append("location_types", JSON.stringify(locationTypes));
-    return upload<ImportResult>("/transactions/import/money-manager", form);
+    return upload<ImportResult>("/entries/import/money-manager", form);
   },
 
   // ---- Personal access tokens ---------------------------------------------

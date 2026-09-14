@@ -62,10 +62,10 @@ describe("api CSV helpers", () => {
     const csv = "DATE,AMOUNT\n2026-01-01,10.00";
     fetchMock.mockResolvedValue(responseWith(csv, "text/csv"));
 
-    await expect(api.exportTransactionsCsv()).resolves.toBe(csv);
+    await expect(api.exportEntriesCsv()).resolves.toBe(csv);
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe(`${API_BASE_URL}/transactions/export`);
+    expect(url).toBe(`${API_BASE_URL}/entries/export`);
     expect(init.method).toBe("GET");
     const headers = new Headers(init.headers);
     expect(headers.get("Authorization")).toBe("Bearer stored-token");
@@ -75,10 +75,10 @@ describe("api CSV helpers", () => {
     fetchMock.mockResolvedValue(responseWith(PREVIEW, "application/json"));
     const file = new File(["csv"], "migration.csv", { type: "text/csv" });
 
-    await expect(api.previewTransactionsImport(file)).resolves.toEqual(PREVIEW);
+    await expect(api.previewEntriesImport(file)).resolves.toEqual(PREVIEW);
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe(`${API_BASE_URL}/transactions/import/preview`);
+    expect(url).toBe(`${API_BASE_URL}/entries/import/preview`);
     expect(init.method).toBe("POST");
     const form = init.body as FormData;
     expect(form.get("file")).toBe(file);
@@ -92,7 +92,7 @@ describe("api CSV helpers", () => {
     fetchMock.mockResolvedValue(responseWith(PREVIEW, "application/json"));
     const file = new File(["csv"], "migration.csv", { type: "text/csv" });
 
-    await api.previewTransactionsImport(file, false);
+    await api.previewEntriesImport(file, false);
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     const form = init.body as FormData;
@@ -104,11 +104,11 @@ describe("api CSV helpers", () => {
     const file = new File(["csv"], "migration.csv", { type: "text/csv" });
 
     await expect(
-      api.importTransactions(file, { Gcash: "internal", Expense: "expense" }),
+      api.importEntries(file, { Gcash: "internal", Expense: "expense" }),
     ).resolves.toEqual(RESULT);
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe(`${API_BASE_URL}/transactions/import`);
+    expect(url).toBe(`${API_BASE_URL}/entries/import`);
     const form = init.body as FormData;
     expect(form.get("file")).toBe(file);
     expect(form.get("only_after_last")).toBe("true");
@@ -122,7 +122,7 @@ describe("api CSV helpers", () => {
     fetchMock.mockResolvedValue(responseWith(RESULT, "application/json"));
     const file = new File(["csv"], "migration.csv", { type: "text/csv" });
 
-    await api.importTransactions(file, {});
+    await api.importEntries(file, {});
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     const form = init.body as FormData;
@@ -133,7 +133,7 @@ describe("api CSV helpers", () => {
     fetchMock.mockResolvedValue(responseWith(PREVIEW, "application/json"));
     const file = new File(["csv"], "migration.csv", { type: "text/csv" });
 
-    await api.previewTransactionsImport(file, true, "PHP");
+    await api.previewEntriesImport(file, true, "PHP");
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect((init.body as FormData).get("commodity")).toBe("PHP");
@@ -146,7 +146,7 @@ describe("api CSV helpers", () => {
     await expect(api.previewMoneyManagerImport(file)).resolves.toEqual(PREVIEW);
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe(`${API_BASE_URL}/transactions/import/money-manager/preview`);
+    expect(url).toBe(`${API_BASE_URL}/entries/import/money-manager/preview`);
     expect(init.method).toBe("POST");
     const form = init.body as FormData;
     expect(form.get("file")).toBe(file);
@@ -160,7 +160,7 @@ describe("api CSV helpers", () => {
     await expect(api.importMoneyManager(file, { Gcash: "internal" })).resolves.toEqual(RESULT);
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe(`${API_BASE_URL}/transactions/import/money-manager`);
+    expect(url).toBe(`${API_BASE_URL}/entries/import/money-manager`);
     const form = init.body as FormData;
     expect(form.get("file")).toBe(file);
     expect(form.get("only_after_last")).toBe("true");

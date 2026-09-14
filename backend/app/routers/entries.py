@@ -1,4 +1,4 @@
-"""CRUD endpoints for ``transactions`` (atomic double-entry ledger entries)."""
+"""CRUD endpoints for ``movements`` (atomic double-entry ledger entries)."""
 from __future__ import annotations
 
 import json
@@ -17,42 +17,42 @@ from fastapi import (
 
 from app.core.pb_client import AuthenticatedUser, resolve_current_user
 from app.models.schemas import (
+    EntryCreate,
+    EntryRead,
+    EntryUpdate,
     ImportPreviewResponse,
     ImportResult,
-    TransactionCreate,
-    TransactionRead,
-    TransactionUpdate,
 )
 from app.services.pb_service import LedgerService
 
-router = APIRouter(prefix="/transactions", tags=["transactions"])
+router = APIRouter(prefix="/entries", tags=["entries"])
 
 
 def _service(user: AuthenticatedUser = Depends(resolve_current_user)) -> LedgerService:
     return LedgerService(client=user.client, user_id=user.user_id)
 
 
-@router.get("", response_model=list[TransactionRead], summary="List transactions owned by the current user")
-def list_transactions(service: LedgerService = Depends(_service)) -> list[TransactionRead]:
-    return service.list_transactions()
+@router.get("", response_model=list[EntryRead], summary="List entries owned by the current user")
+def list_entries(service: LedgerService = Depends(_service)) -> list[EntryRead]:
+    return service.list_entries()
 
 
 @router.post(
     "",
-    response_model=TransactionRead,
+    response_model=EntryRead,
     status_code=status.HTTP_201_CREATED,
-    summary="Create a double-entry transaction",
+    summary="Create a double-entry entry",
 )
-def create_transaction(
-    payload: TransactionCreate, service: LedgerService = Depends(_service)
-) -> TransactionRead:
-    return service.create_transaction(payload)
+def create_entry(
+    payload: EntryCreate, service: LedgerService = Depends(_service)
+) -> EntryRead:
+    return service.create_entry(payload)
 
 
-@router.get("/export", summary="Export all transactions as CSV")
-def export_transactions(service: LedgerService = Depends(_service)) -> Response:
-    content = service.export_transactions_csv()
-    filename = f"transactions_export_{datetime.now(UTC).date().isoformat()}.csv"
+@router.get("/export", summary="Export all entries as CSV")
+def export_entries(service: LedgerService = Depends(_service)) -> Response:
+    content = service.export_entries_csv()
+    filename = f"entries_export_{datetime.now(UTC).date().isoformat()}.csv"
     return Response(
         content=content,
         media_type="text/csv; charset=utf-8",
@@ -65,14 +65,14 @@ def export_transactions(service: LedgerService = Depends(_service)) -> Response:
     response_model=ImportPreviewResponse,
     summary="Dry-run a CSV import without persisting any changes",
 )
-async def preview_transactions_import(
+async def preview_entries_import(
     file: UploadFile = File(...),
     only_after_last: bool = Form(default=True),
     commodity: str | None = Form(default=None),
     service: LedgerService = Depends(_service),
 ) -> ImportPreviewResponse:
     content = await file.read()
-    return service.import_preview(content, file.filename or "transactions.csv", only_after_last, commodity)
+    return service.import_preview(content, file.filename or "entries.csv", only_after_last, commodity)
 
 
 @router.post(
@@ -95,9 +95,9 @@ async def preview_money_manager_import(
 @router.post(
     "/import",
     response_model=ImportResult,
-    summary="Import transactions from CSV, auto-creating missing locations and budgets",
+    summary="Import entries from CSV, auto-creating missing locations and budgets",
 )
-async def import_transactions(
+async def import_entries(
     file: UploadFile = File(...),
     location_types: str | None = Form(default=None),
     only_after_last: bool = Form(default=True),
@@ -128,7 +128,7 @@ async def import_transactions(
 @router.post(
     "/import/money-manager",
     response_model=ImportResult,
-    summary="Import transactions from a Money Manager workbook, auto-creating missing locations and budgets",
+    summary="Import entries from a Money Manager workbook, auto-creating missing locations and budgets",
 )
 async def import_money_manager(
     file: UploadFile = File(...),
@@ -158,18 +158,18 @@ async def import_money_manager(
     return service.import_money_manager(content, overrides, only_after_last, commodity)
 
 
-@router.get("/{transaction_id}", response_model=TransactionRead, summary="Fetch a single transaction")
-def get_transaction(transaction_id: str, service: LedgerService = Depends(_service)) -> TransactionRead:
-    return service.get_transaction(transaction_id)
+@router.get("/{entry_id}", response_model=EntryRead, summary="Fetch a single entry")
+def get_entry(entry_id: str, service: LedgerService = Depends(_service)) -> EntryRead:
+    return service.get_entry(entry_id)
 
 
-@router.patch("/{transaction_id}", response_model=TransactionRead, summary="Update a transaction")
-def update_transaction(
-    transaction_id: str, payload: TransactionUpdate, service: LedgerService = Depends(_service)
-) -> TransactionRead:
-    return service.update_transaction(transaction_id, payload)
+@router.patch("/{entry_id}", response_model=EntryRead, summary="Update an entry")
+def update_entry(
+    entry_id: str, payload: EntryUpdate, service: LedgerService = Depends(_service)
+) -> EntryRead:
+    return service.update_entry(entry_id, payload)
 
 
-@router.delete("/{transaction_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a transaction")
-def delete_transaction(transaction_id: str, service: LedgerService = Depends(_service)) -> None:
-    service.delete_transaction(transaction_id)
+@router.delete("/{entry_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete an entry")
+def delete_entry(entry_id: str, service: LedgerService = Depends(_service)) -> None:
+    service.delete_entry(entry_id)

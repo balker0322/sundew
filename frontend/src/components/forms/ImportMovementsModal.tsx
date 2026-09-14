@@ -79,7 +79,7 @@ export function ImportMovementsModal({
   ): Promise<ImportPreview> =>
     isMoneyManager
       ? api.previewMoneyManagerImport(file, onlyAfterLast, commodity)
-      : api.previewTransactionsImport(file, onlyAfterLast, commodity);
+      : api.previewEntriesImport(file, onlyAfterLast, commodity);
   const importFile = (
     file: File,
     overrides: Record<string, LocationType>,
@@ -88,7 +88,7 @@ export function ImportMovementsModal({
   ): Promise<ImportResult> =>
     isMoneyManager
       ? api.importMoneyManager(file, overrides, onlyAfterLast, commodity)
-      : api.importTransactions(file, overrides, onlyAfterLast, commodity);
+      : api.importEntries(file, overrides, onlyAfterLast, commodity);
 
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -251,7 +251,7 @@ export function ImportMovementsModal({
             <span>
               Only import movements after my last recorded one
               <span className="block text-xs text-slate-400 dark:text-slate-500">
-                Rows on or before your latest transaction are skipped so old history is never re-imported.
+                Rows on or before your latest entry are skipped so old history is never re-imported.
               </span>
             </span>
           </label>
@@ -266,7 +266,7 @@ export function ImportMovementsModal({
             {preview.rows_to_skip_before_last > 0 ? (
               <div className="rounded-md bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300 ring-1 ring-inset ring-amber-200 dark:ring-amber-500/30">
                 {preview.rows_to_skip_before_last} row{preview.rows_to_skip_before_last === 1 ? " is" : "s are"} on or
-                before {formatCutoffDate(preview.last_transaction_date) || "your last transaction"} and will be skipped
+                before {formatCutoffDate(preview.last_transaction_date) || "your last entry"} and will be skipped
                 to keep the import from duplicating old history. Turn the toggle off to import everything.
               </div>
             ) : null}
@@ -348,7 +348,7 @@ export function ImportMovementsModal({
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {result.skipped_duplicates > 0 ? `${result.skipped_duplicates} duplicate(s) skipped. ` : ""}
               {result.skipped_before_last > 0
-                ? `${result.skipped_before_last} row(s) skipped as on/before ${formatCutoffDate(result.last_transaction_date) || "your last transaction"}. `
+                ? `${result.skipped_before_last} row(s) skipped as on/before ${formatCutoffDate(result.last_transaction_date) || "your last entry"}. `
                 : ""}
               {result.skipped_zero > 0 ? `${result.skipped_zero} zero-amount row(s) skipped. ` : ""}
               {result.failed.length > 0 ? `${result.failed.length} row(s) failed.` : ""}

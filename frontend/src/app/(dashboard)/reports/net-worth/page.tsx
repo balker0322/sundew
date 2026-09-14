@@ -20,7 +20,7 @@ import {
   totalsFor,
   type DashboardRange,
 } from "@/lib/dashboard";
-import { buildCategoryTree, expenseTransactions } from "@/lib/expenseReport";
+import { buildCategoryTree, expenseEntries } from "@/lib/expenseReport";
 import { averageOfLast, budgetExpenseTrend, cashFlowTrend, monthlyExpenseByBudget, orderBudgetOptions, rollingValuePoints, runwayMonths } from "@/lib/networthReport";
 import type {
   AnalyticsOverview,
@@ -28,7 +28,7 @@ import type {
   CashFlowBucket,
   LocationRecord,
   NetWorthPoint,
-  TransactionRecord,
+  EntryRecord,
 } from "@/lib/types";
 import { cn, formatMoney, formatMonthLabel, formatPercent, formatSignedMoney } from "@/lib/utils";
 
@@ -46,7 +46,7 @@ export default function NetWorthReportPage(): JSX.Element {
   const [overview, setOverview] = useState<AnalyticsOverview | null>(null);
   const [cashflow, setCashflow] = useState<CashFlowBucket[]>([]);
   const [networth, setNetworth] = useState<NetWorthPoint[]>([]);
-  const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
+  const [entries, setEntries] = useState<EntryRecord[]>([]);
   const [locations, setLocations] = useState<LocationRecord[]>([]);
   const [budgets, setBudgets] = useState<BudgetRecord[]>([]);
   const [range, setRange] = useState<DashboardRange>("12m");
@@ -58,19 +58,19 @@ export default function NetWorthReportPage(): JSX.Element {
     setLoading(true);
     setError(null);
     try {
-      const [overviewData, cashflowData, networthData, transactionData, locationData, budgetData] =
+      const [overviewData, cashflowData, networthData, entryData, locationData, budgetData] =
         await Promise.all([
           api.overview(),
           api.cashflowSeries(),
           api.networthSeries(),
-          api.listTransactions(),
+          api.listEntries(),
           api.listLocations(),
           api.listBudgets(),
         ]);
       setOverview(overviewData);
       setCashflow(cashflowData.buckets);
       setNetworth(networthData.points);
-      setTransactions(transactionData);
+      setEntries(entryData);
       setLocations(locationData);
       setBudgets(budgetData);
     } catch (err) {
@@ -102,8 +102,8 @@ export default function NetWorthReportPage(): JSX.Element {
     [windowTrend],
   );
   const expenseIndex = useMemo(
-    () => monthlyExpenseByBudget(transactions, locationById, budgetById),
-    [transactions, locationById, budgetById],
+    () => monthlyExpenseByBudget(entries, locationById, budgetById),
+    [entries, locationById, budgetById],
   );
   const topLevelBudgets = useMemo(
     () => budgets.filter((budget) => !budget.parent || !budgetById.has(budget.parent)),
@@ -142,15 +142,15 @@ export default function NetWorthReportPage(): JSX.Element {
   const budgetRows = useMemo(() => {
     const bounds = periodBounds(windowBuckets);
     const previousBounds = periodBounds(previousBuckets);
-    const currentExpenses = expenseTransactions(transactions, locationById, bounds?.start, bounds?.end);
-    const previousExpenses = expenseTransactions(transactions, locationById, previousBounds?.start, previousBounds?.end);
+    const currentExpenses = expenseEntries(entries, locationById, bounds?.start, bounds?.end);
+    const previousExpenses = expenseEntries(entries, locationById, previousBounds?.start, previousBounds?.end);
     return budgetExpenseTrend(
       buildCategoryTree(currentExpenses, budgetById, "source_budget"),
       buildCategoryTree(previousExpenses, budgetById, "source_budget"),
       windowBuckets.length,
       previousBuckets.length,
     );
-  }, [transactions, locationById, budgetById, windowBuckets, previousBuckets]);
+  }, [entries, locationById, budgetById, windowBuckets, previousBuckets]);
 
   if (loading && !overview) {
     return (
@@ -205,7 +205,7 @@ export default function NetWorthReportPage(): JSX.Element {
   const rateDelta = hasComparison ? currentTotals.savingsRate - previousTotals.savingsRate : null;
   const comparisonHint = hasComparison ? "vs previous period" : null;
 
-  const empty = overview.transaction_count === 0;
+  const empty = overview.entry_count === 0;
 
   return (
     <div className="space-y-6">

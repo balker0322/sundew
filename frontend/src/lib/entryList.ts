@@ -1,9 +1,9 @@
-import type { BudgetRecord, LocationRecord, TransactionRecord } from "./types";
+import type { BudgetRecord, LocationRecord, EntryRecord } from "./types";
 
 export type FlowFilter = "all" | "income" | "expense" | "transfer";
 export type SortDirection = "newest" | "oldest";
 
-export interface TransactionListFilters {
+export interface EntryListFilters {
   query: string;
   flow: FlowFilter;
   locationId: string;
@@ -13,12 +13,12 @@ export interface TransactionListFilters {
   sort: SortDirection;
 }
 
-export interface TransactionListContext {
+export interface EntryListContext {
   locationById: ReadonlyMap<string, LocationRecord>;
   budgetById: ReadonlyMap<string, BudgetRecord>;
 }
 
-export type TransactionKind = "income" | "expense" | "transfer";
+export type EntryKind = "income" | "expense" | "transfer";
 
 export function localDateKey(value: string): string {
   const date = new Date(value);
@@ -30,51 +30,51 @@ export function localDateKey(value: string): string {
 }
 
 export function movementKind(
-  transaction: TransactionRecord,
+  entry: EntryRecord,
   locationById: ReadonlyMap<string, LocationRecord>,
-): TransactionKind {
-  const destination = locationById.get(transaction.destination_location);
-  const source = locationById.get(transaction.source_location);
+): EntryKind {
+  const destination = locationById.get(entry.destination_location);
+  const source = locationById.get(entry.source_location);
   if (destination?.type === "expense") return "expense";
   if (source?.type === "income") return "income";
   return "transfer";
 }
 
-export function matchesTransactionFilters(
-  transaction: TransactionRecord,
-  filters: TransactionListFilters,
-  context: TransactionListContext,
+export function matchesEntryFilters(
+  entry: EntryRecord,
+  filters: EntryListFilters,
+  context: EntryListContext,
 ): boolean {
-  if (filters.flow !== "all" && movementKind(transaction, context.locationById) !== filters.flow) {
+  if (filters.flow !== "all" && movementKind(entry, context.locationById) !== filters.flow) {
     return false;
   }
   if (
     filters.locationId !== "all" &&
-    transaction.source_location !== filters.locationId &&
-    transaction.destination_location !== filters.locationId
+    entry.source_location !== filters.locationId &&
+    entry.destination_location !== filters.locationId
   ) {
     return false;
   }
   if (
     filters.budgetId !== "all" &&
-    transaction.source_budget !== filters.budgetId &&
-    transaction.destination_budget !== filters.budgetId
+    entry.source_budget !== filters.budgetId &&
+    entry.destination_budget !== filters.budgetId
   ) {
     return false;
   }
   if (filters.dateFrom || filters.dateTo) {
-    const dateKey = localDateKey(transaction.transaction_date);
+    const dateKey = localDateKey(entry.transaction_date);
     if (filters.dateFrom && dateKey < filters.dateFrom) return false;
     if (filters.dateTo && dateKey > filters.dateTo) return false;
   }
   const query = filters.query.trim().toLowerCase();
   if (query) {
-    const sourceName = context.locationById.get(transaction.source_location)?.name ?? "";
-    const destinationName = context.locationById.get(transaction.destination_location)?.name ?? "";
-    const sourceBudget = context.budgetById.get(transaction.source_budget)?.name ?? "";
-    const destinationBudget = context.budgetById.get(transaction.destination_budget)?.name ?? "";
+    const sourceName = context.locationById.get(entry.source_location)?.name ?? "";
+    const destinationName = context.locationById.get(entry.destination_location)?.name ?? "";
+    const sourceBudget = context.budgetById.get(entry.source_budget)?.name ?? "";
+    const destinationBudget = context.budgetById.get(entry.destination_budget)?.name ?? "";
     const haystack = [
-      transaction.description ?? "",
+      entry.description ?? "",
       sourceName,
       destinationName,
       sourceBudget,
@@ -87,12 +87,12 @@ export function matchesTransactionFilters(
   return true;
 }
 
-export function sortTransactions(
-  transactions: TransactionRecord[],
+export function sortEntries(
+  entries: EntryRecord[],
   direction: SortDirection,
-): TransactionRecord[] {
+): EntryRecord[] {
   const multiplier = direction === "newest" ? -1 : 1;
-  return [...transactions].sort((a, b) => {
+  return [...entries].sort((a, b) => {
     const dateA = Date.parse(a.transaction_date);
     const dateB = Date.parse(b.transaction_date);
     if (dateA !== dateB) return (dateA - dateB) * multiplier;
@@ -100,7 +100,7 @@ export function sortTransactions(
   });
 }
 
-export function paginateTransactions<T>(
+export function paginateEntries<T>(
   rows: T[],
   page: number,
   pageSize: number,
@@ -113,20 +113,20 @@ export function paginateTransactions<T>(
   return { rows: rows.slice(pageStart, pageEnd), page: safePage, pageCount, total, pageStart, pageEnd };
 }
 
-export function referencedLocationIds(transactions: TransactionRecord[]): string[] {
+export function referencedLocationIds(entries: EntryRecord[]): string[] {
   const ids = new Set<string>();
-  for (const transaction of transactions) {
-    ids.add(transaction.source_location);
-    ids.add(transaction.destination_location);
+  for (const entry of entries) {
+    ids.add(entry.source_location);
+    ids.add(entry.destination_location);
   }
   return [...ids];
 }
 
-export function referencedBudgetIds(transactions: TransactionRecord[]): string[] {
+export function referencedBudgetIds(entries: EntryRecord[]): string[] {
   const ids = new Set<string>();
-  for (const transaction of transactions) {
-    ids.add(transaction.source_budget);
-    ids.add(transaction.destination_budget);
+  for (const entry of entries) {
+    ids.add(entry.source_budget);
+    ids.add(entry.destination_budget);
   }
   return [...ids];
 }

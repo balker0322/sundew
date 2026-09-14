@@ -7,8 +7,8 @@ import type {
   BudgetRecord,
   CommodityRecord,
   LocationRecord,
-  TransactionPayload,
-  TransactionRecord,
+  EntryPayload,
+  EntryRecord,
 } from "@/lib/types";
 import { api } from "@/lib/api";
 
@@ -19,12 +19,12 @@ function toLocalInputValue(date: Date): string {
   )}:${pad(date.getMinutes())}`;
 }
 
-export function TransactionForm({
+export function EntryForm({
   locations,
   budgets,
   commodities = [],
   baseCurrency = "USD",
-  transaction = null,
+  entry = null,
   onCreated,
   onUpdated,
   onClose,
@@ -33,12 +33,12 @@ export function TransactionForm({
   budgets: BudgetRecord[];
   commodities?: CommodityRecord[];
   baseCurrency?: string;
-  transaction?: TransactionRecord | null;
-  onCreated: (transaction: TransactionRecord) => void;
-  onUpdated?: (transaction: TransactionRecord) => void;
+  entry?: EntryRecord | null;
+  onCreated: (entry: EntryRecord) => void;
+  onUpdated?: (entry: EntryRecord) => void;
   onClose: () => void;
 }): JSX.Element {
-  const isEditing = transaction !== null;
+  const isEditing = entry !== null;
 
   const baseCommodityId = useMemo(
     () => commodities.find((commodity) => commodity.symbol === baseCurrency)?.id ?? commodities[0]?.id ?? "",
@@ -54,27 +54,27 @@ export function TransactionForm({
   const nowValue = toLocalInputValue(new Date());
 
   const [dateValue, setDateValue] = useState(
-    transaction ? toLocalInputValue(new Date(transaction.transaction_date)) : nowValue,
+    entry ? toLocalInputValue(new Date(entry.transaction_date)) : nowValue,
   );
-  const [description, setDescription] = useState(transaction?.description ?? "");
+  const [description, setDescription] = useState(entry?.description ?? "");
 
-  const [sourceLocation, setSourceLocation] = useState(transaction?.source_location ?? firstInternal?.id ?? "");
-  const [sourceBudget, setSourceBudget] = useState(transaction?.source_budget ?? firstBudget?.id ?? "");
+  const [sourceLocation, setSourceLocation] = useState(entry?.source_location ?? firstInternal?.id ?? "");
+  const [sourceBudget, setSourceBudget] = useState(entry?.source_budget ?? firstBudget?.id ?? "");
   const [sourceCommodity, setSourceCommodity] = useState(
-    transaction?.source_commodity ?? baseCommodityId,
+    entry?.source_commodity ?? baseCommodityId,
   );
-  const [sourceAmount, setSourceAmount] = useState(transaction?.source_amount ?? "");
+  const [sourceAmount, setSourceAmount] = useState(entry?.source_amount ?? "");
 
   const [destinationLocation, setDestinationLocation] = useState(
-    transaction?.destination_location ?? firstExpense?.id ?? firstInternal?.id ?? "",
+    entry?.destination_location ?? firstExpense?.id ?? firstInternal?.id ?? "",
   );
   const [destinationBudget, setDestinationBudget] = useState(
-    transaction?.destination_budget ?? firstBudget?.id ?? "",
+    entry?.destination_budget ?? firstBudget?.id ?? "",
   );
   const [destinationCommodity, setDestinationCommodity] = useState(
-    transaction?.destination_commodity ?? baseCommodityId,
+    entry?.destination_commodity ?? baseCommodityId,
   );
-  const [destinationAmount, setDestinationAmount] = useState(transaction?.destination_amount ?? "");
+  const [destinationAmount, setDestinationAmount] = useState(entry?.destination_amount ?? "");
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -126,7 +126,7 @@ export function TransactionForm({
       return;
     }
 
-    const payload: TransactionPayload = {
+    const payload: EntryPayload = {
       transaction_date: new Date(dateValue).toISOString(),
       source_location: sourceLocation,
       source_budget: sourceBudget,
@@ -143,10 +143,10 @@ export function TransactionForm({
     setError(null);
     try {
       if (isEditing) {
-        const updated = await api.updateTransaction(transaction.id, payload);
+        const updated = await api.updateEntry(entry.id, payload);
         onUpdated?.(updated);
       } else {
-        const created = await api.createTransaction(payload);
+        const created = await api.createEntry(payload);
         onCreated(created);
       }
       onClose();

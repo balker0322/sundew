@@ -43,8 +43,8 @@ describe("ImportMovementsModal", () => {
   });
 
   it("previews a file and commits with the selected location types", async () => {
-    const previewSpy = vi.spyOn(api, "previewTransactionsImport").mockResolvedValue(PREVIEW);
-    const importSpy = vi.spyOn(api, "importTransactions").mockResolvedValue(RESULT);
+    const previewSpy = vi.spyOn(api, "previewEntriesImport").mockResolvedValue(PREVIEW);
+    const importSpy = vi.spyOn(api, "importEntries").mockResolvedValue(RESULT);
     const onImported = vi.fn();
 
     render(<ImportMovementsModal onClose={vi.fn()} onImported={onImported} />);
@@ -90,7 +90,7 @@ describe("ImportMovementsModal", () => {
       new_locations: [],
       budgets_to_create: [],
     };
-    vi.spyOn(api, "previewTransactionsImport").mockResolvedValue(preview);
+    vi.spyOn(api, "previewEntriesImport").mockResolvedValue(preview);
 
     render(<ImportMovementsModal onClose={vi.fn()} onImported={vi.fn()} />);
 
@@ -121,10 +121,10 @@ describe("ImportMovementsModal", () => {
       last_transaction_date: null,
     };
     const previewSpy = vi
-      .spyOn(api, "previewTransactionsImport")
+      .spyOn(api, "previewEntriesImport")
       .mockResolvedValueOnce(gatedPreview)
       .mockResolvedValueOnce(fullPreview);
-    const importSpy = vi.spyOn(api, "importTransactions").mockResolvedValue(RESULT);
+    const importSpy = vi.spyOn(api, "importEntries").mockResolvedValue(RESULT);
 
     render(<ImportMovementsModal onClose={vi.fn()} onImported={vi.fn()} />);
 
@@ -144,7 +144,7 @@ describe("ImportMovementsModal", () => {
   });
 
   it("disables importing when there is nothing to create", async () => {
-    vi.spyOn(api, "previewTransactionsImport").mockResolvedValue({
+    vi.spyOn(api, "previewEntriesImport").mockResolvedValue({
       ...PREVIEW,
       rows_to_create: 0,
       rows_to_skip_duplicates: 2,

@@ -28,7 +28,7 @@ def test_endpoints_require_authentication(unauth_client: TestClient) -> None:
     for path in [
         "/api/v1/locations",
         "/api/v1/budgets",
-        "/api/v1/transactions",
+        "/api/v1/entries",
         "/api/v1/commodities",
         "/api/v1/prices",
         "/api/v1/trades",
@@ -244,7 +244,7 @@ def test_empty_ledger_overview_returns_zeroes(api_client: TestClient) -> None:
     overview = api_client.get("/api/v1/analytics/overview")
     assert overview.status_code == 200
     data = overview.json()
-    assert data["transaction_count"] == 0
+    assert data["entry_count"] == 0
     assert data["tracked_total"] == "0.00"
     assert data["hidden_total"] == "0.00"
     assert data["total_income"] == "0.00"
@@ -263,7 +263,7 @@ def test_empty_ledger_overview_returns_zeroes(api_client: TestClient) -> None:
 def test_full_double_entry_flow_and_analytics(api_client: TestClient, seeded_pb, seeded_user: dict[str, str]) -> None:
     nodes = seeded_user
     income = api_client.post(
-        "/api/v1/transactions",
+        "/api/v1/entries",
         json={
             "transaction_date": "2026-09-01T09:00:00.000Z",
             "amount": "1000.00",
@@ -277,7 +277,7 @@ def test_full_double_entry_flow_and_analytics(api_client: TestClient, seeded_pb,
     assert income.json()["amount"] == "1000.00"
 
     expense = api_client.post(
-        "/api/v1/transactions",
+        "/api/v1/entries",
         json={
             "transaction_date": "2026-09-02T09:00:00.000Z",
             "amount": "300.00",
@@ -290,12 +290,12 @@ def test_full_double_entry_flow_and_analytics(api_client: TestClient, seeded_pb,
     )
     assert expense.status_code == 201
 
-    ledger = api_client.get("/api/v1/transactions").json()
+    ledger = api_client.get("/api/v1/entries").json()
     assert len(ledger) == 2
     assert [tx["description"] for tx in ledger] == ["groceries", None]  # newest date first
 
     overview = api_client.get("/api/v1/analytics/overview").json()
-    assert overview["transaction_count"] == 2
+    assert overview["entry_count"] == 2
     assert overview["tracked_total"] == "700.00"
     assert overview["hidden_total"] == "-700.00"
     assert overview["books_balanced"] is True
@@ -323,7 +323,7 @@ def test_full_double_entry_flow_and_analytics(api_client: TestClient, seeded_pb,
 def test_transaction_validation_via_api(api_client: TestClient, seeded_pb, seeded_user: dict[str, str]) -> None:
     nodes = seeded_user
     response = api_client.post(
-        "/api/v1/transactions",
+        "/api/v1/entries",
         json={
             "transaction_date": "2026-09-03T09:00:00Z",
             "amount": "5.00",
@@ -342,7 +342,7 @@ def test_negative_amount_transaction_is_accepted_and_balances_invert(api_client:
     # A -100 income movement (salary -> checking) nets the same as +100 the
     # other direction.
     response = api_client.post(
-        "/api/v1/transactions",
+        "/api/v1/entries",
         json={
             "transaction_date": "2026-09-03T09:00:00Z",
             "amount": "-100.00",
@@ -362,7 +362,7 @@ def test_negative_amount_transaction_is_accepted_and_balances_invert(api_client:
 def test_zero_amount_transaction_is_rejected(api_client: TestClient, seeded_pb, seeded_user: dict[str, str]) -> None:
     nodes = seeded_user
     response = api_client.post(
-        "/api/v1/transactions",
+        "/api/v1/entries",
         json={
             "transaction_date": "2026-09-03T09:00:00Z",
             "amount": "0.00",
@@ -377,9 +377,9 @@ def test_zero_amount_transaction_is_rejected(api_client: TestClient, seeded_pb, 
 
 def test_delete_transaction_via_api(api_client: TestClient, pb) -> None:
     seed_transaction(pb, "tx-1", "10.00", "loc-a", "loc-b")
-    assert api_client.delete("/api/v1/transactions/tx-1").status_code == 204
-    assert api_client.get("/api/v1/transactions/tx-1").status_code == 404
-    assert api_client.get("/api/v1/transactions").json() == []
+    assert api_client.delete("/api/v1/entries/tx-1").status_code == 204
+    assert api_client.get("/api/v1/entries/tx-1").status_code == 404
+    assert api_client.get("/api/v1/entries").json() == []
 
 
 def test_foreign_user_data_never_surfaces(api_client: TestClient, pb) -> None:
@@ -409,7 +409,7 @@ def test_system_location_keeps_money_off_books_via_api(
     ).json()
 
     income = api_client.post(
-        "/api/v1/transactions",
+        "/api/v1/entries",
         json={
             "transaction_date": "2026-09-01T09:00:00.000Z",
             "amount": "1000.00",
@@ -423,7 +423,7 @@ def test_system_location_keeps_money_off_books_via_api(
 
     # A forced "adjustment": park 300 out of the tracked economy.
     parked = api_client.post(
-        "/api/v1/transactions",
+        "/api/v1/entries",
         json={
             "transaction_date": "2026-09-02T09:00:00.000Z",
             "amount": "300.00",
@@ -459,7 +459,7 @@ def test_illiquid_internal_location_counts_toward_net_worth_but_not_available(
     assert system["liquid"] is True
 
     api_client.post(
-        "/api/v1/transactions",
+        "/api/v1/entries",
         json={
             "transaction_date": "2026-09-01T09:00:00.000Z",
             "amount": "1000.00",
@@ -470,7 +470,7 @@ def test_illiquid_internal_location_counts_toward_net_worth_but_not_available(
         },
     )
     park = api_client.post(
-        "/api/v1/transactions",
+        "/api/v1/entries",
         json={
             "transaction_date": "2026-09-02T09:00:00.000Z",
             "amount": "400.00",

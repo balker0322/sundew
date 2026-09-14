@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   buildCategoryTree,
   buildExpenseByLocation,
-  expenseTransactions,
+  expenseEntries,
   flattenCategories,
   inMonthRange,
   summarize,
   topExpenses,
   utcMonthKey,
 } from "@/lib/expenseReport";
-import type { BudgetRecord, LocationRecord, TransactionRecord } from "@/lib/types";
+import type { BudgetRecord, LocationRecord, EntryRecord } from "@/lib/types";
 
 const location = (id: string, name: string, type: LocationRecord["type"]): LocationRecord => ({
   id,
@@ -30,7 +30,7 @@ const budget = (id: string, name: string, parent: string | null = null): BudgetR
   updated: "2026-01-01T00:00:00.000Z",
 });
 
-const transaction = (overrides: Partial<TransactionRecord>): TransactionRecord => ({
+const entry = (overrides: Partial<EntryRecord>): EntryRecord => ({
   id: "tx",
   transaction_date: "2026-09-15T12:00:00.000Z",
   amount: "0.00",
@@ -65,13 +65,13 @@ const budgetById = new Map<string, BudgetRecord>([
 ]);
 
 const expenses = [
-  transaction({ id: "e1", amount: "100.00", source_location: "checking", source_budget: "food" }),
-  transaction({ id: "e2", amount: "50.00", source_location: "cash", source_budget: "travel" }),
-  transaction({ id: "e3", amount: "200.00", source_location: "bank", source_budget: "rent" }),
+  entry({ id: "e1", amount: "100.00", source_location: "checking", source_budget: "food" }),
+  entry({ id: "e2", amount: "50.00", source_location: "cash", source_budget: "travel" }),
+  entry({ id: "e3", amount: "200.00", source_location: "bank", source_budget: "rent" }),
 ];
 
 const income = [
-  transaction({
+  entry({
     id: "i1",
     amount: "1000.00",
     source_location: "salary",
@@ -95,20 +95,20 @@ describe("month helpers", () => {
   });
 });
 
-describe("expenseTransactions", () => {
-  const all = [...expenses, ...income, transaction({ id: "t1", source_location: "checking", destination_location: "cash" })];
+describe("expenseEntries", () => {
+  const all = [...expenses, ...income, entry({ id: "t1", source_location: "checking", destination_location: "cash" })];
 
   it("keeps only expenses", () => {
-    expect(expenseTransactions(all, locationById).map((entry) => entry.id)).toEqual(["e1", "e2", "e3"]);
+    expect(expenseEntries(all, locationById).map((entry) => entry.id)).toEqual(["e1", "e2", "e3"]);
   });
 
   it("filters by month window", () => {
-    const older = transaction({
+    const older = entry({
       id: "old",
       amount: "10.00",
       transaction_date: "2025-01-10T00:00:00.000Z",
     });
-    expect(expenseTransactions([...all, older], locationById, "2026-01", "2026-12").map((e) => e.id)).toEqual([
+    expect(expenseEntries([...all, older], locationById, "2026-01", "2026-12").map((e) => e.id)).toEqual([
       "e1",
       "e2",
       "e3",

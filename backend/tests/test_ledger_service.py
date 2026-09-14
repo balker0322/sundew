@@ -9,10 +9,10 @@ from fastapi import HTTPException
 from app.core.pb_client import AuthenticatedUser
 from app.models.schemas import (
     BudgetCreate,
+    EntryCreate,
+    EntryUpdate,
     LocationCreate,
     LocationUpdate,
-    TransactionCreate,
-    TransactionUpdate,
 )
 from app.services.pb_service import LedgerService
 from tests.fakes import OTHER_USER_ID, USER_ID, FakePBClient, pb_error
@@ -136,7 +136,7 @@ def ledger(service: LedgerService, pb: FakePBClient) -> dict:
     }
 
 
-def transaction_payload(ledger: dict, **overrides) -> TransactionCreate:
+def transaction_payload(ledger: dict, **overrides) -> EntryCreate:
     defaults = {
         "transaction_date": datetime(2026, 1, 15, tzinfo=UTC),
         "amount": "100.00",
@@ -146,31 +146,31 @@ def transaction_payload(ledger: dict, **overrides) -> TransactionCreate:
         "destination_budget": ledger["available"],
     }
     defaults.update(overrides)
-    return TransactionCreate(**defaults)
+    return EntryCreate(**defaults)
 
 
 def test_create_transaction_maps_money_and_dates(service: LedgerService, ledger: dict) -> None:
-    created = service.create_transaction(transaction_payload(ledger))
+    created = service.create_entry(transaction_payload(ledger))
     assert created.amount == "100.00"
     assert created.source_location == ledger["income"]
     assert created.transaction_date.tzinfo is not None
 
 
 def test_create_negative_amount_refund_is_allowed(service: LedgerService, ledger: dict) -> None:
-    refund = service.create_transaction(transaction_payload(ledger, amount="-50.00"))
+    refund = service.create_entry(transaction_payload(ledger, amount="-50.00"))
     assert refund.amount == "-50.00"
 
 
 def test_create_transaction_requires_known_nodes(service: LedgerService, ledger: dict) -> None:
     with pytest.raises(HTTPException) as exc:
-        service.create_transaction(transaction_payload(ledger, destination_budget="missing-budget"))
+        service.create_entry(transaction_payload(ledger, destination_budget="missing-budget"))
     assert exc.value.status_code == 400
     assert "Unknown ledger node" in exc.value.detail
 
 
 def test_create_transaction_rejects_non_internal_to_non_internal(service: LedgerService, ledger: dict) -> None:
     with pytest.raises(HTTPException) as exc:
-        service.create_transaction(
+        service.create_entry(
             transaction_payload(
                 ledger,
                 source_location=ledger["income"],
@@ -183,7 +183,7 @@ def test_create_transaction_rejects_non_internal_to_non_internal(service: Ledger
 
 def test_create_transaction_rejects_no_op(service: LedgerService, ledger: dict) -> None:
     with pytest.raises(HTTPException) as exc:
-        service.create_transaction(
+        service.create_entry(
             transaction_payload(
                 ledger,
                 source_location=ledger["checking"],
@@ -195,7 +195,7 @@ def test_create_transaction_rejects_no_op(service: LedgerService, ledger: dict) 
 
 
 def test_create_transaction_allows_internal_transfer_with_different_budget(service: LedgerService, ledger: dict) -> None:
-    created = service.create_transaction(
+    created = service.create_entry(
         transaction_payload(
             ledger,
             source_location=ledger["checking"],
@@ -207,33 +207,33 @@ def test_create_transaction_allows_internal_transfer_with_different_budget(servi
 
 
 def test_update_transaction_revalidates_full_node_set(service: LedgerService, ledger: dict) -> None:
-    created = service.create_transaction(transaction_payload(ledger))
+    created = service.create_entry(transaction_payload(ledger))
     # Changing the destination location to another non-internal node is invalid.
     with pytest.raises(HTTPException) as exc:
-        service.update_transaction(
+        service.update_entry(
             created.id,
-            TransactionUpdate(destination_location=ledger["expense"]),
+            EntryUpdate(destination_location=ledger["expense"]),
         )
     assert exc.value.status_code == 400
 
 
 def test_update_transaction_partial_amount_keeps_other_nodes(service: LedgerService, ledger: dict) -> None:
-    created = service.create_transaction(transaction_payload(ledger, amount="50.00"))
-    updated = service.update_transaction(created.id, TransactionUpdate(amount="75.50"))
+    created = service.create_entry(transaction_payload(ledger, amount="50.00"))
+    updated = service.update_entry(created.id, EntryUpdate(amount="75.50"))
     assert updated.amount == "75.50"
     assert updated.source_location == ledger["income"]
 
 
 def test_delete_transaction(service: LedgerService, ledger: dict) -> None:
-    created = service.create_transaction(transaction_payload(ledger))
-    service.delete_transaction(created.id)
+    created = service.create_entry(transaction_payload(ledger))
+    service.delete_entry(created.id)
     with pytest.raises(HTTPException) as exc:
-        service.get_transaction(created.id)
+        service.get_entry(created.id)
     assert exc.value.status_code == 404
 
 
 def test_transaction_list_is_tenant_scoped(service: LedgerService, pb: FakePBClient, ledger: dict) -> None:
-    service.create_transaction(transaction_payload(ledger))
+    service.create_entry(transaction_payload(ledger))
     # A foreign user's entry and lines must never surface.
     pb.seed("entries", id="foreign-entry", user=OTHER_USER_ID, date="2026-01-15 00:00:00.000Z", note=None)
     pb.seed(
@@ -258,7 +258,7 @@ def test_transaction_list_is_tenant_scoped(service: LedgerService, pb: FakePBCli
         commodity=None,
         qty="1",
     )
-    transactions = service.list_transactions()
+    transactions = service.list_entries()
     assert len(transactions) == 1
     assert transactions[0].amount == "100.00"
 
@@ -266,7 +266,7 @@ def test_transaction_list_is_tenant_scoped(service: LedgerService, pb: FakePBCli
 def test_movement_is_stored_as_entry_and_two_journal_lines(
     service: LedgerService, pb: FakePBClient, ledger: dict
 ) -> None:
-    created = service.create_transaction(transaction_payload(ledger, amount="100.00"))
+    created = service.create_entry(transaction_payload(ledger, amount="100.00"))
     assert len(pb.collection("entries").store) == 1
     lines = sorted(pb.collection("journal").store, key=lambda line: line["sequence"])
     assert len(lines) == 2
@@ -279,23 +279,23 @@ def test_movement_is_stored_as_entry_and_two_journal_lines(
 
 
 def test_negative_amount_round_trips_through_journal(service: LedgerService, ledger: dict) -> None:
-    created = service.create_transaction(transaction_payload(ledger, amount="-100.00"))
+    created = service.create_entry(transaction_payload(ledger, amount="-100.00"))
     assert created.amount == "-100.00"
-    reloaded = service.get_transaction(created.id)
+    reloaded = service.get_entry(created.id)
     assert reloaded.amount == "-100.00"
     assert reloaded.source_location == ledger["income"]
 
 
 def test_update_replaces_journal_lines(service: LedgerService, pb: FakePBClient, ledger: dict) -> None:
-    created = service.create_transaction(transaction_payload(ledger, amount="50.00"))
-    service.update_transaction(created.id, TransactionUpdate(amount="75.50"))
+    created = service.create_entry(transaction_payload(ledger, amount="50.00"))
+    service.update_entry(created.id, EntryUpdate(amount="75.50"))
     amounts = sorted(line["qty"] for line in pb.collection("journal").store)
     assert amounts == ["-75.50", "75.50"]  # replaced, not appended
 
 
 def test_delete_removes_entry_and_lines(service: LedgerService, pb: FakePBClient, ledger: dict) -> None:
-    created = service.create_transaction(transaction_payload(ledger))
-    service.delete_transaction(created.id)
+    created = service.create_entry(transaction_payload(ledger))
+    service.delete_entry(created.id)
     assert pb.collection("entries").store == []
     assert pb.collection("journal").store == []
 

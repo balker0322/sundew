@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
-import type { BudgetRecord, LocationRecord, TransactionRecord } from "@/lib/types";
+import type { BudgetRecord, LocationRecord, EntryRecord } from "@/lib/types";
 import {
-  matchesTransactionFilters,
+  matchesEntryFilters,
   movementKind,
-  paginateTransactions,
+  paginateEntries,
   referencedBudgetIds,
   referencedLocationIds,
-  sortTransactions,
-  type TransactionListContext,
-  type TransactionListFilters,
-} from "@/lib/transactionList";
+  sortEntries,
+  type EntryListContext,
+  type EntryListFilters,
+} from "@/lib/entryList";
 
 const location = (id: string, name: string, type: LocationRecord["type"]): LocationRecord => ({
   id,
@@ -33,8 +33,8 @@ const budget = (id: string, name: string): BudgetRecord => ({
 const tx = (
   id: string,
   date: string,
-  fields: Partial<TransactionRecord> = {},
-): TransactionRecord => ({
+  fields: Partial<EntryRecord> = {},
+): EntryRecord => ({
   id,
   transaction_date: date,
   amount: "1.00",
@@ -62,12 +62,12 @@ const LOCATIONS = [
 
 const BUDGETS = [budget("budget-a", "Available"), budget("budget-b", "Food")];
 
-const CONTEXT: TransactionListContext = {
+const CONTEXT: EntryListContext = {
   locationById: new Map(LOCATIONS.map((l) => [l.id, l])),
   budgetById: new Map(BUDGETS.map((b) => [b.id, b])),
 };
 
-const DEFAULT_FILTERS: TransactionListFilters = {
+const DEFAULT_FILTERS: EntryListFilters = {
   query: "",
   flow: "all",
   locationId: "all",
@@ -99,7 +99,7 @@ describe("movementKind", () => {
   });
 });
 
-describe("matchesTransactionFilters", () => {
+describe("matchesEntryFilters", () => {
   const rows = [
     tx("income-1", "2026-01-10", {
       source_location: "salary",
@@ -120,40 +120,40 @@ describe("matchesTransactionFilters", () => {
   ];
 
   it("keeps every row when no filters are set", () => {
-    expect(rows.every((row) => matchesTransactionFilters(row, DEFAULT_FILTERS, CONTEXT))).toBe(true);
+    expect(rows.every((row) => matchesEntryFilters(row, DEFAULT_FILTERS, CONTEXT))).toBe(true);
   });
 
   it("filters by flow", () => {
     const incomeOnly = rows.filter((row) =>
-      matchesTransactionFilters(row, { ...DEFAULT_FILTERS, flow: "income" }, CONTEXT),
+      matchesEntryFilters(row, { ...DEFAULT_FILTERS, flow: "income" }, CONTEXT),
     );
     expect(incomeOnly.map((row) => row.id)).toEqual(["income-1"]);
   });
 
   it("filters by a participating location", () => {
     const checkingOnly = rows.filter((row) =>
-      matchesTransactionFilters(row, { ...DEFAULT_FILTERS, locationId: "checking" }, CONTEXT),
+      matchesEntryFilters(row, { ...DEFAULT_FILTERS, locationId: "checking" }, CONTEXT),
     );
     expect(checkingOnly.map((row) => row.id)).toEqual(["income-1", "expense-1", "transfer-1"]);
   });
 
   it("filters by an income-source location", () => {
     const salaryOnly = rows.filter((row) =>
-      matchesTransactionFilters(row, { ...DEFAULT_FILTERS, locationId: "salary" }, CONTEXT),
+      matchesEntryFilters(row, { ...DEFAULT_FILTERS, locationId: "salary" }, CONTEXT),
     );
     expect(salaryOnly.map((row) => row.id)).toEqual(["income-1"]);
   });
 
   it("filters by a participating budget", () => {
     const food = rows.filter((row) =>
-      matchesTransactionFilters(row, { ...DEFAULT_FILTERS, budgetId: "budget-b" }, CONTEXT),
+      matchesEntryFilters(row, { ...DEFAULT_FILTERS, budgetId: "budget-b" }, CONTEXT),
     );
     expect(food.map((row) => row.id)).toEqual(["expense-1"]);
   });
 
   it("searches description and account/budget names case-insensitively", () => {
     const matches = (query: string) =>
-      rows.filter((row) => matchesTransactionFilters(row, { ...DEFAULT_FILTERS, query }, CONTEXT));
+      rows.filter((row) => matchesEntryFilters(row, { ...DEFAULT_FILTERS, query }, CONTEXT));
     expect(matches("grocery").map((row) => row.id)).toEqual(["expense-1"]);
     expect(matches("GROCERY").map((row) => row.id)).toEqual(["expense-1"]);
     expect(matches("savings").map((row) => row.id)).toEqual(["transfer-1"]);
@@ -163,41 +163,41 @@ describe("matchesTransactionFilters", () => {
 
   it("combines search and flow filters", () => {
     const matched = rows.filter((row) =>
-      matchesTransactionFilters(row, { ...DEFAULT_FILTERS, query: "checking", flow: "income" }, CONTEXT),
+      matchesEntryFilters(row, { ...DEFAULT_FILTERS, query: "checking", flow: "income" }, CONTEXT),
     );
     expect(matched.map((row) => row.id)).toEqual(["income-1"]);
   });
 
   it("filters to an inclusive date range", () => {
     const matched = rows.filter((row) =>
-      matchesTransactionFilters(row, { ...DEFAULT_FILTERS, dateFrom: "2026-01-11", dateTo: "2026-01-14" }, CONTEXT),
+      matchesEntryFilters(row, { ...DEFAULT_FILTERS, dateFrom: "2026-01-11", dateTo: "2026-01-14" }, CONTEXT),
     );
     expect(matched.map((row) => row.id)).toEqual(["expense-1"]);
   });
 
   it("honours only the lower or upper date bound", () => {
     const after = rows.filter((row) =>
-      matchesTransactionFilters(row, { ...DEFAULT_FILTERS, dateFrom: "2026-01-13" }, CONTEXT),
+      matchesEntryFilters(row, { ...DEFAULT_FILTERS, dateFrom: "2026-01-13" }, CONTEXT),
     );
     expect(after.map((row) => row.id)).toEqual(["transfer-1"]);
 
     const before = rows.filter((row) =>
-      matchesTransactionFilters(row, { ...DEFAULT_FILTERS, dateTo: "2026-01-11" }, CONTEXT),
+      matchesEntryFilters(row, { ...DEFAULT_FILTERS, dateTo: "2026-01-11" }, CONTEXT),
     );
     expect(before.map((row) => row.id)).toEqual(["income-1"]);
   });
 
-  it("matches on the local calendar date of each transaction", () => {
+  it("matches on the local calendar date of each entry", () => {
     const t = tx("late-evening", "2026-01-10T23:30:00.000Z", {
       source_location: "checking",
       destination_location: "expense",
     });
-    const filters: TransactionListFilters = { ...DEFAULT_FILTERS, dateFrom: "2026-01-10", dateTo: "2026-01-10" };
-    expect(matchesTransactionFilters(t, filters, CONTEXT)).toBe(true);
+    const filters: EntryListFilters = { ...DEFAULT_FILTERS, dateFrom: "2026-01-10", dateTo: "2026-01-10" };
+    expect(matchesEntryFilters(t, filters, CONTEXT)).toBe(true);
   });
 });
 
-describe("sortTransactions", () => {
+describe("sortEntries", () => {
   const rows = [
     tx("old", "2026-01-01T00:00:00.000Z"),
     tx("mid", "2026-06-01T00:00:00.000Z"),
@@ -205,25 +205,25 @@ describe("sortTransactions", () => {
   ];
 
   it("sorts newest first by default", () => {
-    expect(sortTransactions(rows, "newest").map((row) => row.id)).toEqual(["new", "mid", "old"]);
+    expect(sortEntries(rows, "newest").map((row) => row.id)).toEqual(["new", "mid", "old"]);
   });
 
   it("sorts oldest first when requested", () => {
-    expect(sortTransactions(rows, "oldest").map((row) => row.id)).toEqual(["old", "mid", "new"]);
+    expect(sortEntries(rows, "oldest").map((row) => row.id)).toEqual(["old", "mid", "new"]);
   });
 
   it("does not mutate the input array", () => {
     const copy = [...rows];
-    sortTransactions(rows, "newest");
+    sortEntries(rows, "newest");
     expect(rows).toEqual(copy);
   });
 });
 
-describe("paginateTransactions", () => {
+describe("paginateEntries", () => {
   const rows = Array.from({ length: 25 }, (_, index) => tx(`tx-${index}`, "2026-01-01T00:00:00.000Z"));
 
   it("returns the requested slice and totals", () => {
-    const result = paginateTransactions(rows, 2, 10);
+    const result = paginateEntries(rows, 2, 10);
     expect(result.total).toBe(25);
     expect(result.pageCount).toBe(3);
     expect(result.pageStart).toBe(10);
@@ -232,12 +232,12 @@ describe("paginateTransactions", () => {
   });
 
   it("clamps out-of-range pages", () => {
-    expect(paginateTransactions(rows, 99, 10).page).toBe(3);
-    expect(paginateTransactions(rows, 0, 10).page).toBe(1);
+    expect(paginateEntries(rows, 99, 10).page).toBe(3);
+    expect(paginateEntries(rows, 0, 10).page).toBe(1);
   });
 
   it("handles an empty collection", () => {
-    const result = paginateTransactions([], 1, 10);
+    const result = paginateEntries([], 1, 10);
     expect(result.total).toBe(0);
     expect(result.pageCount).toBe(1);
     expect(result.rows).toEqual([]);

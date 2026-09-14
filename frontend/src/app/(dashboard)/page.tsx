@@ -23,14 +23,14 @@ import {
   totalsFor,
   type DashboardRange,
 } from "@/lib/dashboard";
-import { buildCategoryTree, expenseTransactions, incomeTransactions } from "@/lib/expenseReport";
+import { buildCategoryTree, expenseEntries, incomeEntries } from "@/lib/expenseReport";
 import type {
   AnalyticsOverview,
   BudgetRecord,
   CashFlowBucket,
   LocationRecord,
   NetWorthPoint,
-  TransactionRecord,
+  EntryRecord,
 } from "@/lib/types";
 import { cn, formatDate, formatMoney, formatPercent, formatSignedMoney } from "@/lib/utils";
 
@@ -42,7 +42,7 @@ export default function OverviewPage(): JSX.Element {
   const [overview, setOverview] = useState<AnalyticsOverview | null>(null);
   const [cashflow, setCashflow] = useState<CashFlowBucket[]>([]);
   const [networth, setNetworth] = useState<NetWorthPoint[]>([]);
-  const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
+  const [entries, setEntries] = useState<EntryRecord[]>([]);
   const [locations, setLocations] = useState<LocationRecord[]>([]);
   const [budgets, setBudgets] = useState<BudgetRecord[]>([]);
   const [range, setRange] = useState<DashboardRange>("12m");
@@ -55,19 +55,19 @@ export default function OverviewPage(): JSX.Element {
     setLoading(true);
     setError(null);
     try {
-      const [overviewData, cashflowData, networthData, transactionData, locationData, budgetData] =
+      const [overviewData, cashflowData, networthData, entryData, locationData, budgetData] =
         await Promise.all([
           api.overview(),
           api.cashflowSeries(),
           api.networthSeries(),
-          api.listTransactions(),
+          api.listEntries(),
           api.listLocations(),
           api.listBudgets(),
         ]);
       setOverview(overviewData);
       setCashflow(cashflowData.buckets);
       setNetworth(networthData.points);
-      setTransactions(transactionData);
+      setEntries(entryData);
       setLocations(locationData);
       setBudgets(budgetData);
     } catch (err) {
@@ -120,31 +120,31 @@ export default function OverviewPage(): JSX.Element {
   const windowStart = windowBounds?.start;
   const windowEnd = windowBounds?.end;
 
-  const rangeExpenseTransactions = useMemo(
-    () => expenseTransactions(transactions, locationMap, windowStart, windowEnd),
-    [transactions, locationMap, windowStart, windowEnd],
+  const rangeExpenseEntries = useMemo(
+    () => expenseEntries(entries, locationMap, windowStart, windowEnd),
+    [entries, locationMap, windowStart, windowEnd],
   );
-  const rangeIncomeTransactions = useMemo(
-    () => incomeTransactions(transactions, locationMap, windowStart, windowEnd),
-    [transactions, locationMap, windowStart, windowEnd],
+  const rangeIncomeEntries = useMemo(
+    () => incomeEntries(entries, locationMap, windowStart, windowEnd),
+    [entries, locationMap, windowStart, windowEnd],
   );
   const expenseCategories = useMemo(
     () =>
-      buildCategoryTree(rangeExpenseTransactions, budgetMap, "source_budget").map((node) => ({
+      buildCategoryTree(rangeExpenseEntries, budgetMap, "source_budget").map((node) => ({
         id: node.budgetId,
         name: node.name,
         total: String(node.amount),
       })),
-    [rangeExpenseTransactions, budgetMap],
+    [rangeExpenseEntries, budgetMap],
   );
   const incomeCategories = useMemo(
     () =>
-      buildCategoryTree(rangeIncomeTransactions, budgetMap, "destination_budget").map((node) => ({
+      buildCategoryTree(rangeIncomeEntries, budgetMap, "destination_budget").map((node) => ({
         id: node.budgetId,
         name: node.name,
         total: String(node.amount),
       })),
-    [rangeIncomeTransactions, budgetMap],
+    [rangeIncomeEntries, budgetMap],
   );
 
   if (loading && !overview) {
@@ -168,7 +168,7 @@ export default function OverviewPage(): JSX.Element {
 
   if (!overview) return <></>;
 
-  const empty = overview.transaction_count === 0 && locationRows.length === 0;
+  const empty = overview.entry_count === 0 && locationRows.length === 0;
   const comparisonHint = hasComparison ? "vs previous period" : null;
 
   const incomeDelta = percentChange(currentTotals.income, previousTotals.income);
@@ -176,7 +176,7 @@ export default function OverviewPage(): JSX.Element {
   const netDelta = hasComparison ? currentTotals.net - previousTotals.net : null;
   const rateDelta = hasComparison ? currentTotals.savingsRate - previousTotals.savingsRate : null;
 
-  const recent = transactions.slice(0, 6);
+  const recent = entries.slice(0, 6);
 
   const available = Number(overview.available) || 0;
   const illiquidAmount = Number(overview.illiquid) || 0;
@@ -226,7 +226,7 @@ export default function OverviewPage(): JSX.Element {
             Your ledger is empty. Start by creating an account, then record a first movement.
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
-            <Link href="/transactions">
+            <Link href="/entries">
               <Button size="sm">Record a movement</Button>
             </Link>
             <Link href="/locations">
@@ -353,7 +353,7 @@ export default function OverviewPage(): JSX.Element {
               title="Recent movements"
               action={
                 <Link
-                  href="/transactions"
+                  href="/entries"
                   className="text-xs font-medium text-indigo-600 hover:text-indigo-500 dark:text-indigo-400"
                 >
                   View all
@@ -364,20 +364,20 @@ export default function OverviewPage(): JSX.Element {
               <p className="py-6 text-center text-sm text-slate-400 dark:text-slate-500">No movements yet.</p>
             ) : (
               <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-                {recent.map((transaction) => {
-                  const source = locationMap.get(transaction.source_location);
-                  const destination = locationMap.get(transaction.destination_location);
+                {recent.map((entry) => {
+                  const source = locationMap.get(entry.source_location);
+                  const destination = locationMap.get(entry.destination_location);
                   const isIncome = source?.type === "income";
                   const isExpense = destination?.type === "expense";
-                  const amount = Math.abs(Number(transaction.base_amount ?? transaction.amount)) || 0;
+                  const amount = Math.abs(Number(entry.base_amount ?? entry.amount)) || 0;
                   return (
-                    <li key={transaction.id} className="flex items-center justify-between gap-3 py-2.5">
+                    <li key={entry.id} className="flex items-center justify-between gap-3 py-2.5">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium text-slate-800 dark:text-slate-200">
-                          {transaction.description || "Movement"}
+                          {entry.description || "Movement"}
                         </p>
                         <p className="truncate text-xs text-slate-400 dark:text-slate-500">
-                          {formatDate(transaction.transaction_date)}
+                          {formatDate(entry.transaction_date)}
                           {source ? ` · ${source.name}` : ""}
                           {destination ? ` → ${destination.name}` : ""}
                         </p>

@@ -55,20 +55,20 @@ def _load_visible(service: LedgerService) -> tuple[VisibleLedgerReport, dict]:
     budgets = service.load_budgets()
     book = service.price_book()
     # Stock views (cells/balances) value at the latest price; flows (income &
-    # expense) value each movement at its transaction-date price.
-    stock = service.load_valued_transactions(book, latest=True)
-    flows = service.load_valued_transactions(book)
+    # expense) value each movement at its movement-date price.
+    stock = service.load_valued_movements(book, latest=True)
+    flows = service.load_valued_movements(book)
 
-    visible = compute_visible_ledger(transactions=stock, locations=locations, budgets=budgets)
+    visible = compute_visible_ledger(movements=stock, locations=locations, budgets=budgets)
     cash_flow = compute_cash_flow(
-        transactions=flows,
+        movements=flows,
         locations={location.id: location for location in locations},
         budgets={budget.id: budget for budget in budgets},
     )
-    balances = compute_location_balances(transactions=stock, locations=locations)
+    balances = compute_location_balances(movements=stock, locations=locations)
     return visible, {
         "cash_flow": cash_flow,
-        "transaction_count": len(service.load_transactions()),
+        "entry_count": len(service.load_movements()),
         "net_worth": balances.net_worth,
         "available": balances.available,
         "assets": balances.assets,
@@ -192,7 +192,7 @@ def overview(service: LedgerService = Depends(_require_service)) -> AnalyticsOve
     report = meta["cash_flow"]
     holdings = service.holdings()
     return AnalyticsOverviewResponse(
-        transaction_count=meta["transaction_count"],
+        entry_count=meta["entry_count"],
         tracked_total=format_money(visible.tracked_total),
         hidden_total=format_money(visible.hidden_total),
         books_balanced=visible.books_balanced,
@@ -227,9 +227,9 @@ def cashflow_series(
     months: int | None = Query(default=None, ge=1, le=600, description="Limit to the trailing N months"),
     service: LedgerService = Depends(_require_service),
 ) -> CashFlowSeriesResponse:
-    transactions = service.load_valued_transactions(service.price_book())
+    movements = service.load_valued_movements(service.price_book())
     locations = service.load_locations()
-    report = compute_cashflow_series(transactions=transactions, locations=locations)
+    report = compute_cashflow_series(movements=movements, locations=locations)
     buckets = report.buckets[-months:] if months else report.buckets
     return CashFlowSeriesResponse(
         buckets=[

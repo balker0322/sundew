@@ -29,7 +29,7 @@ def _lines(pb, entry_id: str):
 def test_general_entry_supports_same_account_cross_commodity(api_client: TestClient, pb) -> None:
     _seed_env(pb)
     response = api_client.post(
-        "/api/v1/transactions",
+        "/api/v1/entries",
         json={
             "transaction_date": "2026-09-02T09:00:00.000Z",
             "source_location": "loc-broker",
@@ -57,7 +57,7 @@ def test_general_entry_supports_same_account_cross_commodity(api_client: TestCli
 def test_general_entry_rejects_unbalanced_same_commodity(api_client: TestClient, pb) -> None:
     _seed_env(pb)
     response = api_client.post(
-        "/api/v1/transactions",
+        "/api/v1/entries",
         json={
             "transaction_date": "2026-09-02T09:00:00.000Z",
             "source_location": "loc-broker",
@@ -77,7 +77,7 @@ def test_general_entry_rejects_unbalanced_same_commodity(api_client: TestClient,
 def test_general_entry_same_commodity_movement(api_client: TestClient, pb) -> None:
     _seed_env(pb)
     response = api_client.post(
-        "/api/v1/transactions",
+        "/api/v1/entries",
         json={
             "transaction_date": "2026-09-02T09:00:00.000Z",
             "source_location": "loc-salary",
@@ -100,7 +100,7 @@ def test_general_entry_same_commodity_movement(api_client: TestClient, pb) -> No
 def test_update_entry_can_change_a_side_commodity(api_client: TestClient, pb) -> None:
     _seed_env(pb)
     created = api_client.post(
-        "/api/v1/transactions",
+        "/api/v1/entries",
         json={
             "transaction_date": "2026-09-02T09:00:00.000Z",
             "source_location": "loc-salary",
@@ -113,7 +113,7 @@ def test_update_entry_can_change_a_side_commodity(api_client: TestClient, pb) ->
     ).json()
 
     updated = api_client.patch(
-        f"/api/v1/transactions/{created['id']}",
+        f"/api/v1/entries/{created['id']}",
         json={
             "destination_commodity": "c-btc",
             "destination_amount": "0.005",

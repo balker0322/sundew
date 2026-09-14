@@ -1,5 +1,5 @@
-import type { BudgetRecord, LocationRecord, TransactionRecord } from "./types";
-import { movementKind } from "./transactionList";
+import type { BudgetRecord, LocationRecord, EntryRecord } from "./types";
+import { movementKind } from "./entryList";
 
 export interface CategoryNode {
   budgetId: string;
@@ -26,7 +26,7 @@ export interface ExpenseSummary {
   expenseRatio: number;
 }
 
-/** Calendar month of a transaction timestamp, in UTC, e.g. `2026-09`. */
+/** Calendar month of a entry timestamp, in UTC, e.g. `2026-09`. */
 export function utcMonthKey(value: string): string {
   return typeof value === "string" ? value.slice(0, 7) : "";
 }
@@ -38,55 +38,55 @@ export function inMonthRange(month: string, start?: string, end?: string): boole
   return true;
 }
 
-function inWindow(transaction: TransactionRecord, start?: string, end?: string): boolean {
-  return inMonthRange(utcMonthKey(transaction.transaction_date), start, end);
+function inWindow(entry: EntryRecord, start?: string, end?: string): boolean {
+  return inMonthRange(utcMonthKey(entry.transaction_date), start, end);
 }
 
 export function isExpense(
-  transaction: TransactionRecord,
+  entry: EntryRecord,
   locationById: ReadonlyMap<string, LocationRecord>,
 ): boolean {
-  return movementKind(transaction, locationById) === "expense";
+  return movementKind(entry, locationById) === "expense";
 }
 
 export function isIncome(
-  transaction: TransactionRecord,
+  entry: EntryRecord,
   locationById: ReadonlyMap<string, LocationRecord>,
 ): boolean {
-  return movementKind(transaction, locationById) === "income";
+  return movementKind(entry, locationById) === "income";
 }
 
-export function expenseTransactions(
-  transactions: TransactionRecord[],
+export function expenseEntries(
+  entries: EntryRecord[],
   locationById: ReadonlyMap<string, LocationRecord>,
   start?: string,
   end?: string,
-): TransactionRecord[] {
-  return transactions.filter(
-    (transaction) => inWindow(transaction, start, end) && isExpense(transaction, locationById),
+): EntryRecord[] {
+  return entries.filter(
+    (entry) => inWindow(entry, start, end) && isExpense(entry, locationById),
   );
 }
 
-export function incomeTransactions(
-  transactions: TransactionRecord[],
+export function incomeEntries(
+  entries: EntryRecord[],
   locationById: ReadonlyMap<string, LocationRecord>,
   start?: string,
   end?: string,
-): TransactionRecord[] {
-  return transactions.filter(
-    (transaction) => inWindow(transaction, start, end) && isIncome(transaction, locationById),
+): EntryRecord[] {
+  return entries.filter(
+    (entry) => inWindow(entry, start, end) && isIncome(entry, locationById),
   );
 }
 
-export function summarize(expenses: TransactionRecord[], income: TransactionRecord[]): ExpenseSummary {
+export function summarize(expenses: EntryRecord[], income: EntryRecord[]): ExpenseSummary {
   let expense = 0;
   let largest = 0;
-  for (const transaction of expenses) {
-    const amount = Math.abs(Number(transaction.base_amount ?? transaction.amount)) || 0;
+  for (const entry of expenses) {
+    const amount = Math.abs(Number(entry.base_amount ?? entry.amount)) || 0;
     expense += amount;
     if (amount > largest) largest = amount;
   }
-  const incomeTotal = income.reduce((total, transaction) => total + (Math.abs(Number(transaction.base_amount ?? transaction.amount)) || 0), 0);
+  const incomeTotal = income.reduce((total, entry) => total + (Math.abs(Number(entry.base_amount ?? entry.amount)) || 0), 0);
   return {
     expense,
     income: incomeTotal,
@@ -105,7 +105,7 @@ const UNKNOWN_BUDGET = "Unknown";
  * attributed to the debited source budget, income to the credited destination).
  */
 export function buildCategoryTree(
-  transactions: TransactionRecord[],
+  entries: EntryRecord[],
   budgetById: ReadonlyMap<string, BudgetRecord>,
   budgetField: "source_budget" | "destination_budget",
 ): CategoryNode[] {
@@ -117,9 +117,9 @@ export function buildCategoryTree(
     totals.set(id, current);
   };
 
-  for (const transaction of transactions) {
-    const amount = Math.abs(Number(transaction.base_amount ?? transaction.amount)) || 0;
-    let id: string | null = transaction[budgetField];
+  for (const entry of entries) {
+    const amount = Math.abs(Number(entry.base_amount ?? entry.amount)) || 0;
+    let id: string | null = entry[budgetField];
     const visited = new Set<string>();
     while (id && !visited.has(id)) {
       visited.add(id);
@@ -156,26 +156,26 @@ export function buildCategoryTree(
 }
 
 export function buildExpenseByLocation(
-  expenses: TransactionRecord[],
+  expenses: EntryRecord[],
   locationById: ReadonlyMap<string, LocationRecord>,
 ): LocationTotal[] {
   const totals = new Map<string, LocationTotal>();
-  for (const transaction of expenses) {
-    const id = transaction.source_location;
+  for (const entry of expenses) {
+    const id = entry.source_location;
     const current = totals.get(id) ?? {
       id,
       name: locationById.get(id)?.name ?? "Unknown",
       amount: 0,
       count: 0,
     };
-    current.amount += Math.abs(Number(transaction.base_amount ?? transaction.amount)) || 0;
+    current.amount += Math.abs(Number(entry.base_amount ?? entry.amount)) || 0;
     current.count += 1;
     totals.set(id, current);
   }
   return [...totals.values()].sort((a, b) => b.amount - a.amount);
 }
 
-export function topExpenses(expenses: TransactionRecord[], limit = 5): TransactionRecord[] {
+export function topExpenses(expenses: EntryRecord[], limit = 5): EntryRecord[] {
   return [...expenses]
     .sort((a, b) => (Math.abs(Number(b.amount)) || 0) - (Math.abs(Number(a.amount)) || 0))
     .slice(0, limit);

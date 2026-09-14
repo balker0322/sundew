@@ -191,8 +191,8 @@ def test_money_manager_import_creates_nodes_and_transactions(pb) -> None:
     assert result.skipped_zero == 0
     assert result.skipped_duplicates == 0
 
-    transaction_count = len(pb.collection("entries").get_full_list())
-    assert transaction_count == 3
+    entry_count = len(pb.collection("entries").get_full_list())
+    assert entry_count == 3
 
     # Re-importing the same workbook is a no-op thanks to the natural key.
     # The date gate is disabled so duplicate detection is what's exercised.
@@ -222,7 +222,7 @@ def test_money_manager_import_pairs_with_csv_duplicate_detection(pb) -> None:
 
 def test_money_manager_import_rejects_bad_file_via_api(api_client) -> None:
     response = api_client.post(
-        "/api/v1/transactions/import/money-manager/preview",
+        "/api/v1/entries/import/money-manager/preview",
         files={"file": ("broken.xlsx", b"not an xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
     )
     assert response.status_code == 400
@@ -235,14 +235,14 @@ def test_money_manager_import_through_api(api_client) -> None:
         (None, *INCOME_ROW),
     )
     preview = api_client.post(
-        "/api/v1/transactions/import/money-manager/preview",
+        "/api/v1/entries/import/money-manager/preview",
         files={"file": ("money.xlsx", content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
     )
     assert preview.status_code == 200
     assert preview.json()["rows_to_create"] == 2
 
     imported = api_client.post(
-        "/api/v1/transactions/import/money-manager",
+        "/api/v1/entries/import/money-manager",
         files={"file": ("money.xlsx", content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
     )
     assert imported.status_code == 200
@@ -253,7 +253,7 @@ def test_money_manager_import_through_api(api_client) -> None:
 def test_money_manager_import_respects_location_type_overrides(api_client) -> None:
     content = _xlsx_bytes((None, *EXPENSE_ROW))
     response = api_client.post(
-        "/api/v1/transactions/import/money-manager",
+        "/api/v1/entries/import/money-manager",
         files={"file": ("money.xlsx", content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
         data={"location_types": '{"Gcash": "vault"}'},
     )

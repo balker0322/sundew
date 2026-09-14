@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { TransactionForm } from "@/components/forms/TransactionForm";
+import { EntryForm } from "@/components/forms/EntryForm";
 import { api } from "@/lib/api";
-import type { BudgetRecord, LocationRecord, TransactionRecord } from "@/lib/types";
+import type { BudgetRecord, LocationRecord, EntryRecord } from "@/lib/types";
 
 const location = (id: string, name: string, type: LocationRecord["type"]): LocationRecord => ({
   id,
@@ -23,7 +23,7 @@ const budget = (id: string, name: string): BudgetRecord => ({
   updated: "2026-01-01T00:00:00.000Z",
 });
 
-const transaction = (overrides: Partial<TransactionRecord> = {}): TransactionRecord => ({
+const entry = (overrides: Partial<EntryRecord> = {}): EntryRecord => ({
   id: "tx-1",
   transaction_date: "2026-09-01T04:00:00.000Z",
   amount: "12.34",
@@ -42,9 +42,9 @@ const transaction = (overrides: Partial<TransactionRecord> = {}): TransactionRec
   ...overrides,
 });
 
-describe("TransactionForm", () => {
+describe("EntryForm", () => {
   it("requires all four ledger nodes when none exist yet", () => {
-    render(<TransactionForm locations={[]} budgets={[]} onCreated={vi.fn()} onClose={vi.fn()} />);
+    render(<EntryForm locations={[]} budgets={[]} onCreated={vi.fn()} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: /save entry/i }));
     expect(
       screen.getByText("All four ledger nodes (source/destination location & budget) are required."),
@@ -60,7 +60,7 @@ describe("TransactionForm", () => {
     const budgets = [budget("bud-1", "Available")];
 
     render(
-      <TransactionForm locations={locations} budgets={budgets} onCreated={vi.fn()} onClose={vi.fn()} />,
+      <EntryForm locations={locations} budgets={budgets} onCreated={vi.fn()} onClose={vi.fn()} />,
     );
     fireEvent.click(screen.getByRole("button", { name: /save entry/i }));
     expect(screen.getByText("Enter a positive source quantity.")).toBeInTheDocument();
@@ -73,13 +73,13 @@ describe("TransactionForm", () => {
       location("expense-1", "Shops", "expense"),
     ];
     const budgets = [budget("bud-1", "Available"), budget("bud-2", "Food")];
-    const created: TransactionRecord = transaction({ id: "tx-1", description: "coffee" });
-    const createSpy = vi.spyOn(api, "createTransaction").mockResolvedValue(created);
+    const created: EntryRecord = entry({ id: "tx-1", description: "coffee" });
+    const createSpy = vi.spyOn(api, "createEntry").mockResolvedValue(created);
     const onCreated = vi.fn();
     const onClose = vi.fn();
 
     render(
-      <TransactionForm locations={locations} budgets={budgets} onCreated={onCreated} onClose={onClose} />,
+      <EntryForm locations={locations} budgets={budgets} onCreated={onCreated} onClose={onClose} />,
     );
 
     fireEvent.change(screen.getByLabelText(/source quantity/i), { target: { value: "12.34" } });
@@ -112,7 +112,7 @@ describe("TransactionForm", () => {
     const budgets = [budget("bud-1", "Available"), budget("bud-2", "Parked")];
 
     render(
-      <TransactionForm locations={locations} budgets={budgets} onCreated={vi.fn()} onClose={vi.fn()} />,
+      <EntryForm locations={locations} budgets={budgets} onCreated={vi.fn()} onClose={vi.fn()} />,
     );
 
     const sourceSelect = screen.getByLabelText("Source location") as HTMLSelectElement;
@@ -135,17 +135,17 @@ describe("TransactionForm", () => {
       location("expense-1", "Shops", "expense"),
     ];
     const budgets = [budget("bud-1", "Available")];
-    const existing = transaction();
-    const updated: TransactionRecord = { ...existing, source_amount: "9.99", destination_amount: "9.99", description: "lunch" };
-    const updateSpy = vi.spyOn(api, "updateTransaction").mockResolvedValue(updated);
+    const existing = entry();
+    const updated: EntryRecord = { ...existing, source_amount: "9.99", destination_amount: "9.99", description: "lunch" };
+    const updateSpy = vi.spyOn(api, "updateEntry").mockResolvedValue(updated);
     const onUpdated = vi.fn();
     const onClose = vi.fn();
 
     render(
-      <TransactionForm
+      <EntryForm
         locations={locations}
         budgets={budgets}
-        transaction={existing}
+        entry={existing}
         onCreated={vi.fn()}
         onUpdated={onUpdated}
         onClose={onClose}

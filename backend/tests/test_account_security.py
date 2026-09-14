@@ -272,7 +272,7 @@ def test_api_key_without_superuser_credentials_is_503(monkeypatch: pytest.Monkey
     monkeypatch.setattr("app.core.pb_client.settings.pb_superuser_password", None)
 
     with TestClient(app) as client:
-        response = client.get("/api/v1/transactions", headers={"X-API-Key": "fm_live_something"})
+        response = client.get("/api/v1/entries", headers={"X-API-Key": "fm_live_something"})
     assert response.status_code == 503
 
 

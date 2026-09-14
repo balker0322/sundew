@@ -8,8 +8,8 @@ import pytest
 
 from app.models.domain import (
     Budget,
+    LedgerMovement,
     LedgerPosting,
-    LedgerTransaction,
     Location,
     LocationBalancesReport,
     LocationType,
@@ -33,7 +33,7 @@ def _base_book() -> PriceBook:
     return PriceBook(base_symbol="USD", symbol_of={}, points_by_commodity={})
 
 
-def _to_postings(transactions: list[LedgerTransaction]) -> list[LedgerPosting]:
+def _to_postings(transactions: list[LedgerMovement]) -> list[LedgerPosting]:
     """Expand base-currency movements into the two postings the series replays."""
     postings: list[LedgerPosting] = []
     for tx in transactions:
@@ -55,7 +55,7 @@ def _to_postings(transactions: list[LedgerTransaction]) -> list[LedgerPosting]:
     return postings
 
 
-def _networth_series(transactions: list[LedgerTransaction], locations: list[Location]):
+def _networth_series(transactions: list[LedgerMovement], locations: list[Location]):
     return compute_valued_networth_series(_to_postings(transactions), locations, _base_book())
 
 
@@ -66,8 +66,8 @@ def make_transaction(
     destination_location: str,
     source_budget: str = "bud-available",
     destination_budget: str = "bud-available",
-) -> LedgerTransaction:
-    return LedgerTransaction(
+) -> LedgerMovement:
+    return LedgerMovement(
         id=record_id,
         amount=Decimal(amount),
         transaction_date=DAY,
@@ -254,7 +254,7 @@ def test_networth_series_splits_assets_from_liabilities() -> None:
 # Visible (Option-1) slot view
 # --------------------------------------------------------------------------- #
 def _tx(record_id: str, amount: str, source_location: str, destination_location: str,
-        source_budget: str, destination_budget: str) -> LedgerTransaction:
+        source_budget: str, destination_budget: str) -> LedgerMovement:
     return make_transaction(record_id, amount, source_location, destination_location,
                             source_budget=source_budget, destination_budget=destination_budget)
 
@@ -356,8 +356,8 @@ def _dated(
     when: datetime,
     source_budget: str = "available",
     destination_budget: str = "available",
-) -> LedgerTransaction:
-    return LedgerTransaction(
+) -> LedgerMovement:
+    return LedgerMovement(
         id=record_id,
         amount=Decimal(amount),
         transaction_date=when,

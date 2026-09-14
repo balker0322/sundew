@@ -170,7 +170,7 @@ class Budget:
 
 
 @dataclass(frozen=True)
-class LedgerTransaction:
+class LedgerMovement:
     """
     An atomic double-entry movement.
 

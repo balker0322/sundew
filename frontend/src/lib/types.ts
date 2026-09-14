@@ -124,7 +124,7 @@ export interface BudgetRecord {
   updated: string;
 }
 
-export interface TransactionRecord {
+export interface EntryRecord {
   id: string;
   transaction_date: string;
   amount: string;
@@ -167,7 +167,7 @@ export interface AnalyticsBalances {
 }
 
 export interface AnalyticsOverview extends AnalyticsBalances {
-  transaction_count: number;
+  entry_count: number;
   total_income: string;
   total_expense: string;
   net_worth: string;
@@ -216,7 +216,7 @@ export interface BudgetPayload {
   parent?: string | null;
 }
 
-export interface TransactionPayload {
+export interface EntryPayload {
   transaction_date: string;
   source_location: string;
   source_budget: string;

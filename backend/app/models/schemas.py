@@ -359,9 +359,9 @@ class BudgetRead(BaseModel):
 
 
 # --------------------------------------------------------------------------- #
-# Transactions
+# Movements
 # --------------------------------------------------------------------------- #
-class TransactionCreate(BaseModel):
+class EntryCreate(BaseModel):
     """A general two-sided entry.
 
     Each side carries its own location, budget, commodity and magnitude. The
@@ -392,7 +392,7 @@ class TransactionCreate(BaseModel):
         return value
 
 
-class TransactionUpdate(BaseModel):
+class EntryUpdate(BaseModel):
     transaction_date: datetime | None = None
     source_location: str | None = None
     source_budget: str | None = None
@@ -414,7 +414,7 @@ class TransactionUpdate(BaseModel):
         return value
 
 
-class TransactionRead(BaseModel):
+class EntryRead(BaseModel):
     id: str
     transaction_date: datetime
     amount: str
@@ -469,7 +469,7 @@ class AnalyticsBalancesResponse(BaseModel):
 
 
 class AnalyticsOverviewResponse(AnalyticsBalancesResponse):
-    transaction_count: int
+    entry_count: int
     total_income: str
     total_expense: str
     net_worth: str

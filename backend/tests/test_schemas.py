@@ -15,13 +15,13 @@ from app.models.schemas import (
     BudgetTotalRead,
     BudgetUpdate,
     CashFlowResponse,
+    EntryCreate,
+    EntryRead,
+    EntryUpdate,
     LedgerCellRead,
     LocationCreate,
     LocationRead,
     LocationUpdate,
-    TransactionCreate,
-    TransactionRead,
-    TransactionUpdate,
     clean_name,
     format_money,
 )
@@ -170,22 +170,22 @@ def test_transaction_create_allows_positive_and_negative_amounts() -> None:
         "destination_location": "loc-b",
         "destination_budget": "bud-b",
     }
-    TransactionCreate(amount="12.34", **base)
-    refund = TransactionCreate(amount="-5.00", **base)
+    EntryCreate(amount="12.34", **base)
+    refund = EntryCreate(amount="-5.00", **base)
     assert refund.amount == Decimal("-5.00")
     with pytest.raises(ValidationError):
-        TransactionCreate(amount="0.00", **base)
+        EntryCreate(amount="0.00", **base)
 
 
 def test_transaction_update_rejects_zero_amount() -> None:
-    assert TransactionUpdate(amount="-3.00").amount == Decimal("-3.00")
+    assert EntryUpdate(amount="-3.00").amount == Decimal("-3.00")
     with pytest.raises(ValidationError):
-        TransactionUpdate(amount="0")
+        EntryUpdate(amount="0")
 
 
 def test_transaction_create_requires_all_four_nodes() -> None:
     with pytest.raises(ValidationError):
-        TransactionCreate(
+        EntryCreate(
             transaction_date=datetime(2026, 1, 1),
             amount="1.00",
             source_location="loc-a",
@@ -195,7 +195,7 @@ def test_transaction_create_requires_all_four_nodes() -> None:
 
 
 def test_transaction_read_carries_money_as_string() -> None:
-    transaction = TransactionRead.model_validate(
+    transaction = EntryRead.model_validate(
         {
             "id": "tx-1",
             "transaction_date": datetime(2026, 1, 1),
@@ -247,7 +247,7 @@ def test_analytics_response_models_serialise() -> None:
     assert cash_flow.model_dump(mode="json")["income_by_budget"][0]["total"] == "1000.00"
 
     overview = AnalyticsOverviewResponse(
-        transaction_count=2,
+        entry_count=2,
         tracked_total="700.00",
         hidden_total="-700.00",
         books_balanced=True,
@@ -265,7 +265,7 @@ def test_analytics_response_models_serialise() -> None:
         income_by_budget=cash_flow.income_by_budget,
         expense_by_budget=cash_flow.expense_by_budget,
     )
-    assert overview.transaction_count == 2
+    assert overview.entry_count == 2
     assert overview.hidden_total == "-700.00"
     assert overview.net_worth == "700.00"
     assert overview.available == "700.00"

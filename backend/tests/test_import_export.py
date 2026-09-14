@@ -85,7 +85,7 @@ def test_import_preview_defaults_the_gate_on_through_the_api(api_client: TestCli
     seed_transaction(pb, "existing", "10.00", "loc-1", "loc-2", transaction_date="2024-06-23 00:00:00.000Z")
     content = _csv("2024-06-23,50.0,Weekly Budget,Gcash,Weekly Budget,Expense,alfamart")
     response = api_client.post(
-        "/api/v1/transactions/import/preview", files={"file": ("migration.csv", content, "text/csv")}
+        "/api/v1/entries/import/preview", files={"file": ("migration.csv", content, "text/csv")}
     )
     assert response.status_code == 200
     body = response.json()
@@ -98,7 +98,7 @@ def test_import_api_flag_disables_the_gate(api_client: TestClient, pb) -> None:
     seed_transaction(pb, "existing", "10.00", "loc-1", "loc-2", transaction_date="2024-06-23 00:00:00.000Z")
     content = _csv("2024-06-20,50.0,Weekly Budget,Gcash,Weekly Budget,Expense,alfamart")
     imported = api_client.post(
-        "/api/v1/transactions/import",
+        "/api/v1/entries/import",
         files={"file": ("migration.csv", content, "text/csv")},
         data={"only_after_last": "false"},
     )
@@ -257,7 +257,7 @@ def test_export_round_trip_via_service(seeded_pb, seeded_user: dict[str, str]) -
     # A different tenant's transaction must never leak into the export.
     seed_transaction(pb, "tx-foreign", "99.00", "loc-foreign", "loc-foreign", user="user-other", source_budget="bud-foreign")
 
-    text = _service(pb).export_transactions_csv()
+    text = _service(pb).export_entries_csv()
     lines = text.splitlines()
     assert lines[0] == HEADER
     assert len(lines) == 3  # header + two rows
@@ -278,7 +278,7 @@ def test_export_and_import_round_trip_through_api(api_client: TestClient, pb) ->
         "2024-06-23,2000.0,Payroll,Income,Payroll,Gcash,salary",
     )
     preview = api_client.post(
-        "/api/v1/transactions/import/preview", files={"file": ("migration.csv", content, "text/csv")}
+        "/api/v1/entries/import/preview", files={"file": ("migration.csv", content, "text/csv")}
     )
     assert preview.status_code == 200
     body = preview.json()
@@ -286,7 +286,7 @@ def test_export_and_import_round_trip_through_api(api_client: TestClient, pb) ->
     assert [plan["name"] for plan in body["new_locations"]] == ["Gcash", "Expense", "Income"]
 
     imported = api_client.post(
-        "/api/v1/transactions/import",
+        "/api/v1/entries/import",
         files={"file": ("migration.csv", content, "text/csv")},
         data={"location_types": json.dumps({"Income": "income", "Expense": "expense"})},
     )
@@ -294,21 +294,21 @@ def test_export_and_import_round_trip_through_api(api_client: TestClient, pb) ->
     assert imported.json()["created"] == 2
     assert imported.json()["failed"] == []
 
-    exported = api_client.get("/api/v1/transactions/export")
+    exported = api_client.get("/api/v1/entries/export")
     assert exported.status_code == 200
     assert exported.headers["content-type"].startswith("text/csv")
     assert "attachment" in exported.headers["content-disposition"]
     assert exported.text.splitlines()[0] == HEADER
     assert len(exported.text.splitlines()) == 3
 
-    listed = api_client.get("/api/v1/transactions").json()
+    listed = api_client.get("/api/v1/entries").json()
     assert len(listed) == 2
     assert {transaction["description"] for transaction in listed} == {"alfamart", "salary"}
 
 
 def test_import_structural_error_via_api(api_client: TestClient) -> None:
     response = api_client.post(
-        "/api/v1/transactions/import/preview", files={"file": ("bad.csv", b"col1,col2\n1,2\n", "text/csv")}
+        "/api/v1/entries/import/preview", files={"file": ("bad.csv", b"col1,col2\n1,2\n", "text/csv")}
     )
     assert response.status_code == 400
     assert "header" in response.json()["detail"]
@@ -368,7 +368,7 @@ def test_import_commodity_via_api(api_client: TestClient, pb) -> None:
     _seed_currencies(pb)
     content = _csv("2024-06-23,1500.0,Weekly Budget,Gcash,Weekly Budget,Expense,alfamart")
     response = api_client.post(
-        "/api/v1/transactions/import",
+        "/api/v1/entries/import",
         files={"file": ("f.csv", content, "text/csv")},
         data={"commodity": "PHP"},
     )

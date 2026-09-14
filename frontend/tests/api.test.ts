@@ -80,7 +80,7 @@ describe("api client", () => {
     fetchMock.mockResolvedValue(jsonResponse(400, { detail: "Unknown ledger node(s)" }));
 
     await expect(
-      api.createTransaction({
+      api.createEntry({
         transaction_date: "2026-09-01T00:00:00.000Z",
         source_location: "a",
         source_budget: "b",
@@ -126,16 +126,16 @@ describe("api client", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("sends a PATCH update transaction payload", async () => {
+  it("sends a PATCH update entry payload", async () => {
     const updated = { id: "tx-1" };
     fetchMock.mockResolvedValue(jsonResponse(200, updated));
 
     await expect(
-      api.updateTransaction("tx-1", { source_amount: "99.00", description: "corrected" }),
+      api.updateEntry("tx-1", { source_amount: "99.00", description: "corrected" }),
     ).resolves.toEqual(updated);
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe(`${API_BASE_URL}/transactions/tx-1`);
+    expect(url).toBe(`${API_BASE_URL}/entries/tx-1`);
     expect(init.method).toBe("PATCH");
     expect(JSON.parse(String(init.body))).toEqual({ source_amount: "99.00", description: "corrected" });
   });

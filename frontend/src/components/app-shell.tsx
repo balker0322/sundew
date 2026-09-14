@@ -27,7 +27,7 @@ function Icon({ path, className }: { path: string; className?: string }): JSX.El
 const NAV = [
   { label: "Main", items: [
     { href: "/", label: "Overview", icon: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" },
-    { href: "/transactions", label: "Transactions", icon: "M7 7h13M7 12h13M7 17h13M3 7h.01M3 12h.01M3 17h.01" },
+    { href: "/entries", label: "Entries", icon: "M7 7h13M7 12h13M7 17h13M3 7h.01M3 12h.01M3 17h.01" },
   ]},
   { label: "Ledger", items: [
     { href: "/locations", label: "Locations", icon: "M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11zM12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" },

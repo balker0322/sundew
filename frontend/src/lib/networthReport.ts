@@ -1,5 +1,5 @@
 import { isExpense, utcMonthKey, type CategoryNode } from "./expenseReport";
-import type { BudgetRecord, CashFlowBucket, LocationRecord, TransactionRecord } from "./types";
+import type { BudgetRecord, CashFlowBucket, LocationRecord, EntryRecord } from "./types";
 
 /** Trailing average at each index using up to `window` values (partial at the start). */
 export function rollingAverages(values: number[], window: number): number[] {
@@ -95,11 +95,11 @@ export interface MonthlyExpenseIndex {
 }
 
 /**
- * Index expense transactions by month, overall and rolled up to each
+ * Index expense entries by month, overall and rolled up to each
  * top-level budget, so a monthly trend can be filtered by budget.
  */
 export function monthlyExpenseByBudget(
-  transactions: TransactionRecord[],
+  entries: EntryRecord[],
   locationById: ReadonlyMap<string, LocationRecord>,
   budgetById: ReadonlyMap<string, BudgetRecord>,
 ): MonthlyExpenseIndex {
@@ -109,13 +109,13 @@ export function monthlyExpenseByBudget(
     map.set(period, (map.get(period) ?? 0) + amount);
   };
 
-  for (const transaction of transactions) {
-    if (!isExpense(transaction, locationById)) continue;
-    const period = utcMonthKey(transaction.transaction_date);
-    const amount = Math.abs(Number(transaction.base_amount ?? transaction.amount)) || 0;
+  for (const entry of entries) {
+    if (!isExpense(entry, locationById)) continue;
+    const period = utcMonthKey(entry.transaction_date);
+    const amount = Math.abs(Number(entry.base_amount ?? entry.amount)) || 0;
     bump(total, period, amount);
 
-    let id: string | null = transaction.source_budget;
+    let id: string | null = entry.source_budget;
     const visited = new Set<string>();
     let root: string | null = null;
     while (id && !visited.has(id)) {

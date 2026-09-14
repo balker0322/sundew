@@ -106,7 +106,7 @@ def _seed_env(pb) -> None:
 def test_flows_are_valued_at_the_transaction_date(api_client: TestClient, pb) -> None:
     _seed_env(pb)
     created = api_client.post(
-        "/api/v1/transactions",
+        "/api/v1/entries",
         json={
             "transaction_date": "2026-02-01T09:00:00.000Z",
             "source_location": "loc-cash",
@@ -123,7 +123,7 @@ def test_flows_are_valued_at_the_transaction_date(api_client: TestClient, pb) ->
     assert created.status_code == 201, created.text
     assert created.json()["base_amount"] == "20.00"
 
-    listed = next(tx for tx in api_client.get("/api/v1/transactions").json() if tx["id"] == created.json()["id"])
+    listed = next(tx for tx in api_client.get("/api/v1/entries").json() if tx["id"] == created.json()["id"])
     assert listed["base_amount"] == "20.00"
 
     overview = api_client.get("/api/v1/analytics/overview").json()
@@ -133,7 +133,7 @@ def test_flows_are_valued_at_the_transaction_date(api_client: TestClient, pb) ->
 def test_unpriced_movements_are_excluded_from_totals(api_client: TestClient, pb) -> None:
     _seed_env(pb)
     api_client.post(
-        "/api/v1/transactions",
+        "/api/v1/entries",
         json={
             "transaction_date": "2026-02-01T09:00:00.000Z",
             "source_location": "loc-cash",

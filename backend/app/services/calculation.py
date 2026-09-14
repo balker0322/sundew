@@ -29,8 +29,8 @@ from app.models.domain import (
     CashFlowReport,
     CashFlowSeriesReport,
     LedgerCell,
+    LedgerMovement,
     LedgerPosting,
-    LedgerTransaction,
     Location,
     LocationBalance,
     LocationBalancesReport,
@@ -52,7 +52,7 @@ def _quantize(value: Decimal) -> Decimal:
 # Classic net-worth view (internal locations only)
 # --------------------------------------------------------------------------- #
 def compute_location_balances(
-    transactions: list[LedgerTransaction],
+    movements: list[LedgerMovement],
     locations: list[Location],
 ) -> LocationBalancesReport:
     """
@@ -66,7 +66,7 @@ def compute_location_balances(
     """
     balances: dict[str, Decimal] = defaultdict(lambda: ZERO)
 
-    for tx in transactions:
+    for tx in movements:
         balances[tx.source_location_id] -= tx.amount
         balances[tx.destination_location_id] += tx.amount
 
@@ -114,7 +114,7 @@ def top_level_of(budgets: list[Budget]) -> dict[str, str]:
 # Visible (Option-1) slot view
 # --------------------------------------------------------------------------- #
 def compute_visible_ledger(
-    transactions: list[LedgerTransaction],
+    movements: list[LedgerMovement],
     locations: list[Location],
     budgets: list[Budget],
 ) -> VisibleLedgerReport:
@@ -132,7 +132,7 @@ def compute_visible_ledger(
 
     # Slots: (location_id, budget_id) -> amount.
     slots: dict[tuple[str, str], Decimal] = defaultdict(lambda: ZERO)
-    for tx in transactions:
+    for tx in movements:
         if tx.source_location_id in location_map and tx.source_budget_id in budget_map:
             slots[(tx.source_location_id, tx.source_budget_id)] -= tx.amount
         if tx.destination_location_id in location_map and tx.destination_budget_id in budget_map:
@@ -188,15 +188,15 @@ def _roll_to_roots(
 
 
 def compute_cash_flow(
-    transactions: list[LedgerTransaction],
+    movements: list[LedgerMovement],
     locations: dict[str, Location],
     budgets: dict[str, Budget],
 ) -> CashFlowReport:
     """
     Summarise money flowing into / out of the internal economy.
 
-    Income = transactions originating at an ``income`` location. Expense =
-    transactions terminating at an ``expense`` location. Totals are rolled up
+    Income = movements originating at an ``income`` location. Expense =
+    movements terminating at an ``expense`` location. Totals are rolled up
     onto top-level budgets, so income/expense charts are grouped by the budget
     roots the user manages. Money moving to/from a ``system`` location is
     neither income nor expense.
@@ -209,7 +209,7 @@ def compute_cash_flow(
     income_by_leaf: dict[str, Decimal] = defaultdict(lambda: ZERO)
     expense_by_leaf: dict[str, Decimal] = defaultdict(lambda: ZERO)
 
-    for tx in transactions:
+    for tx in movements:
         source_location = locations.get(tx.source_location_id)
         destination_location = locations.get(tx.destination_location_id)
         source_budget = budgets.get(tx.source_budget_id)
@@ -264,7 +264,7 @@ def _month_span(start: str, end: str) -> list[str]:
 
 
 def compute_cashflow_series(
-    transactions: list[LedgerTransaction],
+    movements: list[LedgerMovement],
     locations: list[Location],
 ) -> CashFlowSeriesReport:
     """
@@ -280,7 +280,7 @@ def compute_cashflow_series(
     income: dict[str, Decimal] = defaultdict(lambda: ZERO)
     expense: dict[str, Decimal] = defaultdict(lambda: ZERO)
 
-    for tx in transactions:
+    for tx in movements:
         period = _month_period(tx.transaction_date)
         source = location_map.get(tx.source_location_id)
         destination = location_map.get(tx.destination_location_id)
@@ -321,7 +321,7 @@ def compute_valued_networth_series(
     Postings are replayed chronologically keeping a per``(location, commodity)``
     quantity; at each month end the internal holdings are valued with the price
     known by then, so an appreciating crypto balance lifts net worth even
-    without a new transaction. Unpriced holdings are excluded from the totals
+    without a new movement. Unpriced holdings are excluded from the totals
     rather than counted as zero.
     """
     internal = {location.id: location for location in locations if location.location_type == LocationType.INTERNAL}

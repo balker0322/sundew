@@ -31,4 +31,4 @@ def create_trade(payload: TradeCreate, service: LedgerService = Depends(_service
 
 @router.delete("/{trade_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a trade")
 def delete_trade(trade_id: str, service: LedgerService = Depends(_service)) -> None:
-    service.delete_transaction(trade_id)
+    service.delete_entry(trade_id)

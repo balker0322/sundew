@@ -3,23 +3,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type InputHTMLAttributes } from "react";
 import { Button, Spinner } from "@/components/ui/button";
 import { Card, ErrorBanner, Field, Input, Select } from "@/components/ui/field";
-import { TransactionForm } from "@/components/forms/TransactionForm";
+import { EntryForm } from "@/components/forms/EntryForm";
 import { ImportMovementsModal } from "@/components/forms/ImportMovementsModal";
 import { useAuth } from "@/hooks/useAuth";
 import { api } from "@/lib/api";
-import type { BudgetRecord, CommodityRecord, LocationRecord, TransactionRecord } from "@/lib/types";
+import type { BudgetRecord, CommodityRecord, LocationRecord, EntryRecord } from "@/lib/types";
 import { cn, formatDate, formatMoney } from "@/lib/utils";
 import {
-  matchesTransactionFilters,
+  matchesEntryFilters,
   movementKind,
-  paginateTransactions,
+  paginateEntries,
   referencedBudgetIds,
   referencedLocationIds,
-  sortTransactions,
+  sortEntries,
   type FlowFilter,
   type SortDirection,
-  type TransactionKind,
-} from "@/lib/transactionList";
+  type EntryKind,
+} from "@/lib/entryList";
 
 const PAGE_SIZES = [10, 20, 50, 100];
 
@@ -35,14 +35,14 @@ function downloadCsv(content: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = `transactions_export_${new Date().toISOString().slice(0, 10)}.csv`;
+  anchor.download = `entries_export_${new Date().toISOString().slice(0, 10)}.csv`;
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(url);
 }
 
-const KIND_STYLES: Record<TransactionKind, string> = {
+const KIND_STYLES: Record<EntryKind, string> = {
   income: "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
   expense: "bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300",
   transfer: "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400",
@@ -63,16 +63,16 @@ function IndeterminateCheckbox({
   return <input ref={ref} type="checkbox" className={cn(CHECKBOX_CLASSES, className)} {...props} />;
 }
 
-export default function TransactionsPage(): JSX.Element {
+export default function EntriesPage(): JSX.Element {
   const { user } = useAuth();
-  const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
+  const [entries, setEntries] = useState<EntryRecord[]>([]);
   const [locations, setLocations] = useState<LocationRecord[]>([]);
   const [budgets, setBudgets] = useState<BudgetRecord[]>([]);
   const [commodities, setCommodities] = useState<CommodityRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
-  const [editingTransaction, setEditingTransaction] = useState<TransactionRecord | null>(null);
+  const [editingEntry, setEditingEntry] = useState<EntryRecord | null>(null);
   const [importVariant, setImportVariant] = useState<"csv" | "money-manager" | null>(null);
   const [exporting, setExporting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -92,16 +92,16 @@ export default function TransactionsPage(): JSX.Element {
     setLoading(true);
     setError(null);
     try {
-      const [transactionList, locationList, budgetList, commodityList] = await Promise.all([
-        api.listTransactions(),
+      const [entryList, locationList, budgetList, commodityList] = await Promise.all([
+        api.listEntries(),
         api.listLocations(),
         api.listBudgets(),
         api.listCommodities(),
       ]);
-      setTransactions(transactionList);
+      setEntries(entryList);
       setSelectedIds((current) => {
         if (current.size === 0) return current;
-        const valid = new Set(transactionList.map((transaction) => transaction.id));
+        const valid = new Set(entryList.map((entry) => entry.id));
         const next = new Set([...current].filter((id) => valid.has(id)));
         return next.size === current.size ? current : next;
       });
@@ -109,7 +109,7 @@ export default function TransactionsPage(): JSX.Element {
       setBudgets(budgetList);
       setCommodities(commodityList);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load transactions");
+      setError(err instanceof Error ? err.message : "Failed to load entries");
     } finally {
       setLoading(false);
     }
@@ -131,20 +131,20 @@ export default function TransactionsPage(): JSX.Element {
   );
 
   const locationFilterOptions = useMemo(() => {
-    const ids = referencedLocationIds(transactions);
+    const ids = referencedLocationIds(entries);
     return ids
       .map((id) => nameByLocationId.get(id))
       .filter((location): location is LocationRecord => location !== undefined)
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [transactions, nameByLocationId]);
+  }, [entries, nameByLocationId]);
 
   const budgetFilterOptions = useMemo(() => {
-    const ids = referencedBudgetIds(transactions);
+    const ids = referencedBudgetIds(entries);
     return ids
       .map((id) => nameByBudgetId.get(id))
       .filter((budget): budget is BudgetRecord => budget !== undefined)
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [transactions, nameByBudgetId]);
+  }, [entries, nameByBudgetId]);
 
   const listContext = useMemo(
     () => ({ locationById: nameByLocationId, budgetById: nameByBudgetId }),
@@ -157,27 +157,27 @@ export default function TransactionsPage(): JSX.Element {
   );
 
   const filteredAndSorted = useMemo(() => {
-    const matched = transactions.filter((transaction) =>
-      matchesTransactionFilters(transaction, filters, listContext),
+    const matched = entries.filter((entry) =>
+      matchesEntryFilters(entry, filters, listContext),
     );
-    return sortTransactions(matched, sort);
-  }, [transactions, filters, listContext, sort]);
+    return sortEntries(matched, sort);
+  }, [entries, filters, listContext, sort]);
 
   const pageInfo = useMemo(
-    () => paginateTransactions(filteredAndSorted, page, pageSize),
+    () => paginateEntries(filteredAndSorted, page, pageSize),
     [filteredAndSorted, page, pageSize],
   );
 
   const pageRows = pageInfo.rows;
   const selectedOnPageCount = useMemo(
-    () => pageRows.filter((transaction) => selectedIds.has(transaction.id)).length,
+    () => pageRows.filter((entry) => selectedIds.has(entry.id)).length,
     [pageRows, selectedIds],
   );
   const allOnPageSelected = pageRows.length > 0 && selectedOnPageCount === pageRows.length;
   const allFilteredSelected = useMemo(
     () =>
       filteredAndSorted.length > 0 &&
-      filteredAndSorted.every((transaction) => selectedIds.has(transaction.id)),
+      filteredAndSorted.every((entry) => selectedIds.has(entry.id)),
     [filteredAndSorted, selectedIds],
   );
 
@@ -203,15 +203,15 @@ export default function TransactionsPage(): JSX.Element {
     setDateTo("");
   };
 
-  const removeTransaction = async (transaction: TransactionRecord) => {
+  const removeEntry = async (entry: EntryRecord) => {
     if (!window.confirm("Delete this entry? This cannot be undone.")) return;
     try {
-      await api.deleteTransaction(transaction.id);
-      setTransactions((current) => current.filter((entry) => entry.id !== transaction.id));
+      await api.deleteEntry(entry.id);
+      setEntries((current) => current.filter((candidate) => candidate.id !== entry.id));
       setSelectedIds((current) => {
-        if (!current.has(transaction.id)) return current;
+        if (!current.has(entry.id)) return current;
         const next = new Set(current);
-        next.delete(transaction.id);
+        next.delete(entry.id);
         return next;
       });
     } catch (err) {
@@ -231,17 +231,17 @@ export default function TransactionsPage(): JSX.Element {
   const toggleAllOnPage = () => {
     setSelectedIds((current) => {
       const next = new Set(current);
-      const clear = pageRows.every((transaction) => next.has(transaction.id));
-      for (const transaction of pageRows) {
-        if (clear) next.delete(transaction.id);
-        else next.add(transaction.id);
+      const clear = pageRows.every((entry) => next.has(entry.id));
+      for (const entry of pageRows) {
+        if (clear) next.delete(entry.id);
+        else next.add(entry.id);
       }
       return next;
     });
   };
 
   const selectAllFiltered = () => {
-    setSelectedIds(new Set(filteredAndSorted.map((transaction) => transaction.id)));
+    setSelectedIds(new Set(filteredAndSorted.map((entry) => entry.id)));
   };
 
   const clearSelection = () => {
@@ -259,9 +259,9 @@ export default function TransactionsPage(): JSX.Element {
     setDeletingSelected(true);
     setError(null);
     try {
-      await Promise.all(ids.map((id) => api.deleteTransaction(id)));
+      await Promise.all(ids.map((id) => api.deleteEntry(id)));
       const removed = new Set(ids);
-      setTransactions((current) => current.filter((transaction) => !removed.has(transaction.id)));
+      setEntries((current) => current.filter((entry) => !removed.has(entry.id)));
       setSelectedIds(new Set());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete selected entries");
@@ -275,7 +275,7 @@ export default function TransactionsPage(): JSX.Element {
     setExporting(true);
     setError(null);
     try {
-      downloadCsv(await api.exportTransactionsCsv());
+      downloadCsv(await api.exportEntriesCsv());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to export entries");
     } finally {
@@ -297,7 +297,7 @@ export default function TransactionsPage(): JSX.Element {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Transactions</h1>
+          <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Entries</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">Double-entry ledger entries</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -310,7 +310,7 @@ export default function TransactionsPage(): JSX.Element {
           <Button
             variant="secondary"
             onClick={() => setImportVariant("money-manager")}
-            title="Import transactions from a Money Manager .xlsx export"
+            title="Import entries from a Money Manager .xlsx export"
           >
             Import Money Manager
           </Button>
@@ -342,7 +342,7 @@ export default function TransactionsPage(): JSX.Element {
 
       <ErrorBanner message={error} />
 
-      {transactions.length === 0 ? (
+      {entries.length === 0 ? (
         <Card>
           <p className="py-12 text-center text-sm text-slate-400 dark:text-slate-500">No entries recorded yet.</p>
         </Card>
@@ -355,9 +355,9 @@ export default function TransactionsPage(): JSX.Element {
                 <p className="text-xs text-slate-500 dark:text-slate-400">Narrow the list to the entries you care about.</p>
               </div>
               <div className="flex items-center gap-3">
-                {pageInfo.total !== transactions.length ? (
+                {pageInfo.total !== entries.length ? (
                   <span className="text-xs text-slate-500 dark:text-slate-400">
-                    Showing {pageInfo.total} of {transactions.length} entries
+                    Showing {pageInfo.total} of {entries.length} entries
                   </span>
                 ) : null}
                 {hasActiveFilters ? (
@@ -518,17 +518,17 @@ export default function TransactionsPage(): JSX.Element {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {pageInfo.rows.map((transaction) => {
-                        const sourceLocation = nameByLocationId.get(transaction.source_location);
-                        const destinationLocation = nameByLocationId.get(transaction.destination_location);
-                        const sourceBudget = nameByBudgetId.get(transaction.source_budget);
-                        const destinationBudget = nameByBudgetId.get(transaction.destination_budget);
-                        const kind = movementKind(transaction, nameByLocationId);
-                        const selected = selectedIds.has(transaction.id);
+                      {pageInfo.rows.map((entry) => {
+                        const sourceLocation = nameByLocationId.get(entry.source_location);
+                        const destinationLocation = nameByLocationId.get(entry.destination_location);
+                        const sourceBudget = nameByBudgetId.get(entry.source_budget);
+                        const destinationBudget = nameByBudgetId.get(entry.destination_budget);
+                        const kind = movementKind(entry, nameByLocationId);
+                        const selected = selectedIds.has(entry.id);
 
                         return (
                           <tr
-                            key={transaction.id}
+                            key={entry.id}
                             className={cn(
                               "hover:bg-slate-50 dark:hover:bg-slate-800/60",
                               selected && "bg-indigo-50/60 dark:bg-indigo-500/10",
@@ -537,12 +537,12 @@ export default function TransactionsPage(): JSX.Element {
                             <td className="px-5 py-3">
                               <IndeterminateCheckbox
                                 checked={selected}
-                                onChange={() => toggleSelected(transaction.id)}
-                                aria-label={`Select entry on ${formatDate(transaction.transaction_date)}`}
+                                onChange={() => toggleSelected(entry.id)}
+                                aria-label={`Select entry on ${formatDate(entry.transaction_date)}`}
                               />
                             </td>
                             <td className="whitespace-nowrap px-5 py-3 text-slate-600 dark:text-slate-400">
-                              {formatDate(transaction.transaction_date)}
+                              {formatDate(entry.transaction_date)}
                             </td>
                             <td className="px-5 py-3">
                               <div className="flex items-center gap-2">
@@ -560,7 +560,7 @@ export default function TransactionsPage(): JSX.Element {
                               </span>
                             </td>
                             <td className="max-w-[220px] truncate px-5 py-3 text-slate-500 dark:text-slate-400">
-                              {transaction.description || "—"}
+                              {entry.description || "—"}
                             </td>
                             <td
                               className={cn(
@@ -573,33 +573,33 @@ export default function TransactionsPage(): JSX.Element {
                               )}
                             >
                               {(() => {
-                                const sourceSymbol = transaction.source_commodity
-                                  ? symbolByCommodityId.get(transaction.source_commodity)
+                                const sourceSymbol = entry.source_commodity
+                                  ? symbolByCommodityId.get(entry.source_commodity)
                                   : undefined;
-                                const destinationSymbol = transaction.destination_commodity
-                                  ? symbolByCommodityId.get(transaction.destination_commodity)
+                                const destinationSymbol = entry.destination_commodity
+                                  ? symbolByCommodityId.get(entry.destination_commodity)
                                   : undefined;
                                 if (!sourceSymbol && !destinationSymbol) {
-                                  return formatMoney(transaction.amount);
+                                  return formatMoney(entry.amount);
                                 }
                                 if (sourceSymbol === destinationSymbol) {
-                                  return `${transaction.destination_amount} ${sourceSymbol ?? ""}`.trim();
+                                  return `${entry.destination_amount} ${sourceSymbol ?? ""}`.trim();
                                 }
-                                return `${transaction.source_amount} ${sourceSymbol ?? ""} → ${transaction.destination_amount} ${destinationSymbol ?? ""}`.trim();
+                                return `${entry.source_amount} ${sourceSymbol ?? ""} → ${entry.destination_amount} ${destinationSymbol ?? ""}`.trim();
                               })()}
                             </td>
                             <td className="whitespace-nowrap px-5 py-3 text-right">
                               <div className="inline-flex items-center justify-end gap-3">
                                 <button
                                   className="text-xs font-medium text-slate-500 dark:text-slate-400 transition hover:text-indigo-600 dark:hover:text-indigo-400"
-                                  onClick={() => setEditingTransaction(transaction)}
+                                  onClick={() => setEditingEntry(entry)}
                                   title="Edit this entry"
                                 >
                                   Edit
                                 </button>
                                 <button
                                   className="text-xs font-medium text-rose-500 transition hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300"
-                                  onClick={() => void removeTransaction(transaction)}
+                                  onClick={() => void removeEntry(entry)}
                                   title="Delete this entry"
                                 >
                                   Delete
@@ -641,7 +641,7 @@ export default function TransactionsPage(): JSX.Element {
       )}
 
       {modalOpen ? (
-        <TransactionForm
+        <EntryForm
           locations={locations}
           budgets={budgets}
           commodities={commodities}
@@ -651,17 +651,17 @@ export default function TransactionsPage(): JSX.Element {
         />
       ) : null}
 
-      {editingTransaction ? (
-        <TransactionForm
-          key={editingTransaction.id}
+      {editingEntry ? (
+        <EntryForm
+          key={editingEntry.id}
           locations={locations}
           budgets={budgets}
           commodities={commodities}
           baseCurrency={user?.base_currency ?? "USD"}
-          transaction={editingTransaction}
+          entry={editingEntry}
           onCreated={() => undefined}
           onUpdated={() => void load()}
-          onClose={() => setEditingTransaction(null)}
+          onClose={() => setEditingEntry(null)}
         />
       ) : null}
 
