@@ -149,10 +149,10 @@ export default function HoldingsPage(): JSX.Element {
       <ErrorBanner message={error} />
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <SummaryCard label={`Net worth (${base})`} value={formatMoney(holdings?.net_worth ?? "0")} />
-        <SummaryCard label={`Available (${base})`} value={formatMoney(holdings?.available ?? "0")} />
-        <SummaryCard label={`Assets (${base})`} value={formatMoney(holdings?.assets ?? "0")} />
-        <SummaryCard label={`Liabilities (${base})`} value={formatMoney(holdings?.liabilities ?? "0")} />
+        <SummaryCard label="Net worth" value={formatMoney(holdings?.net_worth ?? "0")} />
+        <SummaryCard label="Available" value={formatMoney(holdings?.available ?? "0")} />
+        <SummaryCard label="Assets" value={formatMoney(holdings?.assets ?? "0")} />
+        <SummaryCard label="Liabilities" value={formatMoney(holdings?.liabilities ?? "0")} />
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">

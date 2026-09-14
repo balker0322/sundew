@@ -8,18 +8,30 @@ import {
   formatMonthLabel,
   formatPercent,
   formatSignedMoney,
+  setActiveCurrency,
 } from "@/lib/utils";
 
 describe("formatMoney", () => {
   it("formats as USD with two decimals", () => {
-    expect(formatMoney("1234.5")).toBe("$1,234.50");
-    expect(formatMoney(0)).toBe("$0.00");
-    expect(formatMoney("650.00")).toBe("$650.00");
+    expect(formatMoney("1234.5")).toBe("1,234.50 USD");
+    expect(formatMoney(0)).toBe("0.00 USD");
+    expect(formatMoney("650.00")).toBe("650.00 USD");
   });
 
   it("handles negatives and bad input gracefully", () => {
-    expect(formatMoney("-12.5")).toBe("-$12.50");
-    expect(formatMoney("not-a-number")).toBe("$0.00");
+    expect(formatMoney("-12.5")).toBe("-12.50 USD");
+    expect(formatMoney("not-a-number")).toBe("0.00 USD");
+  });
+
+  it("uses the active base commodity code", () => {
+    setActiveCurrency("PHP");
+    try {
+      expect(formatMoney("1234.5")).toBe("1,234.50 PHP");
+      expect(formatMoneyCompact(1500)).toBe("1.5K PHP");
+      expect(formatSignedMoney(-10)).toBe("-10.00 PHP");
+    } finally {
+      setActiveCurrency("USD");
+    }
   });
 });
 
@@ -36,18 +48,18 @@ describe("formatDate", () => {
 
 describe("formatMoneyCompact", () => {
   it("abbreviates large amounts for chart axes", () => {
-    expect(formatMoneyCompact(0)).toBe("$0");
-    expect(formatMoneyCompact(1500)).toBe("$1.5K");
-    expect(formatMoneyCompact(-2000)).toBe("-$2K");
+    expect(formatMoneyCompact(0)).toBe("0 USD");
+    expect(formatMoneyCompact(1500)).toBe("1.5K USD");
+    expect(formatMoneyCompact(-2000)).toBe("-2K USD");
   });
 });
 
 describe("formatSignedMoney", () => {
   it("prefixes the sign explicitly", () => {
-    expect(formatSignedMoney("1234.56")).toBe("+$1,234.56");
-    expect(formatSignedMoney(-10)).toBe("-$10.00");
-    expect(formatSignedMoney(0)).toBe("$0.00");
-    expect(formatSignedMoney("not-a-number")).toBe("$0.00");
+    expect(formatSignedMoney("1234.56")).toBe("+1,234.56 USD");
+    expect(formatSignedMoney(-10)).toBe("-10.00 USD");
+    expect(formatSignedMoney(0)).toBe("0.00 USD");
+    expect(formatSignedMoney("not-a-number")).toBe("0.00 USD");
   });
 });
 

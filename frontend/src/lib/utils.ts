@@ -14,15 +14,30 @@ export function cleanName(value: string): string {
     .trim();
 }
 
-export function formatMoney(value: string | number): string {
+let activeCurrency = "USD";
+
+/**
+ * Set the commodity code appended to every formatted amount (e.g. ``USD``,
+ * ``PHP``). The auth provider keeps this in sync with the user's base currency;
+ * amounts are shown as ``1,234.56 USD`` rather than a hard-coded currency mark.
+ */
+export function setActiveCurrency(code: string | null | undefined): void {
+  activeCurrency = (code ?? "").trim() || "USD";
+}
+
+export function getActiveCurrency(): string {
+  return activeCurrency;
+}
+
+function formatDecimal(value: string | number, options: Intl.NumberFormatOptions): string {
   const numeric = typeof value === "string" ? Number.parseFloat(value) : value;
-  if (Number.isNaN(numeric)) {
-    return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(0);
-  }
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-  }).format(numeric);
+  const safe = Number.isNaN(numeric) ? 0 : numeric;
+  return new Intl.NumberFormat("en-US", options).format(safe);
+}
+
+export function formatMoney(value: string | number): string {
+  const amount = formatDecimal(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `${amount} ${activeCurrency}`;
 }
 
 export function formatDate(value: string): string {
@@ -33,18 +48,15 @@ export function formatDate(value: string): string {
 
 /** Compact currency for chart axes, e.g. `$1.2k`, `$3.4M`, `-$1.2k`. */
 export function formatMoneyCompact(value: string | number): string {
-  const numeric = typeof value === "string" ? Number.parseFloat(value) : value;
-  const safe = Number.isNaN(numeric) ? 0 : numeric;
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
+  const amount = formatDecimal(value, {
     notation: "compact",
     minimumFractionDigits: 0,
     maximumFractionDigits: 1,
-  }).format(safe);
+  });
+  return `${amount} ${activeCurrency}`;
 }
 
-/** Currency with an explicit leading sign, e.g. `+$1,234.56` / `-$10.00`. */
+/** Currency with an explicit leading sign, e.g. `+1,234.56 USD` / `-10.00 USD`. */
 export function formatSignedMoney(value: string | number): string {
   const numeric = typeof value === "string" ? Number.parseFloat(value) : value;
   const safe = Number.isNaN(numeric) ? 0 : numeric;

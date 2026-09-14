@@ -11,6 +11,7 @@ import {
 } from "react";
 import { api, clearSession, getStoredToken, storeSession } from "@/lib/api";
 import type { AuthSession, AuthUser } from "@/lib/types";
+import { setActiveCurrency } from "@/lib/utils";
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -69,6 +70,10 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
     () => ({ user, loading, login, register, logout, updateSession }),
     [user, loading, login, register, logout, updateSession],
   );
+
+  // Keep the money formatters in sync with the base commodity (e.g. `USD`,
+  // `PHP`). Setting it here means any child rendered below sees the right code.
+  setActiveCurrency(user?.base_currency);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
