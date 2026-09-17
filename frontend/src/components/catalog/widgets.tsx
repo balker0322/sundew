@@ -5,7 +5,7 @@ import { BalanceSheetChart } from "@/components/charts/BalanceSheetChart";
 import { CashFlowChart } from "@/components/charts/CashFlowChart";
 import { CategoryDonut } from "@/components/charts/CategoryDonut";
 import { ChartCard } from "@/components/charts/ChartCard";
-import { ContributionCalendar, toDateKey, type CalendarDay } from "@/components/charts/ContributionCalendar";
+import { ContributionCalendar, parseDateKey, toDateKey, type CalendarDay } from "@/components/charts/ContributionCalendar";
 import { ExpenseTrendChart } from "@/components/charts/ExpenseTrendChart";
 import { NetWorthChart } from "@/components/charts/NetWorthChart";
 import { RankedBars, type RankedBarEntry } from "@/components/charts/RankedBars";
@@ -39,6 +39,8 @@ import {
   buildExpenseByLocation,
   expenseEntries,
   incomeEntries,
+  isExpense,
+  isIncome,
   summarize,
   topExpenses,
   type CategoryNode,
@@ -62,7 +64,7 @@ import type {
   NetWorthPoint,
   TradeRecord,
 } from "@/lib/types";
-import { formatDate, formatMoney, formatMonthLabel, formatPercent, formatSignedMoney } from "@/lib/utils";
+import { cn, formatDate, formatMoney, formatMonthLabel, formatPercent, formatSignedMoney } from "@/lib/utils";
 
 const SMALL_THRESHOLD = 0.1;
 
@@ -156,10 +158,96 @@ function dailyTotals(
   return [...totals].map(([date, value]) => ({ date, value }));
 }
 
+function movementsOnDay(entries: EntryRecord[], date: string | null): EntryRecord[] {
+  if (!date) return [];
+  return entries.filter((entry) => entry.transaction_date.slice(0, 10) === date);
+}
+
+function formatDayKey(key: string): string {
+  return parseDateKey(key).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+/** The selected day's transactions, shown under a calendar. */
+function DayTransactions({
+  date,
+  entries,
+  locationById,
+}: {
+  date: string | null;
+  entries: EntryRecord[];
+  locationById: Map<string, LocationRecord>;
+}): JSX.Element {
+  if (!date) {
+    return (
+      <p className="mt-4 text-xs text-slate-400 dark:text-slate-500">
+        Select a day to see its transactions.
+      </p>
+    );
+  }
+  return (
+    <div className="mt-4 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
+      <div className="flex items-center justify-between bg-slate-50 px-3 py-2 dark:bg-slate-800/50">
+        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">{formatDayKey(date)}</span>
+        <span className="text-xs tabular-nums text-slate-400 dark:text-slate-500">
+          {entries.length} {entries.length === 1 ? "transaction" : "transactions"}
+        </span>
+      </div>
+      {entries.length === 0 ? (
+        <p className="px-3 py-4 text-sm text-slate-400 dark:text-slate-500">No transactions on this day.</p>
+      ) : (
+        <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
+          {entries.map((entry) => {
+            const source = locationById.get(entry.source_location);
+            const destination = locationById.get(entry.destination_location);
+            const amount = Math.abs(Number(entry.base_amount ?? entry.amount)) || 0;
+            const income = isIncome(entry, locationById);
+            const expense = isExpense(entry, locationById);
+            return (
+              <li key={entry.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                <div className="min-w-0">
+                  <p className="truncate text-slate-700 dark:text-slate-300">{entry.description || "Movement"}</p>
+                  <p className="truncate text-xs text-slate-400 dark:text-slate-500">
+                    {source?.name ?? "Unknown"}
+                    {destination ? ` → ${destination.name}` : ""}
+                  </p>
+                </div>
+                <span
+                  className={cn(
+                    "shrink-0 font-medium tabular-nums",
+                    income
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : expense
+                        ? "text-rose-600 dark:text-rose-400"
+                        : "text-slate-600 dark:text-slate-300",
+                  )}
+                >
+                  {income ? formatSignedMoney(amount) : expense ? formatSignedMoney(-amount) : formatMoney(amount)}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function ledgerCards(data: CatalogData): { available: number; illiquid: number } {
   const available = Number(data.holdings?.available ?? "0") || 0;
   const netWorth = Number(data.holdings?.net_worth ?? "0") || 0;
   return { available, illiquid: netWorth - available };
+}
+
+/** Selected calendar day; clicking the same day again clears the selection. */
+function useDaySelection(): { selected: string | null; selectDay: (date: string) => void } {
+  const [selected, setSelected] = useState<string | null>(null);
+  const selectDay = (date: string) => setSelected((current) => (current === date ? null : date));
+  return { selected, selectDay };
 }
 
 // --------------------------------------------------------------------------- //
@@ -633,9 +721,11 @@ const C14: Renderer = ({ data }) => {
 
 const C15: Renderer = ({ data }) => {
   const [range, setRange] = useRange();
+  const { selected, selectDay } = useDaySelection();
   const { start, end } = dayBounds(data, range);
   const days = dailyTotals(data.entries, start, end, () => 1);
   const total = days.reduce((sum, day) => sum + day.value, 0);
+  const dayEntries = movementsOnDay(data.entries, selected);
   return (
     <ChartCard
       title="Activity calendar"
@@ -649,17 +739,22 @@ const C15: Renderer = ({ data }) => {
         color="emerald"
         metricLabel="entries"
         valueFormat={(value) => `${value} ${value === 1 ? "entry" : "entries"}`}
+        selectedDate={selected}
+        onSelectDay={selectDay}
       />
+      <DayTransactions date={selected} entries={dayEntries} locationById={data.locationById} />
     </ChartCard>
   );
 };
 
 const C16: Renderer = ({ data }) => {
   const [range, setRange] = useRange();
+  const { selected, selectDay } = useDaySelection();
   const bounds = rangeBounds(data, range);
   const { start, end } = dayBounds(data, range);
   const expenses = expenseEntries(data.entries, data.locationById, bounds.start, bounds.end);
   const days = dailyTotals(expenses, start, end, (entry) => Math.abs(Number(entry.base_amount ?? entry.amount)) || 0);
+  const dayEntries = movementsOnDay(data.entries, selected).filter((entry) => isExpense(entry, data.locationById));
   return (
     <ChartCard
       title="Spending calendar"
@@ -673,7 +768,63 @@ const C16: Renderer = ({ data }) => {
         color="rose"
         metricLabel="spending"
         valueFormat={(value) => formatMoney(value)}
+        selectedDate={selected}
+        onSelectDay={selectDay}
       />
+      <DayTransactions date={selected} entries={dayEntries} locationById={data.locationById} />
+    </ChartCard>
+  );
+};
+
+const C17: Renderer = ({ data }) => {
+  const [range, setRange] = useRange();
+  const { selected, selectDay } = useDaySelection();
+  const bounds = rangeBounds(data, range);
+  const { start, end } = dayBounds(data, range);
+  const income = incomeEntries(data.entries, data.locationById, bounds.start, bounds.end);
+  const expenses = expenseEntries(data.entries, data.locationById, bounds.start, bounds.end);
+
+  const totals = new Map<string, { income: number; expense: number }>();
+  const bump = (entries: EntryRecord[], field: "income" | "expense") => {
+    for (const entry of entries) {
+      const key = entry.transaction_date.slice(0, 10);
+      if (key < start || key > end) continue;
+      const amount = Math.abs(Number(entry.base_amount ?? entry.amount)) || 0;
+      const current = totals.get(key) ?? { income: 0, expense: 0 };
+      current[field] += amount;
+      totals.set(key, current);
+    }
+  };
+  bump(income, "income");
+  bump(expenses, "expense");
+
+  const days: CalendarDay[] = [...totals].map(([date, total]) => ({
+    date,
+    value: total.income - total.expense,
+    meta: `in ${formatMoney(total.income)} / out ${formatMoney(total.expense)}`,
+  }));
+
+  const dayEntries = movementsOnDay(data.entries, selected).filter(
+    (entry) => isIncome(entry, data.locationById) || isExpense(entry, data.locationById),
+  );
+
+  return (
+    <ChartCard
+      title="Cash flow calendar"
+      subtitle={`${rangeCaption(range)} · green is a net gain, red a net loss`}
+      action={<RangeSelector value={range} onChange={setRange} />}
+    >
+      <ContributionCalendar
+        days={days}
+        start={start}
+        end={end}
+        signed
+        metricLabel="net"
+        valueFormat={(value) => formatSignedMoney(value)}
+        selectedDate={selected}
+        onSelectDay={selectDay}
+      />
+      <DayTransactions date={selected} entries={dayEntries} locationById={data.locationById} />
     </ChartCard>
   );
 };
@@ -1185,6 +1336,7 @@ export const WIDGET_RENDERERS: Record<string, Renderer> = {
   "chart-spending-by-account": C14,
   "chart-activity-calendar": C15,
   "chart-spending-calendar": C16,
+  "chart-cashflow-calendar": C17,
   "table-recent-movements": T01,
   "table-largest-expenses": T02,
   "table-expense-entries": T03,

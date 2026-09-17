@@ -62,6 +62,7 @@ export const WIDGET_CATALOG: CatalogItem[] = [
   { id: "chart-spending-by-account", code: "C-14", name: "Spending by account", group: "charts", description: "Expenses grouped by the account they left." },
   { id: "chart-activity-calendar", code: "C-15", name: "Activity calendar", group: "charts", description: "Daily entry counts as a GitHub-style contribution grid." },
   { id: "chart-spending-calendar", code: "C-16", name: "Spending calendar", group: "charts", description: "Daily spending as a contribution grid." },
+  { id: "chart-cashflow-calendar", code: "C-17", name: "Cash flow calendar", group: "charts", description: "Daily net cash flow (income minus expenses) as a signed grid." },
 
   // ---- Tables & lists ----------------------------------------------------
   { id: "table-recent-movements", code: "T-01", name: "Recent movements", group: "tables", description: "Latest entries with account, date and signed amount." },

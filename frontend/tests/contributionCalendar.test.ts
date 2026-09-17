@@ -58,4 +58,38 @@ describe("buildCalendarWeeks", () => {
   it("formats local date keys without timezone drift", () => {
     expect(toDateKey(new Date(2026, 0, 5))).toBe("2026-01-05");
   });
+
+  it("shades signed values on a symmetric diverging scale", () => {
+    const weeks = buildCalendarWeeks(
+      [
+        { date: "2026-01-02", value: 10 },
+        { date: "2026-01-03", value: -10 },
+        { date: "2026-01-04", value: 5 },
+        { date: "2026-01-05", value: -2 },
+        { date: "2026-01-06", value: 0 },
+      ],
+      "2026-01-01",
+      "2026-01-10",
+      { signed: true },
+    );
+    const level = (key: string): number | undefined =>
+      weeks.flatMap((week) => week.cells).find((cell) => cell.key === key)?.level;
+
+    // Equal magnitudes shade equally dark, on opposite sides of zero.
+    expect(level("2026-01-02")).toBe(4);
+    expect(level("2026-01-03")).toBe(-4);
+    expect(level("2026-01-04")).toBe(2);
+    expect(level("2026-01-05")).toBe(-1);
+    expect(level("2026-01-06")).toBe(0);
+  });
+
+  it("carries per-day metadata through to cells", () => {
+    const weeks = buildCalendarWeeks(
+      [{ date: "2026-01-02", value: -7, meta: "in 0.00 USD / out 7.00 USD" }],
+      "2026-01-01",
+      "2026-01-10",
+    );
+    const cell = weeks.flatMap((week) => week.cells).find((candidate) => candidate.key === "2026-01-02");
+    expect(cell?.meta).toBe("in 0.00 USD / out 7.00 USD");
+  });
 });
