@@ -51,6 +51,9 @@
       { "name": "source", "type": "select", "required": true, "options": { "values": ["manual", "frankfurter", "open_er_api", "coingecko"], "maxSelect": 1 } },
       { "name": "as_of", "type": "date", "required": true }
     ],
+    "indexes": [
+      "CREATE INDEX idx_prices_user_commodity_date ON prices (user, commodity, date)"
+    ],
     "listRule": "@request.auth.id != \"\" && user = @request.auth.id",
     "viewRule": "@request.auth.id != \"\" && user = @request.auth.id",
     "createRule": "@request.auth.id != \"\" && @request.body.user = @request.auth.id",
@@ -64,6 +67,9 @@
       { "name": "user", "type": "relation", "required": true, "options": { "collectionId": "users", "maxSelect": 1 } },
       { "name": "date", "type": "date", "required": true },
       { "name": "note", "type": "text", "required": false }
+    ],
+    "indexes": [
+      "CREATE INDEX idx_entries_user_date ON entries (user, date)"
     ],
     "listRule": "@request.auth.id != \"\" && user = @request.auth.id",
     "viewRule": "@request.auth.id != \"\" && user = @request.auth.id",
@@ -82,6 +88,10 @@
       { "name": "commodity", "type": "relation", "required": false, "options": { "collectionId": "commodities", "maxSelect": 1 } },
       { "name": "qty", "type": "text", "required": true },
       { "name": "sequence", "type": "number", "required": false }
+    ],
+    "indexes": [
+      "CREATE INDEX idx_journal_user_sequence ON journal (user, sequence)",
+      "CREATE INDEX idx_journal_entry ON journal (entry)"
     ],
     "listRule": "@request.auth.id != \"\" && user = @request.auth.id",
     "viewRule": "@request.auth.id != \"\" && user = @request.auth.id",

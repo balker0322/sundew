@@ -133,6 +133,20 @@ class LedgerService:
     def __init__(self, client: PocketBase, user_id: str) -> None:
         self.client = client
         self.user_id = user_id
+        # Request-scoped memo for expensive, read-only collection fetches. A
+        # service instance lives for exactly one request, so analytics that read
+        # the whole ledger several times (e.g. overview cells + cash flow +
+        # holdings) only pay for one scan.
+        self._memo: dict[str, Any] = {}
+
+    def _memoized(self, key: str, loader: Callable[[], Any]) -> Any:
+        if key not in self._memo:
+            self._memo[key] = loader()
+        return self._memo[key]
+
+    def _invalidate(self) -> None:
+        """Drop the request-scoped memo after any write."""
+        self._memo.clear()
 
     # ------------------------------------------------------------------ #
     # Record <-> schema mapping helpers
@@ -333,7 +347,13 @@ class LedgerService:
         return [self._commodity_read(record) for record in self._fetch_global_collection(COMMODITIES_COLLECTION)]
 
     def load_commodities(self) -> list[Commodity]:
-        return [self._commodity_domain(record) for record in self._fetch_global_collection(COMMODITIES_COLLECTION)]
+        return self._memoized(
+            "commodities",
+            lambda: [
+                self._commodity_domain(record)
+                for record in self._fetch_global_collection(COMMODITIES_COLLECTION)
+            ],
+        )
 
     # ------------------------------------------------------------------ #
     # Prices
@@ -344,16 +364,20 @@ class LedgerService:
         The base is only a presentation default: it may be stored as a
         ``base_commodity`` relation or legacy ``base_currency`` text.
         """
-        try:
-            record = self.client.collection("users").get_one(self.user_id)
-        except ClientResponseError:
-            return "USD"
-        commodity_id = _field(record, "base_commodity")
-        if commodity_id:
-            for commodity in self.load_commodities():
-                if commodity.id == commodity_id:
-                    return commodity.symbol
-        return str(_field(record, "base_currency") or "USD")
+
+        def resolve() -> str:
+            try:
+                record = self.client.collection("users").get_one(self.user_id)
+            except ClientResponseError:
+                return "USD"
+            commodity_id = _field(record, "base_commodity")
+            if commodity_id:
+                for commodity in self.load_commodities():
+                    if commodity.id == commodity_id:
+                        return commodity.symbol
+            return str(_field(record, "base_currency") or "USD")
+
+        return self._memoized("base_currency", resolve)
 
     def _base_commodity_id(self) -> str | None:
         """The commodity id matching the user's base symbol, if catalogued.
@@ -596,7 +620,14 @@ class LedgerService:
     # Movements (movements stored as an entry + two journal lines)
     # ------------------------------------------------------------------ #
     def _all_entry_lines(self) -> tuple[list[Any], dict[str, list[Any]]]:
-        """Every entry (any shape) and its lines, ordered newest-first."""
+        """Every entry (any shape) and its lines, ordered newest-first.
+
+        Memoised for the request: the overview, cash flow and holdings all read
+        the whole ledger, and re-scanning it per reader dominated load time.
+        """
+        return self._memoized("all_entry_lines", self._fetch_all_entry_lines)
+
+    def _fetch_all_entry_lines(self) -> tuple[list[Any], dict[str, list[Any]]]:
         entries = self._fetch_collection(ENTRIES_COLLECTION, "-date")
         by_entry: dict[str, list[Any]] = defaultdict(list)
         for line in self._fetch_collection(JOURNAL_COLLECTION, "sequence"):
@@ -661,12 +692,14 @@ class LedgerService:
         quantity, so a movement (two same-commodity legs) and a trade (two
         different-commodity legs) are written the same way.
         """
+        self._invalidate()
         for line in lines:
             self.client.collection(JOURNAL_COLLECTION).create(
                 {"user": self.user_id, "entry": entry_id, **line}
             )
 
     def _delete_lines(self, entry_id: str) -> None:
+        self._invalidate()
         for line in self._lines_for(entry_id):
             self.client.collection(JOURNAL_COLLECTION).delete(_field(line, "id"))
 
@@ -902,30 +935,37 @@ class LedgerService:
     # Postings, trades and holdings
     # ------------------------------------------------------------------ #
     def load_postings(self) -> list[LedgerPosting]:
-        """Every journal leg as a posting, with its entry's date."""
-        entries = {
-            _field(entry, "id"): entry for entry in self._fetch_collection(ENTRIES_COLLECTION, "-date")
-        }
+        """Every journal leg as a posting, with its entry's date.
+
+        Reuses the memoised ledger scan so holding/valuation readers in the same
+        request do not trigger another full fetch.
+        """
+        entries, by_entry = self._all_entry_lines()
+        entry_by_id = {_field(entry, "id"): entry for entry in entries}
         postings: list[LedgerPosting] = []
-        for line in self._fetch_collection(JOURNAL_COLLECTION, "sequence"):
-            entry = entries.get(_field(line, "entry"))
+        for entry_id, lines in by_entry.items():
+            entry = entry_by_id.get(entry_id)
             if entry is None:
                 continue
-            postings.append(
-                LedgerPosting(
-                    id=_field(line, "id"),
-                    entry_id=_field(line, "entry"),
-                    transaction_date=_as_datetime(_field(entry, "date")),
-                    location_id=_field(line, "location"),
-                    budget_id=_field(line, "budget"),
-                    commodity=_field(line, "commodity") or None,
-                    qty=Decimal(str(_field(line, "qty", "0"))),
+            for line in lines:
+                postings.append(
+                    LedgerPosting(
+                        id=_field(line, "id"),
+                        entry_id=_field(line, "entry"),
+                        transaction_date=_as_datetime(_field(entry, "date")),
+                        location_id=_field(line, "location"),
+                        budget_id=_field(line, "budget"),
+                        commodity=_field(line, "commodity") or None,
+                        qty=Decimal(str(_field(line, "qty", "0"))),
+                    )
                 )
-            )
         return postings
 
     def commodity_symbols(self) -> dict[str, str]:
-        return {commodity.id: commodity.symbol for commodity in self.load_commodities()}
+        return self._memoized(
+            "commodity_symbols",
+            lambda: {commodity.id: commodity.symbol for commodity in self.load_commodities()},
+        )
 
     def price_index(self) -> dict[str, Decimal]:
         """Latest known price per commodity id, in the user's base currency."""

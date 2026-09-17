@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -101,6 +102,9 @@ COLLECTIONS: list[dict[str, Any]] = [
             {"name": "source", "type": "select", "required": True, "options": {"values": ["manual", "frankfurter", "open_er_api", "coingecko"]}},
             {"name": "as_of", "type": "date", "required": True},
         ],
+        "indexes": [
+            "CREATE INDEX idx_prices_user_commodity_date ON prices (user, commodity, date)",
+        ],
         "listRule": '@request.auth.id != "" && user = @request.auth.id',
         "viewRule": '@request.auth.id != "" && user = @request.auth.id',
         "createRule": '@request.auth.id != "" && @request.body.user = @request.auth.id',
@@ -116,6 +120,9 @@ COLLECTIONS: list[dict[str, Any]] = [
             {"name": "date", "type": "date", "required": True},
             {"name": "note", "type": "text", "required": False},
         ],
+        # Every ledger read filters by owner and orders by date; without this
+        # PocketBase full-scans and sorts the table for each paginated page.
+        "indexes": ["CREATE INDEX idx_entries_user_date ON entries (user, date)"],
         "listRule": '@request.auth.id != "" && user = @request.auth.id',
         "viewRule": '@request.auth.id != "" && user = @request.auth.id',
         "createRule": '@request.auth.id != "" && @request.body.user = @request.auth.id',
@@ -135,6 +142,12 @@ COLLECTIONS: list[dict[str, Any]] = [
             {"name": "commodity", "type": "relation", "required": False, "options": {"collectionId": "commodities"}},
             {"name": "qty", "type": "text", "required": True},
             {"name": "sequence", "type": "number", "required": False},
+        ],
+        # Ledger reads filter by owner and order by sequence; entry lookups and
+        # cascade deletes filter by the parent entry.
+        "indexes": [
+            "CREATE INDEX idx_journal_user_sequence ON journal (user, sequence)",
+            "CREATE INDEX idx_journal_entry ON journal (entry)",
         ],
         "listRule": '@request.auth.id != "" && user = @request.auth.id',
         "viewRule": '@request.auth.id != "" && user = @request.auth.id',
@@ -388,6 +401,49 @@ def _ensure_select_options(client: httpx.Client, headers: dict[str, str]) -> Non
             _log(f"collection '{name}': synced select field options")
         else:
             _log(f"collection '{name}': select sync failed: {response.status_code} {response.text}")
+
+
+def _index_name(statement: str) -> str:
+    """Extract the index name from a ``CREATE ... INDEX <name> ON ...`` statement."""
+    match = re.search(r"INDEX\s+([A-Za-z0-9_]+)", statement, re.IGNORECASE)
+    return match.group(1) if match else statement.strip()
+
+
+def _ensure_indexes(client: httpx.Client, headers: dict[str, str]) -> None:
+    """Create any locally-declared indexes missing from existing collections.
+
+    Ledger reads filter by owner and order by date/sequence. Without indexes
+    PocketBase scans and sorts the whole table for every paginated page, which
+    dominates dashboard load time on large ledgers.
+    """
+    collection_map = _fetch_collection_map(client, headers.get("Authorization", ""))
+    desired = {
+        definition["name"]: definition["indexes"]
+        for definition in COLLECTIONS
+        if definition.get("indexes")
+    }
+    for name, collection_id in collection_map.items():
+        wanted = desired.get(name)
+        if not wanted:
+            continue
+        detail = client.get(f"/api/collections/{collection_id}", headers=headers, timeout=REQUEST_TIMEOUT)
+        if detail.status_code != 200:
+            _log(f"could not inspect '{name}' - skipping index sync")
+            continue
+        payload = detail.json()
+        existing = list(payload.get("indexes") or [])
+        existing_names = {_index_name(statement) for statement in existing}
+        additions = [statement for statement in wanted if _index_name(statement) not in existing_names]
+        if not additions:
+            continue
+        payload["indexes"] = existing + additions
+        response = client.patch(
+            f"/api/collections/{collection_id}", json=payload, headers=headers, timeout=REQUEST_TIMEOUT
+        )
+        if response.status_code in (200, 201):
+            _log(f"collection '{name}': created index(es): {[_index_name(s) for s in additions]}")
+        else:
+            _log(f"collection '{name}': index sync failed: {response.status_code} {response.text}")
 
 
 def _rename_external_to_system(client: httpx.Client, headers: dict[str, str]) -> None:
@@ -888,6 +944,7 @@ def main() -> None:
 
         added = _ensure_new_fields(client, headers)
         _ensure_select_options(client, headers)
+        _ensure_indexes(client, headers)
         _rename_external_to_system(client, headers)
         if "liquid" in added.get("locations", []):
             _default_internal_locations_to_liquid(client, headers)

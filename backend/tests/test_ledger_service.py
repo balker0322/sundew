@@ -306,3 +306,62 @@ def test_base_currency_resolves_through_the_base_commodity_relation(
     pb.seed("commodities", id="c-php", symbol="PHP", name="Philippine Peso", kind="currency", precision=2)
     pb.seed("users", id=USER_ID, email="owner@example.com", base_commodity="c-php")
     assert service.get_base_currency() == "PHP"
+
+
+# --------------------------------------------------------------------------- #
+# Request-scoped memoisation
+# --------------------------------------------------------------------------- #
+def _count_full_list_calls(pb: FakePBClient, counters: dict[str, int]) -> list[tuple[object, object]]:
+    originals: list[tuple[object, object]] = []
+    for name in ("entries", "journal", "locations", "budgets", "commodities", "prices"):
+        collection = pb.collection(name)
+        real = collection.get_full_list
+
+        def counted(*args, __real=real, __name=name, **kwargs):
+            counters[__name] = counters.get(__name, 0) + 1
+            return __real(*args, **kwargs)
+
+        originals.append((collection, real))
+        collection.get_full_list = counted
+    return originals
+
+
+def _restore_full_list(originals: list[tuple[object, object]]) -> None:
+    for collection, real in originals:
+        collection.get_full_list = real
+
+
+def test_repeated_ledger_reads_scan_the_collections_once(
+    service: LedgerService, ledger: dict, pb: FakePBClient
+) -> None:
+    service.create_entry(transaction_payload(ledger))
+    counters: dict[str, int] = {}
+    originals = _count_full_list_calls(pb, counters)
+    try:
+        service.load_movements()
+        service.load_movements()
+        service.load_postings()
+        service.holdings()
+    finally:
+        _restore_full_list(originals)
+
+    assert counters["entries"] == 1
+    assert counters["journal"] == 1
+    # The commodity catalogue was already memoised by the setup write.
+    assert counters.get("commodities", 0) == 0
+
+
+def test_writing_an_entry_invalidates_the_ledger_memo(
+    service: LedgerService, ledger: dict, pb: FakePBClient
+) -> None:
+    counters: dict[str, int] = {}
+    originals = _count_full_list_calls(pb, counters)
+    try:
+        service.load_movements()
+        service.create_entry(transaction_payload(ledger))
+        service.load_movements()
+    finally:
+        _restore_full_list(originals)
+
+    # The scan before and after the write must each re-read the entries.
+    assert counters["entries"] == 2
