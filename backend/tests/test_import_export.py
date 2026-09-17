@@ -375,3 +375,101 @@ def test_import_commodity_via_api(api_client: TestClient, pb) -> None:
     assert response.status_code == 200
     assert response.json()["commodity"] == "PHP"
     assert all(line["commodity"] == "c-php" for line in pb.collection("journal").store)
+
+
+def _count_full_list_calls(pb, counters: dict[str, int]) -> list[tuple[object, object]]:
+    """Wrap each collection's ``get_full_list`` so full scans can be counted."""
+    originals: list[tuple[object, object]] = []
+    for name in ("entries", "journal", "locations", "budgets", "commodities", "prices"):
+        collection = pb.collection(name)
+        real = collection.get_full_list
+
+        def counted(*args, __real=real, __name=name, **kwargs):
+            counters[__name] = counters.get(__name, 0) + 1
+            return __real(*args, **kwargs)
+
+        originals.append((collection, real))
+        collection.get_full_list = counted
+    return originals
+
+
+def test_import_does_not_scan_collections_per_row(pb) -> None:
+    """Regression guard: importing N rows must not cost O(N) full-list reads.
+
+    The original implementation rebuilt locations, budgets, commodities, the
+    price book and every journal line for *each* row, which made large imports
+    run for minutes and block the single API worker.
+    """
+    counts: list[dict[str, int]] = []
+
+    def import_rows(rows: int, first_day: int) -> int:
+        counters: dict[str, int] = {}
+        originals = _count_full_list_calls(pb, counters)
+        try:
+            content = _csv(
+                *[
+                    f"2024-06-{first_day + offset:02d},10.0,Weekly Budget,Gcash,Expense,Expense,row {first_day + offset}"
+                    for offset in range(rows)
+                ]
+            )
+            result = _service(pb).import_csv(content, only_after_last=False)
+        finally:
+            for collection, real in originals:
+                collection.get_full_list = real
+        counts.append(counters)
+        return result.created
+
+    assert import_rows(5, first_day=1) == 5
+    assert import_rows(25, first_day=6) == 25
+
+    # Five times the rows must not mean more full-collection scans.
+    assert sum(counts[0].values()) == sum(counts[1].values())
+    assert sum(counts[1].values()) <= 12
+
+
+def test_import_reports_progress_to_the_callback(pb) -> None:
+    content = _csv(
+        *[
+            f"2024-06-{day:02d},10.0,Weekly Budget,Gcash,Expense,Expense,row {day}"
+            for day in range(1, 6)
+        ]
+    )
+    seen: list[tuple[int, int]] = []
+
+    result = _service(pb).import_csv(
+        content, only_after_last=False, on_progress=lambda done, total: seen.append((done, total))
+    )
+
+    assert result.created == 5
+    assert seen[0] == (0, 5)
+    assert seen[-1] == (5, 5)
+    assert [done for done, _ in seen] == sorted(done for done, _ in seen)
+
+
+def test_streaming_import_endpoint_emits_progress_and_result(api_client: TestClient, pb) -> None:
+    content = _csv(
+        *[
+            f"2024-06-{day:02d},10.0,Weekly Budget,Gcash,Expense,Expense,row {day}"
+            for day in range(1, 4)
+        ]
+    )
+    response = api_client.post(
+        "/api/v1/entries/import/stream",
+        files={"file": ("f.csv", content, "text/csv")},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = [
+        json.loads(line[len("data:") :])
+        for line in response.text.splitlines()
+        if line.startswith("data:")
+    ]
+    assert events[0]["type"] == "start"
+
+    progress = [event for event in events if event["type"] == "progress"]
+    assert progress[0]["total"] == 3
+    assert progress[-1]["done"] == 3
+
+    assert events[-1]["type"] == "result"
+    assert events[-1]["result"]["created"] == 3

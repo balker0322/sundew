@@ -45,7 +45,7 @@ describe("ImportMovementsModal money-manager variant", () => {
 
   it("previews and commits via the Money Manager endpoints", async () => {
     const previewSpy = vi.spyOn(api, "previewMoneyManagerImport").mockResolvedValue(PREVIEW);
-    const importSpy = vi.spyOn(api, "importMoneyManager").mockResolvedValue(RESULT);
+    const importSpy = vi.spyOn(api, "importMoneyManagerStream").mockResolvedValue(RESULT);
     const onImported = vi.fn();
 
     render(
@@ -71,6 +71,7 @@ describe("ImportMovementsModal money-manager variant", () => {
         { Gcash: "internal", Expense: "expense" },
         true,
         "USD",
+        expect.any(Function),
       ),
     );
     expect(onImported).toHaveBeenCalled();

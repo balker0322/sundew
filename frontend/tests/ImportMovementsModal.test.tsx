@@ -44,7 +44,7 @@ describe("ImportMovementsModal", () => {
 
   it("previews a file and commits with the selected location types", async () => {
     const previewSpy = vi.spyOn(api, "previewEntriesImport").mockResolvedValue(PREVIEW);
-    const importSpy = vi.spyOn(api, "importEntries").mockResolvedValue(RESULT);
+    const importSpy = vi.spyOn(api, "importEntriesStream").mockResolvedValue(RESULT);
     const onImported = vi.fn();
 
     render(<ImportMovementsModal onClose={vi.fn()} onImported={onImported} />);
@@ -73,6 +73,7 @@ describe("ImportMovementsModal", () => {
         },
         true,
         "USD",
+        expect.any(Function),
       ),
     );
     expect(onImported).toHaveBeenCalled();
@@ -124,7 +125,7 @@ describe("ImportMovementsModal", () => {
       .spyOn(api, "previewEntriesImport")
       .mockResolvedValueOnce(gatedPreview)
       .mockResolvedValueOnce(fullPreview);
-    const importSpy = vi.spyOn(api, "importEntries").mockResolvedValue(RESULT);
+    const importSpy = vi.spyOn(api, "importEntriesStream").mockResolvedValue(RESULT);
 
     render(<ImportMovementsModal onClose={vi.fn()} onImported={vi.fn()} />);
 
@@ -159,5 +160,35 @@ describe("ImportMovementsModal", () => {
 
     const button = await screen.findByRole("button", { name: /nothing to import/i });
     expect(button).toBeDisabled();
+  });
+
+  it("shows a progress bar while the import streams", async () => {
+    vi.spyOn(api, "previewEntriesImport").mockResolvedValue({
+      ...PREVIEW,
+      new_locations: [],
+      budgets_to_create: [],
+    });
+    let resolveImport: (value: ImportResult) => void = () => {};
+    const pending = new Promise<ImportResult>((resolve) => {
+      resolveImport = resolve;
+    });
+    vi.spyOn(api, "importEntriesStream").mockImplementation((_file, _overrides, _only, _commodity, onProgress) => {
+      onProgress({ done: 1, total: 2 });
+      return pending;
+    });
+
+    render(<ImportMovementsModal onClose={vi.fn()} onImported={vi.fn()} />);
+
+    const input = screen.getByText(/choose a csv file/i).closest("label")?.querySelector("input[type='file']");
+    fireEvent.change(input as HTMLInputElement, { target: { files: [file] } });
+    await screen.findByText(/2 to import/i);
+
+    fireEvent.click(screen.getByRole("button", { name: /import 2 movements/i }));
+
+    expect(await screen.findByText(/importing movements/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 \/ 2 \(50%\)/)).toBeInTheDocument();
+
+    resolveImport(RESULT);
+    expect(await screen.findByText(/created 2 movements/i)).toBeInTheDocument();
   });
 });

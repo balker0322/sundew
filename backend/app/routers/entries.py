@@ -1,8 +1,13 @@
 """CRUD endpoints for ``movements`` (atomic double-entry ledger entries)."""
 from __future__ import annotations
 
+import asyncio
 import json
+import threading
+import time
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import (
     APIRouter,
@@ -14,6 +19,8 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
 
 from app.core.pb_client import AuthenticatedUser, resolve_current_user
 from app.models.schemas import (
@@ -30,6 +37,81 @@ router = APIRouter(prefix="/entries", tags=["entries"])
 
 def _service(user: AuthenticatedUser = Depends(resolve_current_user)) -> LedgerService:
     return LedgerService(client=user.client, user_id=user.user_id)
+
+
+def _location_type_overrides(location_types: str | None) -> dict[str, str]:
+    """Parse the ``location_types`` form field into a name -> type mapping."""
+    if not location_types:
+        return {}
+    try:
+        parsed = json.loads(location_types)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="location_types must be a JSON object mapping location names to types",
+        ) from exc
+    if not isinstance(parsed, dict):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="location_types must be a JSON object mapping location names to types",
+        )
+    return {str(name): str(location_type) for name, location_type in parsed.items()}
+
+
+def _sse(payload: dict[str, Any]) -> str:
+    return f"data: {json.dumps(payload)}\n\n"
+
+
+def _import_event_stream(run: Callable[..., ImportResult], *args: Any) -> StreamingResponse:
+    """Run a blocking import in a worker thread, streaming progress as SSE.
+
+    The importer can take minutes on large files, so it never touches the event
+    loop: a daemon thread does the work and pushes events onto a queue that the
+    response generator drains. Progress is throttled to keep the stream small.
+    """
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+    state = {"last_emit": 0.0}
+
+    def emit(payload: dict[str, Any] | None) -> None:
+        loop.call_soon_threadsafe(queue.put_nowait, payload)
+
+    def on_progress(done: int, total: int) -> None:
+        now = time.monotonic()
+        if done not in (0, total) and now - state["last_emit"] < 0.1:
+            return
+        state["last_emit"] = now
+        emit({"type": "progress", "done": done, "total": total})
+
+    def worker() -> None:
+        try:
+            result = run(*args, on_progress=on_progress)
+            emit({"type": "result", "result": result.model_dump(mode="json")})
+        except HTTPException as exc:
+            emit({"type": "error", "detail": LedgerService._detail_text(exc.detail)})
+        except Exception as exc:  # noqa: BLE001 - surface any failure to the client
+            emit({"type": "error", "detail": str(exc)})
+        finally:
+            emit(None)
+
+    async def events() -> AsyncIterator[str]:
+        yield _sse({"type": "start"})
+        threading.Thread(target=worker, daemon=True).start()
+        while True:
+            payload = await queue.get()
+            if payload is None:
+                break
+            yield _sse(payload)
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.get("", response_model=list[EntryRead], summary="List entries owned by the current user")
@@ -72,7 +154,9 @@ async def preview_entries_import(
     service: LedgerService = Depends(_service),
 ) -> ImportPreviewResponse:
     content = await file.read()
-    return service.import_preview(content, file.filename or "entries.csv", only_after_last, commodity)
+    return await run_in_threadpool(
+        service.import_preview, content, file.filename or "entries.csv", only_after_last, commodity
+    )
 
 
 @router.post(
@@ -87,8 +171,12 @@ async def preview_money_manager_import(
     service: LedgerService = Depends(_service),
 ) -> ImportPreviewResponse:
     content = await file.read()
-    return service.money_manager_preview(
-        content, file.filename or "money-manager.xlsx", only_after_last, commodity
+    return await run_in_threadpool(
+        service.money_manager_preview,
+        content,
+        file.filename or "money-manager.xlsx",
+        only_after_last,
+        commodity,
     )
 
 
@@ -105,24 +193,25 @@ async def import_entries(
     service: LedgerService = Depends(_service),
 ) -> ImportResult:
     content = await file.read()
+    overrides = _location_type_overrides(location_types)
+    return await run_in_threadpool(service.import_csv, content, overrides, only_after_last, commodity)
 
-    overrides: dict[str, str] = {}
-    if location_types:
-        try:
-            parsed = json.loads(location_types)
-        except json.JSONDecodeError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="location_types must be a JSON object mapping location names to types",
-            ) from exc
-        if not isinstance(parsed, dict):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="location_types must be a JSON object mapping location names to types",
-            )
-        overrides = {str(name): str(location_type) for name, location_type in parsed.items()}
 
-    return service.import_csv(content, overrides, only_after_last, commodity)
+@router.post(
+    "/import/stream",
+    summary="Import CSV, streaming progress as server-sent events",
+    response_class=StreamingResponse,
+)
+async def import_entries_stream(
+    file: UploadFile = File(...),
+    location_types: str | None = Form(default=None),
+    only_after_last: bool = Form(default=True),
+    commodity: str | None = Form(default=None),
+    service: LedgerService = Depends(_service),
+) -> StreamingResponse:
+    content = await file.read()
+    overrides = _location_type_overrides(location_types)
+    return _import_event_stream(service.import_csv, content, overrides, only_after_last, commodity)
 
 
 @router.post(
@@ -138,24 +227,29 @@ async def import_money_manager(
     service: LedgerService = Depends(_service),
 ) -> ImportResult:
     content = await file.read()
+    overrides = _location_type_overrides(location_types)
+    return await run_in_threadpool(
+        service.import_money_manager, content, overrides, only_after_last, commodity
+    )
 
-    overrides: dict[str, str] = {}
-    if location_types:
-        try:
-            parsed = json.loads(location_types)
-        except json.JSONDecodeError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="location_types must be a JSON object mapping location names to types",
-            ) from exc
-        if not isinstance(parsed, dict):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="location_types must be a JSON object mapping location names to types",
-            )
-        overrides = {str(name): str(location_type) for name, location_type in parsed.items()}
 
-    return service.import_money_manager(content, overrides, only_after_last, commodity)
+@router.post(
+    "/import/money-manager/stream",
+    summary="Import a Money Manager workbook, streaming progress as server-sent events",
+    response_class=StreamingResponse,
+)
+async def import_money_manager_stream(
+    file: UploadFile = File(...),
+    location_types: str | None = Form(default=None),
+    only_after_last: bool = Form(default=True),
+    commodity: str | None = Form(default=None),
+    service: LedgerService = Depends(_service),
+) -> StreamingResponse:
+    content = await file.read()
+    overrides = _location_type_overrides(location_types)
+    return _import_event_stream(
+        service.import_money_manager, content, overrides, only_after_last, commodity
+    )
 
 
 @router.get("/{entry_id}", response_model=EntryRead, summary="Fetch a single entry")

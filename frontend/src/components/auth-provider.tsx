@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, clearSession, getStoredToken, storeSession } from "@/lib/api";
+import { api, ApiError, clearSession, getStoredToken, storeSession } from "@/lib/api";
 import type { AuthSession, AuthUser } from "@/lib/types";
 import { setActiveCurrency } from "@/lib/utils";
 
@@ -34,14 +34,35 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
       setLoading(false);
       return;
     }
-    api
-      .me()
-      .then((session) => {
-        storeSession(session.token);
-        setUser(session.user);
-      })
-      .catch(() => clearSession())
-      .finally(() => setLoading(false));
+    let cancelled = false;
+    const restore = async () => {
+      // A slow or briefly unavailable API must not sign the user out; only an
+      // explicit 401 (expired/invalid token) clears the stored session.
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          const session = await api.me();
+          if (cancelled) return;
+          storeSession(session.token);
+          setUser(session.user);
+          return;
+        } catch (error) {
+          if (cancelled) return;
+          if (error instanceof ApiError && error.status === 401) {
+            clearSession();
+            return;
+          }
+          if (attempt < 2) {
+            await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+          }
+        }
+      }
+    };
+    restore().finally(() => {
+      if (!cancelled) setLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {

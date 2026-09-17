@@ -272,6 +272,12 @@ export interface ImportResult {
   commodity: string;
 }
 
+/** Live progress emitted while a large import streams from the server. */
+export interface ImportProgress {
+  done: number;
+  total: number;
+}
+
 // ---- Account settings ------------------------------------------------------
 export interface ProfilePayload {
   username?: string | null;

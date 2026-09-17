@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button, Spinner } from "@/components/ui/button";
 import { ErrorBanner, Select } from "@/components/ui/field";
 import { api } from "@/lib/api";
-import type { CommodityRecord, ImportPreview, ImportResult, LocationType } from "@/lib/types";
+import type { CommodityRecord, ImportPreview, ImportProgress, ImportResult, LocationType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const TYPE_LABELS: Array<{ value: LocationType; label: string }> = [
@@ -85,10 +85,11 @@ export function ImportMovementsModal({
     overrides: Record<string, LocationType>,
     onlyAfterLast: boolean,
     commodity: string,
+    onProgress: (progress: ImportProgress) => void,
   ): Promise<ImportResult> =>
     isMoneyManager
-      ? api.importMoneyManager(file, overrides, onlyAfterLast, commodity)
-      : api.importEntries(file, overrides, onlyAfterLast, commodity);
+      ? api.importMoneyManagerStream(file, overrides, onlyAfterLast, commodity, onProgress)
+      : api.importEntriesStream(file, overrides, onlyAfterLast, commodity, onProgress);
 
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -97,6 +98,7 @@ export function ImportMovementsModal({
   const [onlyAfterLast, setOnlyAfterLast] = useState(true);
   const [commodity, setCommodity] = useState(baseCurrency);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<ImportProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const runPreview = async (
@@ -150,20 +152,26 @@ export function ImportMovementsModal({
     if (!file || !preview) return;
     setBusy(true);
     setError(null);
+    setProgress({ done: 0, total: preview.rows_to_create });
     try {
-      const next = await importFile(file, overrides, onlyAfterLast, commodity);
+      const next = await importFile(file, overrides, onlyAfterLast, commodity, setProgress);
       setResult(next);
       onImported();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Import failed");
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   };
 
   const close = () => {
     if (!busy) onClose();
   };
+
+  const progressTotal = progress?.total || preview?.rows_to_create || 0;
+  const progressPercent =
+    progress && progressTotal > 0 ? Math.min(100, Math.round((progress.done / progressTotal) * 100)) : 0;
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 dark:bg-slate-950/80 p-4" role="dialog" aria-modal="true">
@@ -327,8 +335,26 @@ export function ImportMovementsModal({
               </div>
             ) : null}
 
+            {busy && progress ? (
+              <div className="space-y-1.5" aria-live="polite">
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <span>Importing movements…</span>
+                  <span className="tabular-nums">
+                    {progress.done.toLocaleString()} / {progressTotal.toLocaleString()}
+                    {progressTotal > 0 ? ` (${progressPercent}%)` : ""}
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                  <div
+                    className="h-full rounded-full bg-indigo-600 transition-all duration-200"
+                    style={{ width: progressTotal > 0 ? `${Math.max(progressPercent, 2)}%` : "30%" }}
+                  />
+                </div>
+              </div>
+            ) : null}
+
             <div className="flex justify-end gap-3">
-              <Button variant="secondary" onClick={() => setPreview(null)}>
+              <Button variant="secondary" disabled={busy} onClick={() => setPreview(null)}>
                 Choose another file
               </Button>
               <Button onClick={() => void commit()} disabled={preview.rows_to_create === 0} loading={busy}>

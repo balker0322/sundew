@@ -38,6 +38,24 @@ function textResponse(status: number, body: string, statusText = ""): Response {
   } as unknown as Response;
 }
 
+function sseResponse(chunks: string[]): Response {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+      controller.close();
+    },
+  });
+  return {
+    ok: true,
+    status: 200,
+    headers: {
+      get: (name: string) => (name.toLowerCase() === "content-type" ? "text/event-stream" : null),
+    },
+    body: stream,
+  } as unknown as Response;
+}
+
 describe("api client", () => {
   const fetchMock = vi.fn();
 
@@ -209,5 +227,55 @@ describe("api client", () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`${API_BASE_URL}/tokens/t1`);
     expect(init.method).toBe("DELETE");
+  });
+
+  it("streams import progress across chunks and resolves with the result", async () => {
+    const result = {
+      created: 2,
+      skipped_duplicates: 0,
+      skipped_before_last: 0,
+      skipped_zero: 0,
+      failed: [],
+      created_locations: [],
+      created_budgets: [],
+      last_transaction_date: null,
+      commodity: "USD",
+    };
+    fetchMock.mockResolvedValue(
+      sseResponse([
+        // The first progress event is deliberately split across two chunks.
+        'data: {"type": "start"}\n\ndata: {"type": "pro',
+        'gress", "done": 0, "total": 2}\n\n',
+        'data: {"type": "progress", "done": 1, "total": 2}\n\n',
+        `data: ${JSON.stringify({ type: "result", result })}\n\n`,
+      ]),
+    );
+    const progress: Array<{ done: number; total: number }> = [];
+    const file = new File(["csv"], "f.csv", { type: "text/csv" });
+
+    const outcome = await api.importEntriesStream(
+      file,
+      { Gcash: "internal" },
+      true,
+      "USD",
+      (event) => progress.push(event),
+    );
+
+    expect(outcome.created).toBe(2);
+    expect(progress).toEqual([
+      { done: 0, total: 2 },
+      { done: 1, total: 2 },
+    ]);
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${API_BASE_URL}/entries/import/stream`);
+  });
+
+  it("rejects when the import stream reports an error", async () => {
+    fetchMock.mockResolvedValue(
+      sseResponse(['data: {"type": "start"}\n\n', 'data: {"type": "error", "detail": "boom"}\n\n']),
+    );
+    const file = new File(["csv"], "f.csv", { type: "text/csv" });
+
+    await expect(api.importEntriesStream(file, {}, true, undefined, () => {})).rejects.toThrow("boom");
   });
 });

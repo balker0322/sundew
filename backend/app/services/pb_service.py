@@ -11,6 +11,7 @@ typed ``Record`` model.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -1271,8 +1272,11 @@ class LedgerService:
         location_types: dict[str, str] | None = None,
         only_after_last: bool = True,
         commodity: str | None = None,
+        on_progress: Callable[[int, int], None] | None = None,
     ) -> ImportResult:
-        return self._import_parsed(self._parse_csv(content), location_types, only_after_last, commodity)
+        return self._import_parsed(
+            self._parse_csv(content), location_types, only_after_last, commodity, on_progress
+        )
 
     def import_money_manager(
         self,
@@ -1280,9 +1284,10 @@ class LedgerService:
         location_types: dict[str, str] | None = None,
         only_after_last: bool = True,
         commodity: str | None = None,
+        on_progress: Callable[[int, int], None] | None = None,
     ) -> ImportResult:
         return self._import_parsed(
-            self._parse_money_manager(content), location_types, only_after_last, commodity
+            self._parse_money_manager(content), location_types, only_after_last, commodity, on_progress
         )
 
     def _import_parsed(
@@ -1291,6 +1296,7 @@ class LedgerService:
         location_types: dict[str, str] | None = None,
         only_after_last: bool = True,
         commodity: str | None = None,
+        on_progress: Callable[[int, int], None] | None = None,
     ) -> ImportResult:
         resolved = self._resolve_commodity(commodity)
         symbol = resolved.symbol if resolved else self.get_base_currency()
@@ -1339,6 +1345,9 @@ class LedgerService:
 
         existing_budgets = self._budget_by_name()
         location_ids = {location.name: location.id for location in existing_locations.values()}
+        location_type_by_id = {
+            location.id: location.location_type for location in existing_locations.values()
+        }
         budget_ids = {budget.name: budget.id for budget in existing_budgets.values()}
 
         created_locations: list[str] = []
@@ -1348,6 +1357,7 @@ class LedgerService:
             location_type = resolved_types.get(name) or suggest_location_type(name)
             record = self.create_location(LocationCreate(name=name, type=location_type))
             location_ids[name] = record.id
+            location_type_by_id[record.id] = record.type
             created_locations.append(name)
 
         created_budgets: list[str] = []
@@ -1360,23 +1370,23 @@ class LedgerService:
 
         created = 0
         failed: list[CsvRowIssue] = []
-        for row in rows_to_create:
+        total = len(rows_to_create)
+        if on_progress is not None:
+            on_progress(0, total)
+        for processed, row in enumerate(rows_to_create, start=1):
             try:
-                self.create_entry(
-                    EntryCreate(
-                        transaction_date=row.transaction_date,
-                        amount=row.amount,
-                        source_location=location_ids[row.source_location],
-                        source_budget=budget_ids[row.source_budget],
-                        destination_location=location_ids[row.destination_location],
-                        destination_budget=budget_ids[row.destination_budget],
-                        description=row.description,
-                        commodity=commodity_id,
-                    )
+                self._create_imported_entry(
+                    row,
+                    location_ids=location_ids,
+                    location_type_by_id=location_type_by_id,
+                    budget_ids=budget_ids,
+                    commodity_id=commodity_id,
                 )
                 created += 1
             except HTTPException as exc:
                 failed.append(CsvRowIssue(row_number=row.row_number, reason=self._detail_text(exc.detail)))
+            if on_progress is not None:
+                on_progress(processed, total)
 
         return ImportResult(
             created=created,
@@ -1389,3 +1399,66 @@ class LedgerService:
             last_transaction_date=last_date,
             commodity=symbol,
         )
+
+    def _create_imported_entry(
+        self,
+        row: ImportRow,
+        location_ids: dict[str, str],
+        location_type_by_id: dict[str, LocationType],
+        budget_ids: dict[str, str],
+        commodity_id: str | None,
+    ) -> None:
+        """Persist one parsed import row with the fewest round trips.
+
+        Mirrors :meth:`create_entry`'s integrity rules but reuses the location,
+        budget and commodity lookups resolved once per import instead of
+        re-reading whole collections (and revaluing every price) per row.
+        """
+        source_location = location_ids[row.source_location]
+        destination_location = location_ids[row.destination_location]
+        source_budget = budget_ids[row.source_budget]
+        destination_budget = budget_ids[row.destination_budget]
+
+        if (
+            location_type_by_id.get(source_location) != LocationType.INTERNAL
+            and location_type_by_id.get(destination_location) != LocationType.INTERNAL
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="A financial movement must involve at least one internal location",
+            )
+        if source_location == destination_location and source_budget == destination_budget:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Source and destination must differ in at least one dimension",
+            )
+
+        entry_data: dict[str, Any] = {
+            "user": self.user_id,
+            "date": _encode_pb_datetime(row.transaction_date),
+        }
+        if row.description:
+            entry_data["note"] = row.description
+        try:
+            entry = self.client.collection(ENTRIES_COLLECTION).create(entry_data)
+            self._write_entry_lines(
+                _field(entry, "id"),
+                [
+                    {
+                        "sequence": 1,
+                        "location": source_location,
+                        "budget": source_budget,
+                        "commodity": commodity_id,
+                        "qty": format(-row.amount, "f"),
+                    },
+                    {
+                        "sequence": 2,
+                        "location": destination_location,
+                        "budget": destination_budget,
+                        "commodity": commodity_id,
+                        "qty": format(row.amount, "f"),
+                    },
+                ],
+            )
+        except ClientResponseError as exc:
+            raise self._translate_error(exc) from exc

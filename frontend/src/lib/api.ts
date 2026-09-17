@@ -10,6 +10,7 @@ import type {
   CommodityRecord,
   Holdings,
   ImportPreview,
+  ImportProgress,
   ImportResult,
   LatestPrice,
   LocationPayload,
@@ -115,6 +116,79 @@ async function upload<T>(path: string, form: FormData): Promise<T> {
   // The browser sets the multipart boundary itself, so no Content-Type header.
   const response = await rawFetch(path, { method: "POST", body: form });
   return parseJsonResponse<T>(response);
+}
+
+interface ImportStreamEvent {
+  type: "start" | "progress" | "result" | "error";
+  done?: number;
+  total?: number;
+  result?: ImportResult;
+  detail?: string;
+}
+
+/**
+ * POST a multipart import and consume the server-sent progress stream.
+ *
+ * `EventSource` can't send multipart bodies, so the response is read straight
+ * from the fetch body and split on the SSE blank-line delimiter.
+ */
+async function streamImport(
+  path: string,
+  form: FormData,
+  onProgress: (progress: ImportProgress) => void,
+): Promise<ImportResult> {
+  const headers = new Headers();
+  const token = getStoredToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const response = await fetch(`${API_BASE_URL}${path}`, { method: "POST", body: form, headers });
+  if (!response.ok) {
+    throw new ApiError(response.status, await extractErrorMessage(response));
+  }
+  if (!response.body) {
+    throw new ApiError(response.status, "This browser cannot stream import progress.");
+  }
+
+  const outcome: { result: ImportResult | null; failure: string | null } = {
+    result: null,
+    failure: null,
+  };
+  const handle = (raw: string): void => {
+    const line = raw
+      .split("\n")
+      .map((part) => part.trim())
+      .find((part) => part.startsWith("data:"));
+    if (!line) return;
+    let event: ImportStreamEvent;
+    try {
+      event = JSON.parse(line.slice("data:".length).trim()) as ImportStreamEvent;
+    } catch {
+      return;
+    }
+    if (event.type === "progress") {
+      onProgress({ done: event.done ?? 0, total: event.total ?? 0 });
+    } else if (event.type === "result" && event.result) {
+      outcome.result = event.result;
+    } else if (event.type === "error") {
+      outcome.failure = event.detail ?? "Import failed";
+    }
+  };
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const chunks = buffer.split("\n\n");
+    buffer = chunks.pop() ?? "";
+    for (const chunk of chunks) handle(chunk);
+  }
+  if (buffer.trim()) handle(buffer);
+
+  if (outcome.failure) throw new ApiError(0, outcome.failure);
+  if (!outcome.result) throw new ApiError(0, "Import ended without a result.");
+  return outcome.result;
 }
 
 const json = (method: string, body: unknown): RequestInit => ({
@@ -231,6 +305,21 @@ export const api = {
     if (names.length > 0) form.append("location_types", JSON.stringify(locationTypes));
     return upload<ImportResult>("/entries/import", form);
   },
+  importEntriesStream(
+    file: File,
+    locationTypes: Record<string, LocationType>,
+    onlyAfterLast: boolean,
+    commodity: string | undefined,
+    onProgress: (progress: ImportProgress) => void,
+  ): Promise<ImportResult> {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("only_after_last", String(onlyAfterLast));
+    if (commodity) form.append("commodity", commodity);
+    const names = Object.keys(locationTypes);
+    if (names.length > 0) form.append("location_types", JSON.stringify(locationTypes));
+    return streamImport("/entries/import/stream", form, onProgress);
+  },
 
   // ---- Money Manager workbook import -------------------------------------
   previewMoneyManagerImport(file: File, onlyAfterLast = true, commodity?: string): Promise<ImportPreview> {
@@ -253,6 +342,21 @@ export const api = {
     const names = Object.keys(locationTypes);
     if (names.length > 0) form.append("location_types", JSON.stringify(locationTypes));
     return upload<ImportResult>("/entries/import/money-manager", form);
+  },
+  importMoneyManagerStream(
+    file: File,
+    locationTypes: Record<string, LocationType>,
+    onlyAfterLast: boolean,
+    commodity: string | undefined,
+    onProgress: (progress: ImportProgress) => void,
+  ): Promise<ImportResult> {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("only_after_last", String(onlyAfterLast));
+    if (commodity) form.append("commodity", commodity);
+    const names = Object.keys(locationTypes);
+    if (names.length > 0) form.append("location_types", JSON.stringify(locationTypes));
+    return streamImport("/entries/import/money-manager/stream", form, onProgress);
   },
 
   // ---- Personal access tokens ---------------------------------------------
