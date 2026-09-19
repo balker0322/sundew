@@ -512,7 +512,7 @@ export default function SettingsPage(): JSX.Element {
       <Card>
         <SectionTitle
           title="Reconciliation"
-          hint="Force a location's commodity balance to a known truth. The difference is booked as an off-books movement through a system reconciler, so it never counts as income or expense."
+          hint="Force a location's total balance for one commodity to a known truth. The difference is booked on the reconciler budget through a system reconciler, so it never counts as income or expense."
         />
         {reconcileError ? <ErrorBanner message={reconcileError} /> : null}
         <form className="space-y-4" onSubmit={saveReconcile}>

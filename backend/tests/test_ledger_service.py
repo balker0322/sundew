@@ -396,7 +396,7 @@ def test_adjust_slot_raises_the_slot_to_the_target(service: LedgerService, ledge
     assert result.entry.transaction_date.date().isoformat() == "2026-01-31"
     assert result.entry.source_location == reconciler.id
     assert result.entry.destination_location == ledger["checking"]
-    assert service.slot_quantity(ledger["checking"], ledger["available"], "c-usd") == Decimal("100.00")
+    assert service.location_quantity(ledger["checking"], "c-usd") == Decimal("100.00")
 
 
 def test_adjust_slot_can_lower_the_slot(service: LedgerService, ledger: dict, pb: FakePBClient) -> None:
@@ -410,7 +410,32 @@ def test_adjust_slot_can_lower_the_slot(service: LedgerService, ledger: dict, pb
     # Money leaves the account when the target is below the current balance.
     assert result.entry.source_location == ledger["checking"]
     assert result.entry.destination_location == reconciler.id
-    assert service.slot_quantity(ledger["checking"], ledger["available"], "c-usd") == Decimal("10.00")
+    assert service.location_quantity(ledger["checking"], "c-usd") == Decimal("10.00")
+
+
+def test_adjust_slot_targets_the_location_total_across_budgets(
+    service: LedgerService, ledger: dict, pb: FakePBClient
+) -> None:
+    reconciler = service.create_location(LocationCreate(name="Reconciler", type="system"))
+    # The same account holds 30 in one budget and 20 in another.
+    service.create_entry(transaction_payload(ledger, amount="30.00"))
+    service.create_entry(
+        transaction_payload(ledger, amount="20.00", destination_budget=ledger["food"])
+    )
+    _configure_reconcile(pb, reconciler.id, ledger["available"])
+
+    result = service.adjust_slot(ledger["checking"], None, Decimal("100.00"))
+
+    # The target is the account's total, not the reconciler budget's slice.
+    assert result.previous == "50"
+    assert service.location_quantity(ledger["checking"], "c-usd") == Decimal("100.00")
+    # The other budget's slice is left untouched by the adjustment.
+    untouched = sum(
+        Decimal(str(line["qty"]))
+        for line in pb.collection("journal").store
+        if line["location"] == ledger["checking"] and line["budget"] == ledger["food"]
+    )
+    assert untouched == Decimal("20.00")
 
 
 def test_adjust_slot_is_a_noop_at_the_target(service: LedgerService, ledger: dict, pb: FakePBClient) -> None:

@@ -257,7 +257,7 @@ async def import_money_manager_stream(
 @router.post(
     "/adjust",
     response_model=SlotAdjustResponse,
-    summary="Force a commodity slot to a target amount using the saved reconciliation settings",
+    summary="Force a location's commodity balance to a target amount using the saved reconciliation settings",
 )
 def adjust_slot(
     payload: SlotAdjustRequest, service: LedgerService = Depends(_service)

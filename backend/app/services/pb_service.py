@@ -948,16 +948,16 @@ class LedgerService:
             )
         return str(location_id), str(budget_id), _as_datetime(raw_date)
 
-    def slot_quantity(
-        self, location_id: str, budget_id: str, commodity_id: str | None
-    ) -> Decimal:
-        """Current quantity held at one ``(location, budget, commodity)`` slot."""
+    def location_quantity(self, location_id: str, commodity_id: str | None) -> Decimal:
+        """The location's total quantity of one commodity, summed across budgets.
+
+        A location's holding is budget-agnostic (see ``compute_holdings``); the
+        budget only decides which slot an adjustment is booked on.
+        """
         total = Decimal(0)
         for posting in self.load_postings():
-            if (
-                posting.location_id == location_id
-                and posting.budget_id == budget_id
-                and (posting.commodity or None) == (commodity_id or None)
+            if posting.location_id == location_id and (posting.commodity or None) == (
+                commodity_id or None
             ):
                 total += posting.qty
         return total
@@ -965,12 +965,12 @@ class LedgerService:
     def adjust_slot(
         self, location: str, commodity: str | None, target: Decimal
     ) -> SlotAdjustResponse:
-        """Force a slot to ``target`` by booking a single adjusting movement.
+        """Force a location's total quantity of a commodity to ``target``.
 
-        Only the requested commodity (and the reconciler budget's slice of it) is
-        touched. The offset lands on the reconciler location, which must be a
-        ``system`` node, so the adjustment is dated on the saved reconcile date
-        and never counts as income or expense.
+        Only the requested commodity is touched. The difference is booked as one
+        movement on the reconciler budget, offset by the reconciler location,
+        which must be a ``system`` node: the adjustment is dated on the saved
+        reconcile date and never counts as income or expense.
         """
         reconciler_id, budget_id, when = self.reconcile_settings()
 
@@ -1011,7 +1011,7 @@ class LedgerService:
         commodity_id = resolved.id if resolved else None
         symbol = resolved.symbol if resolved else self.get_base_currency()
 
-        previous = self.slot_quantity(location, budget_id, commodity_id)
+        previous = self.location_quantity(location, commodity_id)
         delta = target - previous
         if delta == 0:
             return SlotAdjustResponse(

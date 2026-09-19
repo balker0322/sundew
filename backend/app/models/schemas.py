@@ -451,10 +451,11 @@ class EntryRead(BaseModel):
 
 
 class SlotAdjustRequest(BaseModel):
-    """Force a ``(location, budget, commodity)`` slot to a target quantity.
+    """Force a location's total quantity of one commodity to a target amount.
 
-    The reconciler location, budget and transaction date come from the user's
-    saved Settings → Reconciliation parameters.
+    Only that commodity is touched. The reconciler location, budget and
+    transaction date come from the user's saved Settings → Reconciliation
+    parameters.
     """
 
     location: str
