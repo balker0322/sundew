@@ -278,4 +278,28 @@ describe("api client", () => {
 
     await expect(api.importEntriesStream(file, {}, true, undefined, () => {})).rejects.toThrow("boom");
   });
+
+  it("posts a slot adjustment", async () => {
+    const result = {
+      adjusted: true,
+      entry: null,
+      previous: "10",
+      target: "20",
+      message: "Slot reconciled",
+    };
+    fetchMock.mockResolvedValue(jsonResponse(200, result));
+
+    await expect(
+      api.adjustSlot({ location: "loc-1", commodity: "BTC", target_amount: "20" }),
+    ).resolves.toEqual(result);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${API_BASE_URL}/entries/adjust`);
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({
+      location: "loc-1",
+      commodity: "BTC",
+      target_amount: "20",
+    });
+  });
 });

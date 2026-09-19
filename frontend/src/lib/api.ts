@@ -20,6 +20,8 @@ import type {
   PasswordChangePayload,
   PriceRefreshResult,
   ProfilePayload,
+  SlotAdjustPayload,
+  SlotAdjustResult,
   TradePayload,
   TradeRecord,
   EntryPayload,
@@ -357,6 +359,9 @@ export const api = {
     const names = Object.keys(locationTypes);
     if (names.length > 0) form.append("location_types", JSON.stringify(locationTypes));
     return streamImport("/entries/import/money-manager/stream", form, onProgress);
+  },
+  adjustSlot(payload: SlotAdjustPayload): Promise<SlotAdjustResult> {
+    return request("/entries/adjust", json("POST", payload));
   },
 
   // ---- Personal access tokens ---------------------------------------------

@@ -103,6 +103,10 @@ class AuthUserRead(BaseModel):
     verified: bool = False
     created: datetime
     updated: datetime
+    # Settings → Reconciliation parameters used by slot adjustments.
+    reconcile_location: str | None = None
+    reconcile_budget: str | None = None
+    reconcile_date: datetime | None = None
 
 
 class AuthTokensResponse(BaseModel):
@@ -115,6 +119,9 @@ class ProfileUpdateRequest(BaseModel):
 
     username: str | None = Field(default=None, min_length=1, max_length=120)
     base_currency: str | None = Field(default=None, min_length=1, max_length=12)
+    reconcile_location: str | None = None
+    reconcile_budget: str | None = None
+    reconcile_date: str | None = None
 
     @field_validator("base_currency")
     @classmethod
@@ -125,6 +132,17 @@ class ProfileUpdateRequest(BaseModel):
         if not cleaned:
             raise ValueError("Base currency must contain letters or digits")
         return cleaned
+
+    @field_validator("reconcile_date")
+    @classmethod
+    def clean_reconcile_date(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return value
+        try:
+            datetime.fromisoformat(value.strip()[:10])
+        except ValueError as exc:
+            raise ValueError("Reconcile date must be an ISO date (YYYY-MM-DD)") from exc
+        return value.strip()[:10]
 
 
 class PasswordChangeRequest(BaseModel):
@@ -430,6 +448,26 @@ class EntryRead(BaseModel):
     description: str | None = None
     created: datetime
     updated: datetime
+
+
+class SlotAdjustRequest(BaseModel):
+    """Force a ``(location, budget, commodity)`` slot to a target quantity.
+
+    The reconciler location, budget and transaction date come from the user's
+    saved Settings → Reconciliation parameters.
+    """
+
+    location: str
+    commodity: str | None = Field(default=None, max_length=64)
+    target_amount: Decimal
+
+
+class SlotAdjustResponse(BaseModel):
+    adjusted: bool
+    entry: EntryRead | None = None
+    previous: str
+    target: str
+    message: str
 
 
 # --------------------------------------------------------------------------- #

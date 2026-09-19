@@ -29,6 +29,8 @@ from app.models.schemas import (
     EntryUpdate,
     ImportPreviewResponse,
     ImportResult,
+    SlotAdjustRequest,
+    SlotAdjustResponse,
 )
 from app.services.pb_service import LedgerService
 
@@ -250,6 +252,17 @@ async def import_money_manager_stream(
     return _import_event_stream(
         service.import_money_manager, content, overrides, only_after_last, commodity
     )
+
+
+@router.post(
+    "/adjust",
+    response_model=SlotAdjustResponse,
+    summary="Force a commodity slot to a target amount using the saved reconciliation settings",
+)
+def adjust_slot(
+    payload: SlotAdjustRequest, service: LedgerService = Depends(_service)
+) -> SlotAdjustResponse:
+    return service.adjust_slot(payload.location, payload.commodity, payload.target_amount)
 
 
 @router.get("/{entry_id}", response_model=EntryRead, summary="Fetch a single entry")

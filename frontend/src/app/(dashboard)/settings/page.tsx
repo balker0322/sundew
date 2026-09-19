@@ -6,7 +6,14 @@ import { Card, Checkbox, ErrorBanner, Field, Input, Label, Select, SuccessBanner
 import { useAuth } from "@/hooks/useAuth";
 import { useTheme } from "@/components/theme-provider";
 import { api, getStoredToken } from "@/lib/api";
-import type { ApiTokenIssued, ApiTokenRecord, CommodityRecord, LocationRecord, LocationType } from "@/lib/types";
+import type {
+  ApiTokenIssued,
+  ApiTokenRecord,
+  BudgetRecord,
+  CommodityRecord,
+  LocationRecord,
+  LocationType,
+} from "@/lib/types";
 import { THEME_LABELS, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -38,6 +45,7 @@ export default function SettingsPage(): JSX.Element {
   const { theme, setTheme } = useTheme();
 
   const [locations, setLocations] = useState<LocationRecord[]>([]);
+  const [budgets, setBudgets] = useState<BudgetRecord[]>([]);
   const [loadingNodes, setLoadingNodes] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [trackingError, setTrackingError] = useState<string | null>(null);
@@ -52,6 +60,19 @@ export default function SettingsPage(): JSX.Element {
   const [currencyMsg, setCurrencyMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [refreshingPrices, setRefreshingPrices] = useState(false);
   const [pricesMsg, setPricesMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  const [reconcileLocation, setReconcileLocation] = useState(user?.reconcile_location ?? "");
+  const [reconcileBudget, setReconcileBudget] = useState(user?.reconcile_budget ?? "");
+  const [reconcileDate, setReconcileDate] = useState((user?.reconcile_date ?? "").slice(0, 10));
+  const [savingReconcile, setSavingReconcile] = useState(false);
+  const [reconcileMsg, setReconcileMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [reconcileError, setReconcileError] = useState<string | null>(null);
+
+  const [adjustLocation, setAdjustLocation] = useState("");
+  const [adjustCommodity, setAdjustCommodity] = useState(user?.base_currency ?? "USD");
+  const [adjustTarget, setAdjustTarget] = useState("");
+  const [adjusting, setAdjusting] = useState(false);
+  const [adjustMsg, setAdjustMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -69,11 +90,21 @@ export default function SettingsPage(): JSX.Element {
   const loadNodes = useCallback(async () => {
     setLoadingNodes(true);
     try {
-      setLocations(await api.listLocations());
+      const list = await api.listLocations();
+      setLocations(list);
+      setAdjustLocation((current) => current || list.find((location) => location.type === "internal")?.id || "");
     } catch (err) {
       setTrackingError(err instanceof Error ? err.message : "Failed to load locations");
     } finally {
       setLoadingNodes(false);
+    }
+  }, []);
+
+  const loadBudgets = useCallback(async () => {
+    try {
+      setBudgets(await api.listBudgets());
+    } catch (err) {
+      setReconcileError(err instanceof Error ? err.message : "Failed to load budgets");
     }
   }, []);
 
@@ -101,13 +132,18 @@ export default function SettingsPage(): JSX.Element {
 
   useEffect(() => {
     void loadNodes();
+    void loadBudgets();
     void loadTokens();
     void loadCommodities();
-  }, [loadNodes, loadTokens, loadCommodities]);
+  }, [loadNodes, loadBudgets, loadTokens, loadCommodities]);
 
   useEffect(() => {
     setUsername(user?.username ?? "");
     setBaseCurrency(user?.base_currency ?? "USD");
+    setReconcileLocation(user?.reconcile_location ?? "");
+    setReconcileBudget(user?.reconcile_budget ?? "");
+    setReconcileDate((user?.reconcile_date ?? "").slice(0, 10));
+    setAdjustCommodity(user?.base_currency ?? "USD");
   }, [user]);
 
   const saveProfile = async (event: FormEvent) => {
@@ -137,6 +173,52 @@ export default function SettingsPage(): JSX.Element {
       setCurrencyMsg({ type: "err", text: err instanceof Error ? err.message : "Failed to save base currency" });
     } finally {
       setSavingCurrency(false);
+    }
+  };
+
+  const saveReconcile = async (event: FormEvent) => {
+    event.preventDefault();
+    setSavingReconcile(true);
+    setReconcileMsg(null);
+    try {
+      const updated = await api.updateProfile({
+        reconcile_location: reconcileLocation || "",
+        reconcile_budget: reconcileBudget || "",
+        reconcile_date: reconcileDate || "",
+      });
+      updateSession({ token: getStoredToken() ?? "", user: updated });
+      setReconcileMsg({ type: "ok", text: "Reconciliation settings saved." });
+    } catch (err) {
+      setReconcileMsg({ type: "err", text: err instanceof Error ? err.message : "Failed to save settings" });
+    } finally {
+      setSavingReconcile(false);
+    }
+  };
+
+  const runAdjust = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!adjustLocation) {
+      setAdjustMsg({ type: "err", text: "Choose a location to reconcile." });
+      return;
+    }
+    setAdjusting(true);
+    setAdjustMsg(null);
+    try {
+      const result = await api.adjustSlot({
+        location: adjustLocation,
+        commodity: adjustCommodity || null,
+        target_amount: adjustTarget.trim(),
+      });
+      setAdjustMsg({
+        type: "ok",
+        text: result.adjusted
+          ? `Reconciled ${result.previous} → ${result.target}.`
+          : `Already at ${result.target}.`,
+      });
+    } catch (err) {
+      setAdjustMsg({ type: "err", text: err instanceof Error ? err.message : "Failed to adjust" });
+    } finally {
+      setAdjusting(false);
     }
   };
 
@@ -424,6 +506,123 @@ export default function SettingsPage(): JSX.Element {
             </p>
           </div>
         )}
+      </Card>
+
+      {/* Reconciliation: force-adjust a commodity slot */}
+      <Card>
+        <SectionTitle
+          title="Reconciliation"
+          hint="Force a location's commodity balance to a known truth. The difference is booked as an off-books movement through a system reconciler, so it never counts as income or expense."
+        />
+        {reconcileError ? <ErrorBanner message={reconcileError} /> : null}
+        <form className="space-y-4" onSubmit={saveReconcile}>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Reconciler location" htmlFor="reconcile_location" hint="Must be a system location.">
+              <Select
+                id="reconcile_location"
+                value={reconcileLocation}
+                onChange={(event) => setReconcileLocation(event.target.value)}
+              >
+                <option value="">Select a location…</option>
+                {locations
+                  .filter((location) => location.type === "system")
+                  .map((location) => (
+                    <option key={location.id} value={location.id}>
+                      {location.name}
+                    </option>
+                  ))}
+              </Select>
+            </Field>
+            <Field label="Reconciler budget" htmlFor="reconcile_budget">
+              <Select
+                id="reconcile_budget"
+                value={reconcileBudget}
+                onChange={(event) => setReconcileBudget(event.target.value)}
+              >
+                <option value="">Select a budget…</option>
+                {budgets.map((budget) => (
+                  <option key={budget.id} value={budget.id}>
+                    {budget.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+          <Field label="Reconcile date" htmlFor="reconcile_date" hint="Adjustments are logged on this date.">
+            <Input
+              id="reconcile_date"
+              type="date"
+              value={reconcileDate}
+              onChange={(event) => setReconcileDate(event.target.value)}
+            />
+          </Field>
+          <div className="flex items-center justify-end gap-3">
+            {reconcileMsg ? (
+              <SuccessBanner message={reconcileMsg.type === "ok" ? reconcileMsg.text : null} />
+            ) : null}
+            {reconcileMsg?.type === "err" ? <ErrorBanner message={reconcileMsg.text} /> : null}
+            <Button type="submit" loading={savingReconcile}>
+              Save settings
+            </Button>
+          </div>
+        </form>
+
+        <hr className="my-6 border-slate-100 dark:border-slate-800" />
+
+        <form className="space-y-4" onSubmit={runAdjust}>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Field label="Location" htmlFor="adjust_location">
+              <Select
+                id="adjust_location"
+                value={adjustLocation}
+                onChange={(event) => setAdjustLocation(event.target.value)}
+              >
+                <option value="">Select a location…</option>
+                {locations
+                  .filter((location) => location.type === "internal")
+                  .map((location) => (
+                    <option key={location.id} value={location.id}>
+                      {location.name}
+                    </option>
+                  ))}
+              </Select>
+            </Field>
+            <Field label="Commodity" htmlFor="adjust_commodity">
+              <Select
+                id="adjust_commodity"
+                value={adjustCommodity}
+                onChange={(event) => setAdjustCommodity(event.target.value)}
+              >
+                {commodities.length === 0 ? (
+                  <option value={adjustCommodity}>{adjustCommodity}</option>
+                ) : null}
+                {commodities.map((commodity) => (
+                  <option key={commodity.id} value={commodity.symbol}>
+                    {commodity.symbol} — {commodity.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Target amount" htmlFor="adjust_target">
+              <Input
+                id="adjust_target"
+                type="number"
+                step="any"
+                inputMode="decimal"
+                placeholder="0"
+                value={adjustTarget}
+                onChange={(event) => setAdjustTarget(event.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="flex items-center justify-end gap-3">
+            {adjustMsg ? <SuccessBanner message={adjustMsg.type === "ok" ? adjustMsg.text : null} /> : null}
+            {adjustMsg?.type === "err" ? <ErrorBanner message={adjustMsg.text} /> : null}
+            <Button type="submit" loading={adjusting} disabled={!adjustTarget.trim()}>
+              Adjust slot
+            </Button>
+          </div>
+        </form>
       </Card>
 
       {/* Security: change password */}

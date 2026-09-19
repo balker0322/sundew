@@ -552,3 +552,59 @@ def test_analytics_series_endpoints_and_derived_metrics(
     assert overview["net_worth"] == "1300.00"
     assert overview["net"] == "1300.00"
     assert overview["savings_rate"] == "86.67"  # (1500 - 200) / 1500 * 100
+
+
+def test_force_adjust_slot_via_api(
+    api_client: TestClient, seeded_pb, seeded_user: dict[str, str]
+) -> None:
+    nodes = seeded_user
+    system = api_client.post(
+        "/api/v1/locations", json={"name": "Reconciler", "type": "system"}
+    ).json()
+    seeded_pb.seed(
+        "users",
+        id=USER_ID,
+        email="owner@example.com",
+        reconcile_location=system["id"],
+        reconcile_budget=nodes["available"],
+        reconcile_date="2026-09-30 00:00:00.000Z",
+    )
+
+    created = api_client.post(
+        "/api/v1/entries",
+        json={
+            "transaction_date": "2026-09-01T09:00:00.000Z",
+            "amount": "1000.00",
+            "source_location": nodes["salary"],
+            "source_budget": nodes["available"],
+            "destination_location": nodes["checking"],
+            "destination_budget": nodes["available"],
+        },
+    )
+    assert created.status_code == 201
+
+    adjusted = api_client.post(
+        "/api/v1/entries/adjust",
+        json={"location": nodes["checking"], "target_amount": "700.00"},
+    )
+    assert adjusted.status_code == 200
+    body = adjusted.json()
+    assert body["adjusted"] is True
+    assert body["previous"] == "1000"
+    assert body["target"] == "700"
+    assert body["entry"] is not None
+    assert body["entry"]["transaction_date"].startswith("2026-09-30")
+
+    # The reconciler is off-books: tracked balance moves, income does not.
+    overview = api_client.get("/api/v1/analytics/overview").json()
+    assert overview["tracked_total"] == "700.00"
+    assert overview["total_income"] == "1000.00"
+    assert overview["total_expense"] == "0.00"
+    assert overview["books_balanced"] is True
+
+    # Re-running at the same target books nothing.
+    again = api_client.post(
+        "/api/v1/entries/adjust",
+        json={"location": nodes["checking"], "target_amount": "700.00"},
+    )
+    assert again.json()["adjusted"] is False

@@ -703,6 +703,54 @@ def _ensure_base_commodity_field(client: httpx.Client, headers: dict[str, str]) 
         _log(f"users: failed to add 'base_commodity': {response.status_code} {response.text}")
 
 
+def _ensure_reconcile_fields(client: httpx.Client, headers: dict[str, str]) -> None:
+    """Add the Settings → Reconciliation parameters to the users auth collection."""
+    collection_map = _fetch_collection_map(client, headers.get("Authorization", ""))
+    if not {"users", "locations", "budgets"} <= set(collection_map):
+        return
+    collection_id = collection_map["users"]
+    detail = client.get(f"/api/collections/{collection_id}", headers=headers, timeout=REQUEST_TIMEOUT)
+    if detail.status_code != 200 or "fields" not in detail.json():
+        return
+    payload = detail.json()
+    existing = {field.get("name") for field in payload.get("fields", [])}
+    additions: list[dict[str, Any]] = []
+    if "reconcile_location" not in existing:
+        additions.append(
+            {
+                "name": "reconcile_location",
+                "type": "relation",
+                "required": False,
+                "maxSelect": 1,
+                "collectionId": _resolve_relation(collection_map, "locations"),
+                "cascadeDelete": False,
+            }
+        )
+    if "reconcile_budget" not in existing:
+        additions.append(
+            {
+                "name": "reconcile_budget",
+                "type": "relation",
+                "required": False,
+                "maxSelect": 1,
+                "collectionId": _resolve_relation(collection_map, "budgets"),
+                "cascadeDelete": False,
+            }
+        )
+    if "reconcile_date" not in existing:
+        additions.append({"name": "reconcile_date", "type": "date", "required": False})
+    if not additions:
+        return
+    payload["fields"] = payload.get("fields", []) + additions
+    response = client.patch(
+        f"/api/collections/{collection_id}", json=payload, headers=headers, timeout=REQUEST_TIMEOUT
+    )
+    if response.status_code in (200, 201):
+        _log(f"users: added missing field(s): {[field['name'] for field in additions]}")
+    else:
+        _log(f"users: failed to add reconcile fields: {response.status_code} {response.text}")
+
+
 def _backfill_base_commodity(client: httpx.Client, headers: dict[str, str]) -> None:
     """Point each user's ``base_commodity`` at the commodity for their base symbol."""
     collection_map = _fetch_collection_map(client, headers.get("Authorization", ""))
@@ -951,6 +999,7 @@ def main() -> None:
         _normalise_non_internal_liquidity(client, headers)
         _ensure_base_currency_field(client, headers)
         _ensure_base_commodity_field(client, headers)
+        _ensure_reconcile_fields(client, headers)
         _relax_commodity_precision(client, headers)
         _seed_commodities(client, headers)
         _backfill_base_commodity(client, headers)

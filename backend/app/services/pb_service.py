@@ -52,6 +52,7 @@ from app.models.schemas import (
     LocationUpdate,
     NewLocationPlan,
     PriceRead,
+    SlotAdjustResponse,
     TradeCreate,
     TradeRead,
     clean_name,
@@ -930,6 +931,122 @@ class LedgerService:
             self.client.collection(ENTRIES_COLLECTION).delete(_field(entry, "id"))
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
+
+    # ------------------------------------------------------------------ #
+    # Reconciliation (force-adjust a commodity slot)
+    # ------------------------------------------------------------------ #
+    def reconcile_settings(self) -> tuple[str, str, datetime]:
+        """The saved Settings → Reconciliation parameters for this user."""
+        record = self.client.collection("users").get_one(self.user_id)
+        location_id = _field(record, "reconcile_location")
+        budget_id = _field(record, "reconcile_budget")
+        raw_date = _field(record, "reconcile_date")
+        if not location_id or not budget_id or not raw_date:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Set the reconciliation parameters in Settings first",
+            )
+        return str(location_id), str(budget_id), _as_datetime(raw_date)
+
+    def slot_quantity(
+        self, location_id: str, budget_id: str, commodity_id: str | None
+    ) -> Decimal:
+        """Current quantity held at one ``(location, budget, commodity)`` slot."""
+        total = Decimal(0)
+        for posting in self.load_postings():
+            if (
+                posting.location_id == location_id
+                and posting.budget_id == budget_id
+                and (posting.commodity or None) == (commodity_id or None)
+            ):
+                total += posting.qty
+        return total
+
+    def adjust_slot(
+        self, location: str, commodity: str | None, target: Decimal
+    ) -> SlotAdjustResponse:
+        """Force a slot to ``target`` by booking a single adjusting movement.
+
+        Only the requested commodity (and the reconciler budget's slice of it) is
+        touched. The offset lands on the reconciler location, which must be a
+        ``system`` node, so the adjustment is dated on the saved reconcile date
+        and never counts as income or expense.
+        """
+        reconciler_id, budget_id, when = self.reconcile_settings()
+
+        locations = {entry.id: entry for entry in self.load_locations()}
+        budgets = {entry.id: entry for entry in self.load_budgets()}
+        target_location = locations.get(location)
+        reconciler = locations.get(reconciler_id)
+
+        if target_location is None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown location")
+        if target_location.location_type != LocationType.INTERNAL:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Only internal locations can be reconciled",
+            )
+        if reconciler_id == location:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="The reconciler location must differ from the adjusted location",
+            )
+        if reconciler is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="The reconciler location no longer exists",
+            )
+        if reconciler.location_type != LocationType.SYSTEM:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="The reconciler location must be a system location",
+            )
+        if budget_id not in budgets:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="The reconciler budget no longer exists",
+            )
+
+        resolved = self._resolve_commodity(commodity)
+        commodity_id = resolved.id if resolved else None
+        symbol = resolved.symbol if resolved else self.get_base_currency()
+
+        previous = self.slot_quantity(location, budget_id, commodity_id)
+        delta = target - previous
+        if delta == 0:
+            return SlotAdjustResponse(
+                adjusted=False,
+                entry=None,
+                previous=format_quantity(previous),
+                target=format_quantity(target),
+                message="Already at the target amount",
+            )
+
+        amount = abs(delta)
+        if delta > 0:
+            source_location, destination_location = reconciler_id, location
+        else:
+            source_location, destination_location = location, reconciler_id
+
+        entry = self.create_entry(
+            EntryCreate(
+                transaction_date=when,
+                amount=amount,
+                commodity=commodity_id,
+                source_location=source_location,
+                source_budget=budget_id,
+                destination_location=destination_location,
+                destination_budget=budget_id,
+                description=f"Reconcile {symbol} to {format(target, 'f')}",
+            )
+        )
+        return SlotAdjustResponse(
+            adjusted=True,
+            entry=entry,
+            previous=format_quantity(previous),
+            target=format_quantity(target),
+            message="Slot reconciled",
+        )
 
     # ------------------------------------------------------------------ #
     # Postings, trades and holdings

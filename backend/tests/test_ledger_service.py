@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from decimal import Decimal
 
 import pytest
 from fastapi import HTTPException
@@ -365,3 +366,94 @@ def test_writing_an_entry_invalidates_the_ledger_memo(
 
     # The scan before and after the write must each re-read the entries.
     assert counters["entries"] == 2
+
+
+# --------------------------------------------------------------------------- #
+# Force adjust (reconcile a slot)
+# --------------------------------------------------------------------------- #
+def _configure_reconcile(pb: FakePBClient, location_id: str, budget_id: str) -> None:
+    pb.collection("users").update(
+        USER_ID,
+        {
+            "reconcile_location": location_id,
+            "reconcile_budget": budget_id,
+            "reconcile_date": "2026-01-31 00:00:00.000Z",
+        },
+    )
+
+
+def test_adjust_slot_raises_the_slot_to_the_target(service: LedgerService, ledger: dict, pb: FakePBClient) -> None:
+    reconciler = service.create_location(LocationCreate(name="Reconciler", type="system"))
+    service.create_entry(transaction_payload(ledger, amount="30.00"))
+    _configure_reconcile(pb, reconciler.id, ledger["available"])
+
+    result = service.adjust_slot(ledger["checking"], None, Decimal("100.00"))
+
+    assert result.adjusted is True
+    assert result.previous == "30"
+    assert result.target == "100"
+    assert result.entry is not None
+    assert result.entry.transaction_date.date().isoformat() == "2026-01-31"
+    assert result.entry.source_location == reconciler.id
+    assert result.entry.destination_location == ledger["checking"]
+    assert service.slot_quantity(ledger["checking"], ledger["available"], "c-usd") == Decimal("100.00")
+
+
+def test_adjust_slot_can_lower_the_slot(service: LedgerService, ledger: dict, pb: FakePBClient) -> None:
+    reconciler = service.create_location(LocationCreate(name="Reconciler", type="system"))
+    service.create_entry(transaction_payload(ledger, amount="30.00"))
+    _configure_reconcile(pb, reconciler.id, ledger["available"])
+
+    result = service.adjust_slot(ledger["checking"], None, Decimal("10.00"))
+
+    assert result.entry is not None
+    # Money leaves the account when the target is below the current balance.
+    assert result.entry.source_location == ledger["checking"]
+    assert result.entry.destination_location == reconciler.id
+    assert service.slot_quantity(ledger["checking"], ledger["available"], "c-usd") == Decimal("10.00")
+
+
+def test_adjust_slot_is_a_noop_at_the_target(service: LedgerService, ledger: dict, pb: FakePBClient) -> None:
+    reconciler = service.create_location(LocationCreate(name="Reconciler", type="system"))
+    service.create_entry(transaction_payload(ledger, amount="30.00"))
+    _configure_reconcile(pb, reconciler.id, ledger["available"])
+
+    result = service.adjust_slot(ledger["checking"], None, Decimal("30.00"))
+
+    assert result.adjusted is False
+    assert result.entry is None
+    assert len(pb.collection("entries").store) == 1
+
+
+def test_adjust_slot_requires_saved_settings(service: LedgerService, ledger: dict) -> None:
+    with pytest.raises(HTTPException) as exc:
+        service.adjust_slot(ledger["checking"], None, Decimal("1.00"))
+    assert exc.value.status_code == 400
+
+
+def test_adjust_slot_requires_a_system_reconciler(service: LedgerService, ledger: dict, pb: FakePBClient) -> None:
+    internal = service.create_location(LocationCreate(name="Other", type="internal"))
+    _configure_reconcile(pb, internal.id, ledger["available"])
+
+    with pytest.raises(HTTPException) as exc:
+        service.adjust_slot(ledger["checking"], None, Decimal("1.00"))
+    assert "system" in str(exc.value.detail)
+
+
+def test_adjust_slot_only_touches_internal_targets(service: LedgerService, ledger: dict, pb: FakePBClient) -> None:
+    reconciler = service.create_location(LocationCreate(name="Reconciler", type="system"))
+    _configure_reconcile(pb, reconciler.id, ledger["available"])
+
+    with pytest.raises(HTTPException) as exc:
+        service.adjust_slot(ledger["income"], None, Decimal("1.00"))
+    assert "internal" in str(exc.value.detail)
+
+
+def test_adjust_slot_rejects_the_reconciler_as_the_target(
+    service: LedgerService, ledger: dict, pb: FakePBClient
+) -> None:
+    _configure_reconcile(pb, ledger["checking"], ledger["available"])
+
+    with pytest.raises(HTTPException) as exc:
+        service.adjust_slot(ledger["checking"], None, Decimal("1.00"))
+    assert exc.value.status_code == 400

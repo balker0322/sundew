@@ -53,6 +53,16 @@ def _as_datetime(value: Any) -> datetime:
     return parsed
 
 
+def _as_optional_datetime(value: Any) -> datetime | None:
+    return None if not value else _as_datetime(value)
+
+
+def _encode_pb_date(value: str) -> str:
+    """Encode a ``YYYY-MM-DD`` date for PocketBase, or ``""`` to clear it."""
+    cleaned = value.strip()
+    return f"{cleaned} 00:00:00.000Z" if cleaned else ""
+
+
 def _to_auth_user(record: Any) -> AuthUserRead:
     """Map a PocketBase users record onto the public auth schema."""
     return AuthUserRead(
@@ -63,6 +73,9 @@ def _to_auth_user(record: Any) -> AuthUserRead:
         verified=bool(_value(record, "verified", False)),
         created=_as_datetime(_value(record, "created")),
         updated=_as_datetime(_value(record, "updated")),
+        reconcile_location=_value(record, "reconcile_location") or None,
+        reconcile_budget=_value(record, "reconcile_budget") or None,
+        reconcile_date=_as_optional_datetime(_value(record, "reconcile_date")),
     )
 
 
@@ -169,6 +182,12 @@ def update_profile(
             matches = []
         if matches:
             data["base_commodity"] = _value(matches[0], "id")
+    if payload.reconcile_location is not None:
+        data["reconcile_location"] = payload.reconcile_location
+    if payload.reconcile_budget is not None:
+        data["reconcile_budget"] = payload.reconcile_budget
+    if payload.reconcile_date is not None:
+        data["reconcile_date"] = _encode_pb_date(payload.reconcile_date)
     if not data:
         return _to_auth_user(user.client.collection("users").get_one(user.user_id))
     try:

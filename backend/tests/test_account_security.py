@@ -165,6 +165,32 @@ def test_update_profile_rejects_blank_base_currency(jwt_client: TestClient, pb: 
     assert jwt_client.patch("/api/v1/auth/profile", json={"base_currency": "!!!"}).status_code == 422
 
 
+def test_update_profile_saves_reconcile_settings(jwt_client: TestClient, pb: FakePBClient) -> None:
+    _seed_user(pb)
+    response = jwt_client.patch(
+        "/api/v1/auth/profile",
+        json={
+            "reconcile_location": "loc-reconciler",
+            "reconcile_budget": "bud-available",
+            "reconcile_date": "2026-08-31",
+        },
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["reconcile_location"] == "loc-reconciler"
+    assert body["reconcile_budget"] == "bud-available"
+    assert body["reconcile_date"].startswith("2026-08-31")
+    stored = pb.collection("users").store[0]
+    assert stored["reconcile_location"] == "loc-reconciler"
+    assert stored["reconcile_date"] == "2026-08-31 00:00:00.000Z"
+
+
+def test_update_profile_rejects_a_bad_reconcile_date(jwt_client: TestClient, pb: FakePBClient) -> None:
+    _seed_user(pb)
+    response = jwt_client.patch("/api/v1/auth/profile", json={"reconcile_date": "31-08-2026"})
+    assert response.status_code == 422
+
+
 # --------------------------------------------------------------------------- #
 # Token service + endpoints
 # --------------------------------------------------------------------------- #

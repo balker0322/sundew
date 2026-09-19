@@ -98,6 +98,9 @@ export interface AuthUser {
   verified: boolean;
   created: string;
   updated: string;
+  reconcile_location?: string | null;
+  reconcile_budget?: string | null;
+  reconcile_date?: string | null;
 }
 
 export interface AuthSession {
@@ -282,6 +285,24 @@ export interface ImportProgress {
 export interface ProfilePayload {
   username?: string | null;
   base_currency?: string | null;
+  reconcile_location?: string | null;
+  reconcile_budget?: string | null;
+  reconcile_date?: string | null;
+}
+
+/** Force a ``(location, budget, commodity)`` slot to a target quantity. */
+export interface SlotAdjustPayload {
+  location: string;
+  commodity?: string | null;
+  target_amount: string;
+}
+
+export interface SlotAdjustResult {
+  adjusted: boolean;
+  entry: EntryRecord | null;
+  previous: string;
+  target: string;
+  message: string;
 }
 
 export interface PasswordChangePayload {
