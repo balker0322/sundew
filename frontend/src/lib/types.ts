@@ -232,7 +232,7 @@ export interface EntryPayload {
   description?: string | null;
 }
 
-// ---- CSV import / export ---------------------------------------------------
+// ---- File import (Money Manager) ------------------------------------------
 export interface CsvRowIssue {
   row_number: number;
   reason: string;
@@ -279,6 +279,34 @@ export interface ImportResult {
 export interface ImportProgress {
   done: number;
   total: number;
+}
+
+// ---- Full-account backup / restore ----------------------------------------
+export interface BackupCounts {
+  entries: number;
+  locations: number;
+  budgets: number;
+  commodities: number;
+  prices: number;
+}
+
+export interface BackupPreview {
+  format: string;
+  format_version: number;
+  app_version: string;
+  exported_at: string;
+  backup: BackupCounts;
+  current: BackupCounts;
+  base_currency: string | null;
+  missing_commodities: string[];
+}
+
+export interface BackupRestoreResult {
+  created_entries: number;
+  created_locations: number;
+  created_budgets: number;
+  created_prices: number;
+  failed: CsvRowIssue[];
 }
 
 // ---- Account settings ------------------------------------------------------

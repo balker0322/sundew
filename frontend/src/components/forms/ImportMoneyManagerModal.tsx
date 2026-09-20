@@ -14,30 +14,7 @@ const TYPE_LABELS: Array<{ value: LocationType; label: string }> = [
   { value: "system", label: "System location (off-books)" },
 ];
 
-type ImportVariant = "csv" | "money-manager";
-
-const VARIANT_META: Record<
-  ImportVariant,
-  { title: string; accept: string; chooseLabel: string; chooseShortLabel: string; hint: string; format: string }
-> = {
-  csv: {
-    title: "Import movements (CSV)",
-    accept: ".csv,text/csv",
-    chooseLabel: "Choose a CSV file",
-    chooseShortLabel: "Choose a CSV file",
-    hint: "Only the exact header above is accepted",
-    format:
-      "DATE,AMOUNT,SOURCE BUDGET,SOURCE LOCATION,DESTINATION BUDGET,DESTINATION LOCATION,NOTE",
-  },
-  "money-manager": {
-    title: "Import Money Manager data",
-    accept: ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    chooseLabel: "Choose a Money Manager export",
-    chooseShortLabel: "Choose a .xlsx file",
-    hint: "Money Manager export workbooks only",
-    format: "",
-  },
-};
+const ACCEPT = ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 function countSummary(preview: ImportPreview): string {
   const parts: string[] = [];
@@ -56,41 +33,17 @@ function formatCutoffDate(value: string | null): string {
   return date.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
 }
 
-export function ImportMovementsModal({
+export function ImportMoneyManagerModal({
   onClose,
   onImported,
-  variant = "csv",
   baseCurrency = "USD",
   commodities = [],
 }: {
   onClose: () => void;
   onImported: () => void;
-  variant?: ImportVariant;
   baseCurrency?: string;
   commodities?: CommodityRecord[];
 }): JSX.Element {
-  const meta = VARIANT_META[variant];
-  const isMoneyManager = variant === "money-manager";
-
-  const previewFile = (
-    file: File,
-    onlyAfterLast: boolean,
-    commodity: string,
-  ): Promise<ImportPreview> =>
-    isMoneyManager
-      ? api.previewMoneyManagerImport(file, onlyAfterLast, commodity)
-      : api.previewEntriesImport(file, onlyAfterLast, commodity);
-  const importFile = (
-    file: File,
-    overrides: Record<string, LocationType>,
-    onlyAfterLast: boolean,
-    commodity: string,
-    onProgress: (progress: ImportProgress) => void,
-  ): Promise<ImportResult> =>
-    isMoneyManager
-      ? api.importMoneyManagerStream(file, overrides, onlyAfterLast, commodity, onProgress)
-      : api.importEntriesStream(file, overrides, onlyAfterLast, commodity, onProgress);
-
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [overrides, setOverrides] = useState<Record<string, LocationType>>({});
@@ -109,13 +62,13 @@ export function ImportMovementsModal({
     setBusy(true);
     setError(null);
     try {
-      const next = await previewFile(selected, flag, selectedCommodity);
+      const next = await api.previewMoneyManagerImport(selected, flag, selectedCommodity);
       setPreview(next);
       setOverrides(
         Object.fromEntries(next.new_locations.map((location) => [location.name, location.suggested_type])),
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : `Failed to read the ${isMoneyManager ? "workbook" : "CSV file"}`);
+      setError(err instanceof Error ? err.message : "Failed to read the workbook");
     } finally {
       setBusy(false);
     }
@@ -154,7 +107,7 @@ export function ImportMovementsModal({
     setError(null);
     setProgress({ done: 0, total: preview.rows_to_create });
     try {
-      const next = await importFile(file, overrides, onlyAfterLast, commodity, setProgress);
+      const next = await api.importMoneyManagerStream(file, overrides, onlyAfterLast, commodity, setProgress);
       setResult(next);
       onImported();
     } catch (err) {
@@ -177,7 +130,7 @@ export function ImportMovementsModal({
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 dark:bg-slate-950/80 p-4" role="dialog" aria-modal="true">
       <div className="w-full max-w-3xl overflow-y-auto rounded-xl bg-white dark:bg-slate-900 p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{meta.title}</h2>
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Import Money Manager data</h2>
           <button className="text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300" onClick={close} aria-label="Close">
             ✕
           </button>
@@ -215,33 +168,21 @@ export function ImportMovementsModal({
         {!preview && !result ? (
           <div className="space-y-4">
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              {isMoneyManager ? (
-                <>
-                  Upload an <span className="font-medium text-slate-700 dark:text-slate-300">.xlsx</span> workbook exported from the Money
-                  Manager app (Period, Accounts, Category, Subcategory, Note, PHP, Income/Expense). Expenses and income
-                  become movements to the <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 text-xs text-slate-700 dark:text-slate-300">Expense</code> /{" "}
-                  <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 text-xs text-slate-700 dark:text-slate-300">Income</code> sinks,
-                  transfers move money between accounts, and the Transfer-In mirror rows are skipped automatically.
-                  Missing locations and budgets are created for you.
-                </>
-              ) : (
-                <>
-                  Upload a CSV with the header{" "}
-                  <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 text-xs text-slate-700 dark:text-slate-300">
-                    {meta.format}
-                  </code>
-                  . Movements are validated before anything is saved; missing locations and budgets are created for you.
-                </>
-              )}
+              Upload an <span className="font-medium text-slate-700 dark:text-slate-300">.xlsx</span> workbook exported from the Money
+              Manager app (Period, Accounts, Category, Subcategory, Note, PHP, Income/Expense). Expenses and income
+              become movements to the <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 text-xs text-slate-700 dark:text-slate-300">Expense</code> /{" "}
+              <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 text-xs text-slate-700 dark:text-slate-300">Income</code> sinks,
+              transfers move money between accounts, and the Transfer-In mirror rows are skipped automatically.
+              Missing locations and budgets are created for you.
             </p>
             <label className="flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-300 dark:border-slate-600 px-6 py-10 text-center hover:border-indigo-400">
-              <input type="file" accept={meta.accept} className="sr-only" onChange={(event) => void handleFileChange(event)} />
+              <input type="file" accept={ACCEPT} className="sr-only" onChange={(event) => void handleFileChange(event)} />
               <Spinner className={cn("mb-3 h-6 w-6", busy ? "text-indigo-600 dark:text-indigo-400" : "text-slate-300")} />
               <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                {busy ? "Reading file…" : file ? "Choose a different file" : meta.chooseLabel}
+                {busy ? "Reading file…" : file ? "Choose a different file" : "Choose a Money Manager export"}
               </span>
               <span className="mt-1 text-xs text-slate-400 dark:text-slate-500">
-                {busy ? "Preparing preview" : meta.hint}
+                {busy ? "Preparing preview" : "Money Manager export workbooks only"}
               </span>
             </label>
           </div>

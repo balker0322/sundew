@@ -35,6 +35,9 @@ from app.models.domain import (
     TradeSide,
 )
 from app.models.schemas import (
+    BackupCounts,
+    BackupPreviewResponse,
+    BackupRestoreResult,
     BudgetCreate,
     BudgetRead,
     BudgetUpdate,
@@ -52,6 +55,7 @@ from app.models.schemas import (
     LocationUpdate,
     NewLocationPlan,
     PriceRead,
+    RestoreIssue,
     SlotAdjustResponse,
     TradeCreate,
     TradeRead,
@@ -60,15 +64,28 @@ from app.models.schemas import (
     format_price,
     format_quantity,
 )
-from app.services.csv_io import (
-    CsvParseError,
-    ExportRow,
+from app.services.backup import (
+    APP_VERSION,
+    BackupBudget,
+    BackupBundle,
+    BackupCommodity,
+    BackupEntry,
+    BackupError,
+    BackupLocation,
+    BackupPosting,
+    BackupPrice,
+    BackupProfile,
+)
+from app.services.backup import (
+    decode as decode_backup,
+)
+from app.services.backup import (
+    encode as encode_backup,
+)
+from app.services.import_rows import (
     ImportRow,
     ParsedCsv,
-    decode_csv_bytes,
     natural_key,
-    parse_transactions_csv,
-    serialise_transactions_csv,
     suggest_location_type,
 )
 from app.services.money_manager_io import (
@@ -1241,7 +1258,7 @@ class LedgerService:
         return trades
 
     # ------------------------------------------------------------------ #
-    # CSV import / export
+    # Money Manager import
     # ------------------------------------------------------------------ #
     @staticmethod
     def _detail_text(detail: Any) -> str:
@@ -1287,48 +1304,12 @@ class LedgerService:
             )
         return keys
 
-    def _parse_csv(self, content: bytes) -> ParsedCsv:
-        """Parse uploaded bytes, translating structural errors to HTTP 400."""
-        try:
-            text = decode_csv_bytes(content)
-            return parse_transactions_csv(text)
-        except CsvParseError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-
     def _parse_money_manager(self, content: bytes) -> ParsedCsv:
         """Parse a Money Manager export workbook, translating errors to HTTP 400."""
         try:
             return parse_money_manager_xlsx(content)
         except MoneyManagerParseError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-
-    def export_entries_csv(self) -> str:
-        location_names = {location.id: location.name for location in self.load_locations()}
-        budget_names = {budget.id: budget.name for budget in self.load_budgets()}
-
-        rows: list[ExportRow] = []
-        for movement in self.load_movements():
-            rows.append(
-                ExportRow(
-                    transaction_date=movement.transaction_date,
-                    amount=movement.amount,
-                    source_location_name=location_names.get(movement.source_location_id, movement.source_location_id),
-                    source_budget_name=budget_names.get(movement.source_budget_id, movement.source_budget_id),
-                    destination_location_name=location_names.get(
-                        movement.destination_location_id, movement.destination_location_id
-                    ),
-                    destination_budget_name=budget_names.get(
-                        movement.destination_budget_id, movement.destination_budget_id
-                    ),
-                    description=movement.description,
-                )
-            )
-        return serialise_transactions_csv(rows)
-
-    def import_preview(
-        self, content: bytes, file_name: str, only_after_last: bool = True, commodity: str | None = None
-    ) -> ImportPreviewResponse:
-        return self._preview_parsed(self._parse_csv(content), file_name, only_after_last, commodity)
 
     def money_manager_preview(
         self, content: bytes, file_name: str, only_after_last: bool = True, commodity: str | None = None
@@ -1421,18 +1402,6 @@ class LedgerService:
             existing_locations=existing_location_plans,
             new_locations=new_location_plans,
             budgets_to_create=budgets_to_create,
-        )
-
-    def import_csv(
-        self,
-        content: bytes,
-        location_types: dict[str, str] | None = None,
-        only_after_last: bool = True,
-        commodity: str | None = None,
-        on_progress: Callable[[int, int], None] | None = None,
-    ) -> ImportResult:
-        return self._import_parsed(
-            self._parse_csv(content), location_types, only_after_last, commodity, on_progress
         )
 
     def import_money_manager(
@@ -1619,3 +1588,368 @@ class LedgerService:
             )
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
+
+    # ------------------------------------------------------------------ #
+    # Full-account backup / restore
+    # ------------------------------------------------------------------ #
+    def _user_record(self) -> Any:
+        try:
+            return self.client.collection("users").get_one(self.user_id)
+        except ClientResponseError as exc:
+            raise self._translate_error(exc) from exc
+
+    def _update_user_fields(self, data: dict[str, Any]) -> None:
+        if not data:
+            return
+        try:
+            self.client.collection("users").update(self.user_id, data)
+        except ClientResponseError as exc:
+            raise self._translate_error(exc) from exc
+        self._invalidate()
+
+    def _commodity_symbol_index(self) -> dict[str, Commodity]:
+        return {commodity.symbol.upper(): commodity for commodity in self.load_commodities()}
+
+    @staticmethod
+    def _missing_commodities(bundle: BackupBundle, catalogue: dict[str, Any]) -> list[str]:
+        """Symbols the bundle needs that the global catalogue does not provide."""
+        referenced: set[str] = {item.symbol for item in bundle.commodities}
+        referenced.update(price.commodity for price in bundle.prices)
+        for entry in bundle.entries:
+            referenced.update(
+                posting.commodity for posting in entry.postings if posting.commodity
+            )
+        return sorted(symbol for symbol in referenced if symbol.upper() not in catalogue)
+
+    @staticmethod
+    def _backup_reference_issues(bundle: BackupBundle) -> list[str]:
+        """Postings that name a location or budget the bundle does not define."""
+        location_names = {item.name for item in bundle.locations}
+        budget_names = {item.name for item in bundle.budgets}
+        issues: list[str] = []
+        for index, entry in enumerate(bundle.entries, start=1):
+            for posting in entry.postings:
+                if posting.location not in location_names:
+                    issues.append(f"entry {index}: unknown location {posting.location!r}")
+                if posting.budget not in budget_names:
+                    issues.append(f"entry {index}: unknown budget {posting.budget!r}")
+        return issues
+
+    def _parse_backup(self, content: bytes) -> BackupBundle:
+        try:
+            return decode_backup(content)
+        except BackupError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    def export_backup(self) -> bytes:
+        """Serialise the whole account into a portable ``.json.gz`` bundle."""
+        locations = self.load_locations()
+        budgets = self.load_budgets()
+        commodities = self.load_commodities()
+        symbol_of = {commodity.id: commodity.symbol for commodity in commodities}
+        location_names = {location.id: location.name for location in locations}
+        budget_names = {budget.id: budget.name for budget in budgets}
+
+        entries, by_entry = self._all_entry_lines()
+        bundle_entries: list[BackupEntry] = []
+        for entry in sorted(entries, key=lambda item: _as_datetime(_field(item, "date"))):
+            lines = sorted(
+                by_entry.get(_field(entry, "id"), []),
+                key=lambda line: _field(line, "sequence") or 0,
+            )
+            postings = []
+            for line in lines:
+                commodity_id = _field(line, "commodity") or None
+                postings.append(
+                    BackupPosting(
+                        location=location_names.get(
+                            _field(line, "location"), _field(line, "location")
+                        ),
+                        budget=budget_names.get(_field(line, "budget"), _field(line, "budget")),
+                        commodity=symbol_of.get(commodity_id) if commodity_id else None,
+                        qty=str(_field(line, "qty", "0")),
+                        sequence=int(_field(line, "sequence") or 0),
+                    )
+                )
+            bundle_entries.append(
+                BackupEntry(
+                    date=_as_datetime(_field(entry, "date")),
+                    note=_field(entry, "note") or None,
+                    postings=postings,
+                )
+            )
+
+        bundle_prices = [
+            BackupPrice(
+                commodity=symbol_of.get(point.commodity_id, point.commodity_id),
+                date=point.date,
+                price=format_price(point.price),
+                source=point.source,
+                as_of=point.as_of,
+            )
+            for point in self.load_prices()
+        ]
+
+        profile_record = self._user_record()
+        raw_reconcile_date = _field(profile_record, "reconcile_date")
+        bundle = BackupBundle(
+            app_version=APP_VERSION,
+            exported_at=datetime.now(UTC),
+            profile=BackupProfile(
+                base_currency=self.get_base_currency(),
+                reconcile_location=location_names.get(
+                    _field(profile_record, "reconcile_location") or ""
+                ),
+                reconcile_budget=budget_names.get(_field(profile_record, "reconcile_budget") or ""),
+                reconcile_date=_as_datetime(raw_reconcile_date) if raw_reconcile_date else None,
+            ),
+            locations=[
+                BackupLocation(
+                    name=location.name, type=location.location_type, liquid=location.liquid
+                )
+                for location in locations
+            ],
+            budgets=[
+                BackupBudget(
+                    name=budget.name,
+                    parent=budget_names.get(budget.parent_id) if budget.parent_id else None,
+                )
+                for budget in budgets
+            ],
+            commodities=[
+                BackupCommodity(
+                    symbol=item.symbol, name=item.name, kind=item.kind, precision=item.precision
+                )
+                for item in commodities
+            ],
+            entries=bundle_entries,
+            prices=bundle_prices,
+        )
+        bundle.counts = {
+            "entries": len(bundle_entries),
+            "locations": len(bundle.locations),
+            "budgets": len(bundle.budgets),
+            "commodities": len(bundle.commodities),
+            "prices": len(bundle.prices),
+        }
+        return encode_backup(bundle)
+
+    def restore_preview(self, content: bytes) -> BackupPreviewResponse:
+        """Summarise what a restore would replace, without changing anything."""
+        bundle = self._parse_backup(content)
+        catalogue = self._commodity_symbol_index()
+        return BackupPreviewResponse(
+            format=bundle.format,
+            format_version=bundle.format_version,
+            app_version=bundle.app_version,
+            exported_at=bundle.exported_at,
+            backup=BackupCounts(
+                entries=len(bundle.entries),
+                locations=len(bundle.locations),
+                budgets=len(bundle.budgets),
+                commodities=len(bundle.commodities),
+                prices=len(bundle.prices),
+            ),
+            current=BackupCounts(
+                entries=len(self._all_entry_lines()[0]),
+                locations=len(self.load_locations()),
+                budgets=len(self.load_budgets()),
+                commodities=len(catalogue),
+                prices=len(self.load_prices()),
+            ),
+            base_currency=bundle.profile.base_currency,
+            missing_commodities=self._missing_commodities(bundle, catalogue),
+        )
+
+    def _delete_records(
+        self, collection: str, records: list[Any], tick: Callable[[], None]
+    ) -> None:
+        for record in records:
+            try:
+                self.client.collection(collection).delete(_field(record, "id"))
+            except ClientResponseError as exc:
+                raise self._translate_error(exc) from exc
+            tick()
+
+    @staticmethod
+    def _profile_restore_data(
+        bundle: BackupBundle,
+        catalogue: dict[str, Commodity],
+        location_ids: dict[str, str],
+        budget_ids: dict[str, str],
+    ) -> dict[str, Any]:
+        profile = bundle.profile
+        data: dict[str, Any] = {}
+        if profile.base_currency:
+            symbol = profile.base_currency.strip().upper()
+            data["base_currency"] = symbol
+            match = catalogue.get(symbol)
+            if match is not None:
+                data["base_commodity"] = match.id
+        if profile.reconcile_location is not None:
+            data["reconcile_location"] = location_ids.get(profile.reconcile_location) or None
+        if profile.reconcile_budget is not None:
+            data["reconcile_budget"] = budget_ids.get(profile.reconcile_budget) or None
+        if profile.reconcile_date is not None:
+            data["reconcile_date"] = _encode_pb_datetime(profile.reconcile_date)
+        return data
+
+    def restore_backup(
+        self, content: bytes, on_progress: Callable[[int, int], None] | None = None
+    ) -> BackupRestoreResult:
+        """Replace the account with the bundle's exact contents.
+
+        Destructive by design: the user's entries, prices, locations and budgets
+        are removed and rebuilt from the backup. Global commodities are shared,
+        so they are matched by symbol (never deleted); a symbol the catalogue
+        does not know aborts the restore before anything is touched.
+        """
+        bundle = self._parse_backup(content)
+        catalogue = self._commodity_symbol_index()
+
+        missing = self._missing_commodities(bundle, catalogue)
+        if missing:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="These commodities are not in the catalogue: " + ", ".join(missing),
+            )
+        issues = self._backup_reference_issues(bundle)
+        if issues:
+            detail = "; ".join(issues[:5])
+            if len(issues) > 5:
+                detail += f" (+{len(issues) - 5} more)"
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="The backup references unknown ledger nodes: " + detail,
+            )
+
+        journal = self._fetch_collection(JOURNAL_COLLECTION, "sequence")
+        entries = self._fetch_collection(ENTRIES_COLLECTION)
+        prices = self._fetch_collection(PRICES_COLLECTION)
+        locations = self._fetch_collection(LOCATIONS_COLLECTION)
+        budgets = self._fetch_collection(BUDGETS_COLLECTION)
+
+        total = (
+            len(journal)
+            + len(entries)
+            + len(prices)
+            + len(locations)
+            + len(budgets)
+            + len(bundle.locations)
+            + len(bundle.budgets)
+            + len(bundle.entries)
+            + len(bundle.prices)
+        )
+        done = 0
+
+        def tick() -> None:
+            nonlocal done
+            done += 1
+            if on_progress is not None:
+                on_progress(done, total)
+
+        if on_progress is not None:
+            on_progress(0, total)
+
+        # Drop the saved reconciliation refs before their nodes disappear.
+        self._update_user_fields(
+            {"reconcile_location": None, "reconcile_budget": None, "reconcile_date": ""}
+        )
+        self._delete_records(JOURNAL_COLLECTION, journal, tick)
+        self._delete_records(ENTRIES_COLLECTION, entries, tick)
+        self._delete_records(PRICES_COLLECTION, prices, tick)
+        self._delete_records(LOCATIONS_COLLECTION, locations, tick)
+        # Budgets reference each other: detach parents so a child never blocks
+        # its parent's deletion.
+        for record in budgets:
+            if _field(record, "parent"):
+                try:
+                    self.client.collection(BUDGETS_COLLECTION).update(
+                        _field(record, "id"), {"parent": None}
+                    )
+                except ClientResponseError as exc:
+                    raise self._translate_error(exc) from exc
+        self._delete_records(BUDGETS_COLLECTION, budgets, tick)
+
+        location_ids: dict[str, str] = {}
+        for item in bundle.locations:
+            record = self.client.collection(LOCATIONS_COLLECTION).create(
+                {
+                    "user": self.user_id,
+                    "name": item.name,
+                    "type": item.type.value,
+                    "liquid": item.liquid if item.type == LocationType.INTERNAL else True,
+                }
+            )
+            location_ids[item.name] = _field(record, "id")
+            tick()
+
+        budget_ids: dict[str, str] = {}
+        for item in bundle.budgets:
+            record = self.client.collection(BUDGETS_COLLECTION).create(
+                {"user": self.user_id, "name": item.name}
+            )
+            budget_ids[item.name] = _field(record, "id")
+            tick()
+        for item in bundle.budgets:
+            if item.parent and item.parent in budget_ids:
+                self.client.collection(BUDGETS_COLLECTION).update(
+                    budget_ids[item.name], {"parent": budget_ids[item.parent]}
+                )
+
+        failed: list[RestoreIssue] = []
+        for index, item in enumerate(bundle.entries, start=1):
+            try:
+                entry_data: dict[str, Any] = {
+                    "user": self.user_id,
+                    "date": _encode_pb_datetime(item.date),
+                }
+                if item.note:
+                    entry_data["note"] = item.note
+                entry = self.client.collection(ENTRIES_COLLECTION).create(entry_data)
+                entry_id = _field(entry, "id")
+                for posting in sorted(item.postings, key=lambda line: line.sequence):
+                    commodity_id = (
+                        catalogue[posting.commodity.upper()].id if posting.commodity else None
+                    )
+                    self.client.collection(JOURNAL_COLLECTION).create(
+                        {
+                            "user": self.user_id,
+                            "entry": entry_id,
+                            "location": location_ids[posting.location],
+                            "budget": budget_ids[posting.budget],
+                            "commodity": commodity_id,
+                            "qty": posting.qty,
+                            "sequence": posting.sequence,
+                        }
+                    )
+            except ClientResponseError as exc:
+                failed.append(RestoreIssue(index=index, reason=self._detail_text(exc.data)))
+            tick()
+
+        for item in bundle.prices:
+            commodity_id = catalogue[item.commodity.upper()].id
+            self.client.collection(PRICES_COLLECTION).create(
+                {
+                    "user": self.user_id,
+                    "commodity": commodity_id,
+                    "date": _encode_pb_datetime(item.date),
+                    "price": item.price,
+                    "source": item.source.value,
+                    "as_of": _encode_pb_datetime(item.as_of or datetime.now(UTC)),
+                }
+            )
+            tick()
+
+        self._update_user_fields(
+            self._profile_restore_data(bundle, catalogue, location_ids, budget_ids)
+        )
+        self._invalidate()
+
+        return BackupRestoreResult(
+            created_entries=len(bundle.entries) - len(failed),
+            created_locations=len(location_ids),
+            created_budgets=len(budget_ids),
+            created_prices=len(bundle.prices),
+            failed=failed,
+        )

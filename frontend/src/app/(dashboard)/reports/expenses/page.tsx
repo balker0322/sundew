@@ -34,20 +34,6 @@ import { cn, formatDate, formatMoney, formatPercent, formatSignedMoney } from "@
 
 const PAGE_SIZE = 20;
 
-const csvCell = (value: string): string => `"${value.replace(/"/g, '""')}"`;
-
-function downloadCsv(filename: string, content: string): void {
-  const blob = new Blob([content], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
-}
-
 const signedPercent = (value: number): string => `${value >= 0 ? "+" : "-"}${formatPercent(Math.abs(value))}`;
 
 export default function ExpensesReportPage(): JSX.Element {
@@ -143,24 +129,6 @@ export default function ExpensesReportPage(): JSX.Element {
     });
   };
 
-  const exportCsv = () => {
-    const lines = [["DATE", "AMOUNT", "BUDGET", "ACCOUNT", "DESCRIPTION"].join(",")];
-    for (const entry of sortedExpenses) {
-      lines.push(
-        [
-          entry.transaction_date.slice(0, 10),
-          String(Math.abs(Number(entry.base_amount ?? entry.amount)) || 0),
-          budgetById.get(entry.source_budget)?.name ?? "",
-          locationById.get(entry.source_location)?.name ?? "",
-          entry.description ?? "",
-        ]
-          .map(csvCell)
-          .join(","),
-      );
-    }
-    downloadCsv(`expenses_report_${new Date().toISOString().slice(0, 10)}.csv`, lines.join("\n"));
-  };
-
   if (loading) {
     return (
       <div className="flex justify-center py-24 text-slate-400 dark:text-slate-500">
@@ -202,9 +170,6 @@ export default function ExpensesReportPage(): JSX.Element {
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <RangeSelector value={range} onChange={setRange} />
-          <Button variant="secondary" size="sm" onClick={exportCsv} disabled={!hasExpenses}>
-            Export CSV
-          </Button>
           <Button variant="secondary" size="sm" onClick={() => void load()}>
             Refresh
           </Button>

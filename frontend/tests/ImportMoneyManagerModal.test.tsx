@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ImportMovementsModal } from "@/components/forms/ImportMovementsModal";
+import { ImportMoneyManagerModal } from "@/components/forms/ImportMoneyManagerModal";
 import { api } from "@/lib/api";
 import type { ImportPreview, ImportResult } from "@/lib/types";
 
@@ -34,7 +34,7 @@ const RESULT: ImportResult = {
   commodity: "USD",
 };
 
-describe("ImportMovementsModal money-manager variant", () => {
+describe("ImportMoneyManagerModal", () => {
   const file = new File(["workbook"], "money-manager.xlsx", {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
@@ -48,9 +48,7 @@ describe("ImportMovementsModal money-manager variant", () => {
     const importSpy = vi.spyOn(api, "importMoneyManagerStream").mockResolvedValue(RESULT);
     const onImported = vi.fn();
 
-    render(
-      <ImportMovementsModal variant="money-manager" onClose={vi.fn()} onImported={onImported} />,
-    );
+    render(<ImportMoneyManagerModal onClose={vi.fn()} onImported={onImported} />);
 
     expect(screen.getByText("Import Money Manager data")).toBeInTheDocument();
 
@@ -83,9 +81,7 @@ describe("ImportMovementsModal money-manager variant", () => {
       new Error("This file does not look like a Money Manager export"),
     );
 
-    render(
-      <ImportMovementsModal variant="money-manager" onClose={vi.fn()} onImported={vi.fn()} />,
-    );
+    render(<ImportMoneyManagerModal onClose={vi.fn()} onImported={vi.fn()} />);
 
     const input = screen.getByText(/choose a money manager export/i).closest("label")?.querySelector("input[type='file']");
     fireEvent.change(input as HTMLInputElement, { target: { files: [file] } });

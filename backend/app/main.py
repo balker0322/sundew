@@ -16,6 +16,7 @@ from app.core.config import settings
 from app.routers import (
     analytics,
     auth,
+    backup,
     budgets,
     commodities,
     entries,
@@ -61,6 +62,7 @@ app.include_router(trades.router, prefix=api_prefix)
 app.include_router(locations.router, prefix=api_prefix)
 app.include_router(budgets.router, prefix=api_prefix)
 app.include_router(entries.router, prefix=api_prefix)
+app.include_router(backup.router, prefix=api_prefix)
 app.include_router(analytics.router, prefix=api_prefix)
 app.include_router(tokens.router, prefix=api_prefix)
 

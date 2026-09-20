@@ -251,9 +251,11 @@ describe("api client", () => {
       ]),
     );
     const progress: Array<{ done: number; total: number }> = [];
-    const file = new File(["csv"], "f.csv", { type: "text/csv" });
+    const file = new File(["workbook"], "f.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
 
-    const outcome = await api.importEntriesStream(
+    const outcome = await api.importMoneyManagerStream(
       file,
       { Gcash: "internal" },
       true,
@@ -267,16 +269,20 @@ describe("api client", () => {
       { done: 1, total: 2 },
     ]);
     const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe(`${API_BASE_URL}/entries/import/stream`);
+    expect(url).toBe(`${API_BASE_URL}/entries/import/money-manager/stream`);
   });
 
   it("rejects when the import stream reports an error", async () => {
     fetchMock.mockResolvedValue(
       sseResponse(['data: {"type": "start"}\n\n', 'data: {"type": "error", "detail": "boom"}\n\n']),
     );
-    const file = new File(["csv"], "f.csv", { type: "text/csv" });
+    const file = new File(["workbook"], "f.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
 
-    await expect(api.importEntriesStream(file, {}, true, undefined, () => {})).rejects.toThrow("boom");
+    await expect(
+      api.importMoneyManagerStream(file, {}, true, undefined, () => {}),
+    ).rejects.toThrow("boom");
   });
 
   it("posts a slot adjustment", async () => {

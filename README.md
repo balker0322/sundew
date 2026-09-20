@@ -126,38 +126,30 @@ PocketBase data is stored on the host via a bind mount at `$PB_DATA_DIR`
    budgets → transactions. The dashboard shows net worth, income/expense and
    real-time balances.
 
-## CSV import / export
+## Backup & restore
 
-The Transactions page offers **Export CSV** and **Import CSV**. The format is
-compatible with the legacy `transaction_list.csv` layout used by the previous
-version of this app, so historical ledgers round-trip losslessly:
+Settings → **Backup** exports a single portable file, `finance_backup_<date>.json.gz`
+(gzip-compressed JSON). It captures the **whole account**, not just the ledger:
 
-```
-DATE,AMOUNT,SOURCE BUDGET,SOURCE LOCATION,DESTINATION BUDGET,DESTINATION LOCATION,NOTE
-2022-11-22,43403.41,Adjustment,Adjustment Source,Unallocated,BDO,
-```
+- profile settings — base currency and the reconciliation parameters;
+- locations with their type and liquidity flag, and budgets with their
+  hierarchy;
+- the commodity catalogue and every stored price;
+- every entry with its ordered postings (location, budget, commodity, signed
+  quantity), so movements, trades and reconciliation adjustments all round-trip.
 
-Behaviour:
-
-- **Export** downloads every movement owned by the signed-in user, newest
-  first, with location/budget names resolved and amounts formatted to two
-  decimals.
-- **Import is previewed first** and nothing is saved until you confirm. Zero-
-  amount rows and structurally invalid rows are reported and skipped; rows
-  that already exist (same date, amount, four nodes and note) are skipped so
-  re-importing a file is a no-op.
-- Missing **locations and budgets are auto-created**. Because the CSV has no
-  location-type column, any location name not already in your ledger gets a
-  suggested type (from its name) that you can override in the import dialog
-  (`internal` account, `income` source, `expense` sink or `system` off-books
-  node). If a name already exists its type is reused; conflicting overrides are
-  rejected.
-- Date-only rows are stored at **noon UTC** so the calendar day never shifts
-  in the browser, and date columns export as `YYYY-MM-DD`.
+The bundle uses **natural keys** (location/budget names, commodity symbols)
+rather than database ids, so it can be restored into any account on any
+instance. Restoring is **preview-first**: the dialog shows the bundle's counts
+against your current ones before you commit. It **replaces** the account's
+entries, prices, locations and budgets; the global commodity catalogue is
+shared, so commodities are matched by symbol and a symbol the catalogue does
+not know aborts the restore before anything is touched. Progress streams over
+server-sent events, so large restores stay responsive.
 
 ## Money Manager workbook import
 
-The Transactions page also offers **Import Money Manager**, which ingests the
+The Entries page offers **Import Money Manager**, which ingests the
 `.xlsx` workbooks exported by the Money Manager (Realbyte) app. Its worksheet
 layout is parsed positionally:
 
@@ -182,9 +174,9 @@ script's semantics:
 
 ## "Only after last" import gate
 
-Both importers (CSV and Money Manager) share an **append-only gate** that is
-**on by default**. When enabled, the preview and commit only consider rows
-dated *strictly after* the user's latest recorded transaction:
+The Money Manager importer has an **append-only gate** that is **on by
+default**. When enabled, the preview and commit only consider rows dated
+*strictly after* the user's latest recorded transaction:
 
 - Rows dated **on or before** the latest transaction day are dropped and
   reported in a separate `rows_to_skip_before_last` bucket (preview shows an
@@ -198,14 +190,15 @@ dated *strictly after* the user's latest recorded transaction:
 - Turn the toggle **off** in the import dialog to import a full file, relying
   on the natural-key duplicate skip described above.
 
-The flag travels as `only_after_last=true|false` on the `/import/preview` and
-`/import` form payloads (default `true`); responses expose the counts via
+The flag travels as `only_after_last=true|false` on the
+`/entries/import/money-manager/preview` and `/entries/import/money-manager`
+form payloads (default `true`); responses expose the counts via
 `rows_to_skip_before_last` / `skipped_before_last` and the reference date via
 `last_transaction_date`.
 
 ## Name cleaning
 
-Location and budget names are normalised on create, rename and CSV import:
+Location and budget names are normalised on create, rename and file import:
 whitespace runs collapse to one space, characters outside `A-Z a-z 0-9` are
 removed (ASCII only), edges are trimmed, and names that clean to empty are
 rejected. E.g. `"  BPI   Credit - Card "` is stored as `"BPI Credit Card"`.
@@ -257,7 +250,7 @@ The **Settings** page (`/settings`) groups account maintenance:
 
 API keys are random strings prefixed `fm_live_`. Only a SHA-256 digest is
 stored in PocketBase and the plaintext is shown exactly once. Data endpoints
-(`/locations`, `/budgets`, `/transactions`, `/analytics`, import/export)
+(`/locations`, `/budgets`, `/entries`, `/analytics`, import/backup)
 accept either `Authorization: Bearer <jwt>` or `X-API-Key: <key>`; auth and
 account endpoints always require a real JWT.
 

@@ -9,8 +9,10 @@ import { api, getStoredToken } from "@/lib/api";
 import type {
   ApiTokenIssued,
   ApiTokenRecord,
+  BackupPreview,
   BudgetRecord,
   CommodityRecord,
+  ImportProgress,
   LocationRecord,
   LocationType,
 } from "@/lib/types";
@@ -79,6 +81,13 @@ export default function SettingsPage(): JSX.Element {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [changingPassword, setChangingPassword] = useState(false);
   const [passwordMsg, setPasswordMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  const [exportingBackup, setExportingBackup] = useState(false);
+  const [backupFile, setBackupFile] = useState<File | null>(null);
+  const [backupPreview, setBackupPreview] = useState<BackupPreview | null>(null);
+  const [restoringBackup, setRestoringBackup] = useState(false);
+  const [backupProgress, setBackupProgress] = useState<ImportProgress | null>(null);
+  const [backupMsg, setBackupMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   const [tokens, setTokens] = useState<ApiTokenRecord[]>([]);
   const [loadingTokens, setLoadingTokens] = useState(true);
@@ -332,7 +341,83 @@ export default function SettingsPage(): JSX.Element {
     }
   };
 
+  const downloadBackup = async () => {
+    setExportingBackup(true);
+    setBackupMsg(null);
+    try {
+      const blob = await api.exportBackup();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `finance_backup_${new Date().toISOString().slice(0, 10)}.json.gz`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setBackupMsg({ type: "err", text: err instanceof Error ? err.message : "Failed to export backup" });
+    } finally {
+      setExportingBackup(false);
+    }
+  };
+
+  const chooseBackupFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = event.target.files?.[0] ?? null;
+    event.target.value = "";
+    setBackupMsg(null);
+    setBackupFile(null);
+    setBackupPreview(null);
+    if (!selected) return;
+    try {
+      setBackupPreview(await api.previewBackupRestore(selected));
+      setBackupFile(selected);
+    } catch (err) {
+      setBackupMsg({ type: "err", text: err instanceof Error ? err.message : "Failed to read the backup" });
+    }
+  };
+
+  const runRestore = async () => {
+    if (!backupFile || !backupPreview) return;
+    if (
+      !window.confirm(
+        "Restoring replaces everything in your account with this backup. This cannot be undone. Continue?",
+      )
+    ) {
+      return;
+    }
+    setRestoringBackup(true);
+    setBackupMsg(null);
+    setBackupProgress({ done: 0, total: 0 });
+    try {
+      const result = await api.restoreBackupStream(backupFile, setBackupProgress);
+      const parts = [`Restored ${result.created_entries.toLocaleString()} entr${result.created_entries === 1 ? "y" : "ies"}`];
+      if (result.created_locations > 0) parts.push(`${result.created_locations} locations`);
+      if (result.created_budgets > 0) parts.push(`${result.created_budgets} budgets`);
+      if (result.created_prices > 0) parts.push(`${result.created_prices} prices`);
+      if (result.failed.length > 0) parts.push(`${result.failed.length} failed`);
+      setBackupMsg({ type: result.failed.length > 0 ? "err" : "ok", text: `${parts.join(" · ")}.` });
+      setBackupFile(null);
+      setBackupPreview(null);
+      try {
+        updateSession(await api.me());
+        await Promise.all([loadNodes(), loadBudgets(), loadCommodities()]);
+      } catch {
+        // Restore already succeeded; a stale profile view only needs a reload.
+      }
+    } catch (err) {
+      setBackupMsg({ type: "err", text: err instanceof Error ? err.message : "Failed to restore backup" });
+    } finally {
+      setRestoringBackup(false);
+      setBackupProgress(null);
+    }
+  };
+
   const toggleTheme = (option: ThemePreference) => () => setTheme(option);
+
+  const backupPercent =
+    backupProgress && backupProgress.total > 0
+      ? Math.min(100, Math.round((backupProgress.done / backupProgress.total) * 100))
+      : 0;
 
   return (
     <div className="mx-auto max-w-3xl space-y-8">
@@ -623,6 +708,99 @@ export default function SettingsPage(): JSX.Element {
             </Button>
           </div>
         </form>
+      </Card>
+
+      {/* Backup: export / restore the whole account */}
+      <Card>
+        <SectionTitle
+          title="Backup"
+          hint="Download a portable copy of your whole account — settings, locations, budgets, entries and prices — as a single .json.gz file. Restoring replaces everything currently in your account with the file's contents."
+        />
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Export the full account to one file you can keep anywhere.
+            </p>
+            <Button type="button" variant="secondary" loading={exportingBackup} onClick={() => void downloadBackup()}>
+              Download backup
+            </Button>
+          </div>
+
+          <hr className="border-slate-100 dark:border-slate-800" />
+
+          <div className="space-y-3">
+            <div>
+              <Label htmlFor="restore_file">Restore from a backup</Label>
+              <input
+                id="restore_file"
+                type="file"
+                accept=".gz,application/gzip"
+                disabled={restoringBackup}
+                onChange={(event) => void chooseBackupFile(event)}
+                className="mt-1 block w-full text-sm text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-slate-700 hover:file:bg-slate-200 dark:text-slate-300 dark:file:bg-slate-800 dark:file:text-slate-200"
+              />
+              <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">
+                A finance-manager backup (.json.gz). Restoring replaces your current data and cannot be undone.
+              </p>
+            </div>
+
+            {backupPreview ? (
+              <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-3 text-sm">
+                <p className="font-medium text-slate-700 dark:text-slate-200">
+                  This backup holds {backupPreview.backup.entries.toLocaleString()} entries,{" "}
+                  {backupPreview.backup.locations} locations, {backupPreview.backup.budgets} budgets and{" "}
+                  {backupPreview.backup.prices} prices.
+                </p>
+                <p className="mt-1 text-slate-500 dark:text-slate-400">
+                  Restoring replaces your current {backupPreview.current.entries.toLocaleString()} entries,{" "}
+                  {backupPreview.current.locations} locations and {backupPreview.current.budgets} budgets.
+                  {backupPreview.base_currency ? ` Base currency: ${backupPreview.base_currency}.` : ""}
+                </p>
+                {backupPreview.missing_commodities.length > 0 ? (
+                  <p className="mt-1 text-red-600 dark:text-red-400">
+                    Missing commodities: {backupPreview.missing_commodities.join(", ")}. Restore will be refused.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
+            {restoringBackup && backupProgress ? (
+              <div className="space-y-1.5" aria-live="polite">
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <span>Restoring backup…</span>
+                  <span className="tabular-nums">
+                    {backupProgress.done.toLocaleString()} / {backupProgress.total.toLocaleString()}
+                    {backupProgress.total > 0 ? ` (${backupPercent}%)` : ""}
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                  <div
+                    className="h-full rounded-full bg-indigo-600 transition-all duration-200"
+                    style={{ width: backupProgress.total > 0 ? `${Math.max(backupPercent, 2)}%` : "30%" }}
+                  />
+                </div>
+              </div>
+            ) : null}
+
+            <div className="flex items-center justify-end gap-3">
+              {backupMsg ? (
+                <SuccessBanner message={backupMsg.type === "ok" ? backupMsg.text : null} />
+              ) : null}
+              {backupMsg?.type === "err" ? <ErrorBanner message={backupMsg.text} /> : null}
+              <Button
+                type="button"
+                variant="danger"
+                loading={restoringBackup}
+                disabled={
+                  !backupFile || !backupPreview || backupPreview.missing_commodities.length > 0
+                }
+                onClick={() => void runRestore()}
+              >
+                Restore backup
+              </Button>
+            </div>
+          </div>
+        </div>
       </Card>
 
       {/* Security: change password */}

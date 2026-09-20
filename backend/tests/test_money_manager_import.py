@@ -8,6 +8,8 @@ from decimal import Decimal
 import pytest
 from fastapi import HTTPException
 
+from app.models.domain import LocationType
+from app.models.schemas import BudgetCreate, EntryCreate, LocationCreate
 from app.services.money_manager_io import (
     MONEY_MANAGER_HEADER,
     MoneyManagerParseError,
@@ -203,17 +205,26 @@ def test_money_manager_import_creates_nodes_and_transactions(pb) -> None:
     assert len(pb.collection("entries").get_full_list()) == 3
 
 
-def test_money_manager_import_pairs_with_csv_duplicate_detection(pb) -> None:
-    """A movement imported via Money Manager is recognised as an existing CSV row."""
-    csv_content = (
-        b"DATE,AMOUNT,SOURCE BUDGET,SOURCE LOCATION,DESTINATION BUDGET,DESTINATION LOCATION,NOTE\n"
-        b"2025-05-16,50.00,Weekly Budget,Gcash,Weekly Budget,Expense,alfamart\n"
-    )
+def test_money_manager_import_matches_an_existing_movement(pb) -> None:
+    """A movement already recorded is recognised by the natural key on import."""
     service = _service(pb)
-    service.import_csv(csv_content)
+    gcash = service.create_location(LocationCreate(name="Gcash", type=LocationType.INTERNAL))
+    expense = service.create_location(LocationCreate(name="Expense", type=LocationType.EXPENSE))
+    budget = service.create_budget(BudgetCreate(name="Weekly Budget"))
+    service.create_entry(
+        EntryCreate(
+            transaction_date=datetime(2025, 5, 16, 12, tzinfo=UTC),
+            amount=Decimal("50.00"),
+            source_location=gcash.id,
+            source_budget=budget.id,
+            destination_location=expense.id,
+            destination_budget=budget.id,
+            description="alfamart",
+        )
+    )
 
     xlsx_content = _xlsx_bytes((None, *EXPENSE_ROW))
-    # Disable the date gate so the cross-format natural-key match is what runs.
+    # Disable the date gate so the natural-key match is what runs.
     result = service.import_money_manager(xlsx_content, only_after_last=False)
     assert result.created == 0
     assert result.skipped_duplicates == 1

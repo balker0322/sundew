@@ -34,7 +34,7 @@ from decimal import Decimal, InvalidOperation
 from openpyxl import load_workbook
 
 from app.models.schemas import clean_name
-from app.services.csv_io import ImportRow, ParsedCsv, RowIssue
+from app.services.import_rows import ImportRow, ParsedCsv, RowIssue
 
 EXPENSE_SINK_LOCATION = "Expense"
 INCOME_SOURCE_LOCATION = "Income"

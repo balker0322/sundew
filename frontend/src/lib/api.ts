@@ -4,6 +4,8 @@ import type {
   ApiTokenRecord,
   AuthSession,
   AuthUser,
+  BackupPreview,
+  BackupRestoreResult,
   BudgetPayload,
   BudgetRecord,
   CashFlowSeries,
@@ -120,25 +122,25 @@ async function upload<T>(path: string, form: FormData): Promise<T> {
   return parseJsonResponse<T>(response);
 }
 
-interface ImportStreamEvent {
+interface StreamEvent<T> {
   type: "start" | "progress" | "result" | "error";
   done?: number;
   total?: number;
-  result?: ImportResult;
+  result?: T;
   detail?: string;
 }
 
 /**
- * POST a multipart import and consume the server-sent progress stream.
+ * POST a multipart job and consume the server-sent progress stream.
  *
  * `EventSource` can't send multipart bodies, so the response is read straight
  * from the fetch body and split on the SSE blank-line delimiter.
  */
-async function streamImport(
+async function streamJob<T>(
   path: string,
   form: FormData,
   onProgress: (progress: ImportProgress) => void,
-): Promise<ImportResult> {
+): Promise<T> {
   const headers = new Headers();
   const token = getStoredToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -150,7 +152,7 @@ async function streamImport(
     throw new ApiError(response.status, "This browser cannot stream import progress.");
   }
 
-  const outcome: { result: ImportResult | null; failure: string | null } = {
+  const outcome: { result: T | null; failure: string | null } = {
     result: null,
     failure: null,
   };
@@ -160,9 +162,9 @@ async function streamImport(
       .map((part) => part.trim())
       .find((part) => part.startsWith("data:"));
     if (!line) return;
-    let event: ImportStreamEvent;
+    let event: StreamEvent<T>;
     try {
-      event = JSON.parse(line.slice("data:".length).trim()) as ImportStreamEvent;
+      event = JSON.parse(line.slice("data:".length).trim()) as StreamEvent<T>;
     } catch {
       return;
     }
@@ -282,47 +284,6 @@ export const api = {
     return request(`/entries/${id}`, { method: "DELETE" });
   },
 
-  // ---- CSV import / export -------------------------------------------------
-  exportEntriesCsv(): Promise<string> {
-    return rawFetch("/entries/export", { method: "GET" }).then((response) => response.text());
-  },
-  previewEntriesImport(file: File, onlyAfterLast = true, commodity?: string): Promise<ImportPreview> {
-    const form = new FormData();
-    form.append("file", file);
-    form.append("only_after_last", String(onlyAfterLast));
-    if (commodity) form.append("commodity", commodity);
-    return upload<ImportPreview>("/entries/import/preview", form);
-  },
-  importEntries(
-    file: File,
-    locationTypes: Record<string, LocationType>,
-    onlyAfterLast = true,
-    commodity?: string,
-  ): Promise<ImportResult> {
-    const form = new FormData();
-    form.append("file", file);
-    form.append("only_after_last", String(onlyAfterLast));
-    if (commodity) form.append("commodity", commodity);
-    const names = Object.keys(locationTypes);
-    if (names.length > 0) form.append("location_types", JSON.stringify(locationTypes));
-    return upload<ImportResult>("/entries/import", form);
-  },
-  importEntriesStream(
-    file: File,
-    locationTypes: Record<string, LocationType>,
-    onlyAfterLast: boolean,
-    commodity: string | undefined,
-    onProgress: (progress: ImportProgress) => void,
-  ): Promise<ImportResult> {
-    const form = new FormData();
-    form.append("file", file);
-    form.append("only_after_last", String(onlyAfterLast));
-    if (commodity) form.append("commodity", commodity);
-    const names = Object.keys(locationTypes);
-    if (names.length > 0) form.append("location_types", JSON.stringify(locationTypes));
-    return streamImport("/entries/import/stream", form, onProgress);
-  },
-
   // ---- Money Manager workbook import -------------------------------------
   previewMoneyManagerImport(file: File, onlyAfterLast = true, commodity?: string): Promise<ImportPreview> {
     const form = new FormData();
@@ -358,10 +319,28 @@ export const api = {
     if (commodity) form.append("commodity", commodity);
     const names = Object.keys(locationTypes);
     if (names.length > 0) form.append("location_types", JSON.stringify(locationTypes));
-    return streamImport("/entries/import/money-manager/stream", form, onProgress);
+    return streamJob<ImportResult>("/entries/import/money-manager/stream", form, onProgress);
   },
   adjustSlot(payload: SlotAdjustPayload): Promise<SlotAdjustResult> {
     return request("/entries/adjust", json("POST", payload));
+  },
+
+  // ---- Full-account backup / restore -------------------------------------
+  exportBackup(): Promise<Blob> {
+    return rawFetch("/backup/export", { method: "GET" }).then((response) => response.blob());
+  },
+  previewBackupRestore(file: File): Promise<BackupPreview> {
+    const form = new FormData();
+    form.append("file", file);
+    return upload<BackupPreview>("/backup/restore/preview", form);
+  },
+  restoreBackupStream(
+    file: File,
+    onProgress: (progress: ImportProgress) => void,
+  ): Promise<BackupRestoreResult> {
+    const form = new FormData();
+    form.append("file", file);
+    return streamJob<BackupRestoreResult>("/backup/restore/stream", form, onProgress);
   },
 
   // ---- Personal access tokens ---------------------------------------------

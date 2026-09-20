@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type InputHTMLAttrib
 import { Button, Spinner } from "@/components/ui/button";
 import { Card, ErrorBanner, Field, Input, Select } from "@/components/ui/field";
 import { EntryForm } from "@/components/forms/EntryForm";
-import { ImportMovementsModal } from "@/components/forms/ImportMovementsModal";
+import { ImportMoneyManagerModal } from "@/components/forms/ImportMoneyManagerModal";
 import { useAuth } from "@/hooks/useAuth";
 import { api } from "@/lib/api";
 import type { BudgetRecord, CommodityRecord, LocationRecord, EntryRecord } from "@/lib/types";
@@ -29,18 +29,6 @@ const FLOW_OPTIONS: Array<{ value: FlowFilter; label: string }> = [
   { value: "expense", label: "Expense" },
   { value: "transfer", label: "Transfer" },
 ];
-
-function downloadCsv(content: string): void {
-  const blob = new Blob([content], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = `entries_export_${new Date().toISOString().slice(0, 10)}.csv`;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
-}
 
 const KIND_STYLES: Record<EntryKind, string> = {
   income: "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
@@ -73,8 +61,7 @@ export default function EntriesPage(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<EntryRecord | null>(null);
-  const [importVariant, setImportVariant] = useState<"csv" | "money-manager" | null>(null);
-  const [exporting, setExporting] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [deletingSelected, setDeletingSelected] = useState(false);
 
@@ -293,18 +280,6 @@ export default function EntriesPage(): JSX.Element {
     }
   };
 
-  const exportCsv = async () => {
-    setExporting(true);
-    setError(null);
-    try {
-      downloadCsv(await api.exportEntriesCsv());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to export entries");
-    } finally {
-      setExporting(false);
-    }
-  };
-
   const shownFrom = pageInfo.total === 0 ? 0 : pageInfo.pageStart + 1;
 
   if (loading) {
@@ -323,15 +298,9 @@ export default function EntriesPage(): JSX.Element {
           <p className="text-sm text-slate-500 dark:text-slate-400">Double-entry ledger entries</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" onClick={() => void exportCsv()} loading={exporting} title="Download all entries as a CSV file">
-            Export CSV
-          </Button>
-          <Button variant="secondary" onClick={() => setImportVariant("csv")} title="Import entries from a CSV file">
-            Import CSV
-          </Button>
           <Button
             variant="secondary"
-            onClick={() => setImportVariant("money-manager")}
+            onClick={() => setImportOpen(true)}
             title="Import entries from a Money Manager .xlsx export"
           >
             Import Money Manager
@@ -691,12 +660,11 @@ export default function EntriesPage(): JSX.Element {
         />
       ) : null}
 
-      {importVariant ? (
-        <ImportMovementsModal
-          variant={importVariant}
+      {importOpen ? (
+        <ImportMoneyManagerModal
           baseCurrency={user?.base_currency ?? "USD"}
           commodities={commodities}
-          onClose={() => setImportVariant(null)}
+          onClose={() => setImportOpen(false)}
           onImported={() => void load()}
         />
       ) : null}

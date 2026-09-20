@@ -597,3 +597,42 @@ class ImportResult(BaseModel):
     created_budgets: list[str]
     last_transaction_date: datetime | None = None
     commodity: str = "USD"
+
+
+# --------------------------------------------------------------------------- #
+# Full-account backup / restore
+# --------------------------------------------------------------------------- #
+class BackupCounts(BaseModel):
+    """Row counts summarising a backup or the current ledger."""
+
+    entries: int = 0
+    locations: int = 0
+    budgets: int = 0
+    commodities: int = 0
+    prices: int = 0
+
+
+class BackupPreviewResponse(BaseModel):
+    """What a restore would do, shown before the user confirms."""
+
+    format: str
+    format_version: int
+    app_version: str
+    exported_at: datetime
+    backup: BackupCounts
+    current: BackupCounts
+    base_currency: str | None = None
+    missing_commodities: list[str] = Field(default_factory=list)
+
+
+class RestoreIssue(BaseModel):
+    index: int
+    reason: str
+
+
+class BackupRestoreResult(BaseModel):
+    created_entries: int
+    created_locations: int
+    created_budgets: int
+    created_prices: int
+    failed: list[RestoreIssue]
