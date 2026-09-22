@@ -24,6 +24,7 @@ from pocketbase.errors import ClientResponseError
 from app.models.domain import (
     Budget,
     Commodity,
+    CommodityCandidate,
     CommodityKind,
     HoldingsReport,
     LedgerMovement,
@@ -41,6 +42,10 @@ from app.models.schemas import (
     BudgetCreate,
     BudgetRead,
     BudgetUpdate,
+    CommodityCandidateRead,
+    CommodityCreate,
+    CommodityOverviewRead,
+    CommodityPriceRefreshRead,
     CommodityRead,
     CsvRowIssue,
     EntryCreate,
@@ -64,6 +69,7 @@ from app.models.schemas import (
     format_price,
     format_quantity,
 )
+from app.services import prices as price_feeds
 from app.services.backup import (
     APP_VERSION,
     BackupBudget,
@@ -213,24 +219,30 @@ class LedgerService:
 
     @staticmethod
     def _commodity_read(record: Any) -> CommodityRead:
+        source = _field(record, "source")
         return CommodityRead(
             id=_field(record, "id"),
             symbol=_field(record, "symbol"),
             name=_field(record, "name"),
             kind=CommodityKind(_field(record, "kind")),
             precision=int(_field(record, "precision", 2)),
+            source=PriceSource(source) if source else None,
+            ref=_field(record, "ref") or None,
             created=_as_datetime(_field(record, "created")),
             updated=_as_datetime(_field(record, "updated")),
         )
 
     @staticmethod
     def _commodity_domain(record: Any) -> Commodity:
+        source = _field(record, "source")
         return Commodity(
             id=_field(record, "id"),
             symbol=_field(record, "symbol"),
             name=_field(record, "name"),
             kind=CommodityKind(_field(record, "kind")),
             precision=int(_field(record, "precision", 2)),
+            source=PriceSource(source) if source else None,
+            ref=_field(record, "ref") or None,
         )
 
     @staticmethod
@@ -339,15 +351,6 @@ class LedgerService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found")
         return record
 
-    def _fetch_global_collection(self, collection: str, order: str = "symbol") -> list[Any]:
-        """Fetch a user-independent collection (e.g. the commodity catalogue)."""
-        try:
-            return list(
-                self.client.collection(collection).get_full_list(query_params={"order": order})
-            )
-        except ClientResponseError as exc:
-            raise self._translate_error(exc) from exc
-
     @staticmethod
     def _translate_error(exc: ClientResponseError) -> HTTPException:
         if exc.status == 404:
@@ -359,19 +362,115 @@ class LedgerService:
         return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"PocketBase error: {exc}")
 
     # ------------------------------------------------------------------ #
-    # Commodities (global catalogue)
+    # Commodities (per-user; discovery is live, nothing global is stored)
     # ------------------------------------------------------------------ #
-    def list_commodities(self) -> list[CommodityRead]:
-        return [self._commodity_read(record) for record in self._fetch_global_collection(COMMODITIES_COLLECTION)]
+    def _commodity_records(self) -> list[Any]:
+        """The account's commodity records (fetched once per request)."""
+        return self._memoized(
+            "commodity_records",
+            lambda: self._fetch_collection(COMMODITIES_COLLECTION, "symbol"),
+        )
 
     def load_commodities(self) -> list[Commodity]:
+        """The account's commodities as domain objects."""
         return self._memoized(
             "commodities",
-            lambda: [
-                self._commodity_domain(record)
-                for record in self._fetch_global_collection(COMMODITIES_COLLECTION)
-            ],
+            lambda: [self._commodity_domain(record) for record in self._commodity_records()],
         )
+
+    def list_commodities(self) -> list[CommodityRead]:
+        """The account's commodities (what the ledger pickers show)."""
+        return [self._commodity_read(record) for record in self._commodity_records()]
+
+    def add_commodity(self, payload: CommodityCreate) -> CommodityRead:
+        """Add a source-discovered commodity to the account.
+
+        Idempotent by symbol: re-adding an existing symbol returns the stored
+        row rather than creating a duplicate.
+        """
+        symbol = payload.symbol.strip().upper()
+        existing = next(
+            (
+                record
+                for record in self._commodity_records()
+                if str(_field(record, "symbol", "")).upper() == symbol
+            ),
+            None,
+        )
+        if existing is not None:
+            return self._commodity_read(existing)
+        data = {
+            "user": self.user_id,
+            "symbol": symbol,
+            "name": payload.name.strip(),
+            "kind": payload.kind.value,
+            "precision": payload.precision,
+            "source": payload.source.value if payload.source else "",
+            "ref": (payload.ref or "").strip(),
+        }
+        try:
+            record = self.client.collection(COMMODITIES_COLLECTION).create(data)
+        except ClientResponseError as exc:
+            raise self._translate_error(exc) from exc
+        self._invalidate()
+        return self._commodity_read(record)
+
+    def discover_commodities(self, source: PriceSource, query: str) -> list[CommodityCandidateRead]:
+        """Search a source's live catalogue (nothing is stored until added)."""
+        with price_feeds.default_client() as client:
+            candidates: list[CommodityCandidate] = price_feeds.discover_commodities(
+                client, source, query
+            )
+        return [
+            CommodityCandidateRead(
+                symbol=item.symbol,
+                name=item.name,
+                kind=item.kind,
+                precision=item.precision,
+                source=item.source,
+                ref=item.ref,
+            )
+            for item in candidates
+        ]
+
+    def _any_matching(self, collection: str, filter_expr: str) -> bool:
+        """Whether any of the user's records in ``collection`` match a filter."""
+        try:
+            records = self.client.collection(collection).get_full_list(
+                query_params={"filter": f'({filter_expr}) && user = "{self.user_id}"'}
+            )
+        except ClientResponseError as exc:
+            raise self._translate_error(exc) from exc
+        return bool(records)
+
+    def _commodity_referenced(self, commodity_id: str) -> str | None:
+        """The reason a commodity cannot be removed, or ``None`` when it can."""
+        if commodity_id == self._base_commodity_id():
+            return "it is your base currency"
+        if self._any_matching(JOURNAL_COLLECTION, f'commodity = "{commodity_id}"'):
+            return "it is used by existing entries"
+        if self._any_matching(PRICES_COLLECTION, f'commodity = "{commodity_id}"'):
+            return "it has stored prices"
+        return None
+
+    def remove_commodity(self, commodity_id: str) -> None:
+        """Remove a commodity from the account.
+
+        Refused while the commodity is the base or is referenced by entries or
+        prices, so removing it can never orphan existing data.
+        """
+        record = self._fetch_one(COMMODITIES_COLLECTION, commodity_id)
+        reason = self._commodity_referenced(commodity_id)
+        if reason is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Cannot remove this commodity: {reason}",
+            )
+        try:
+            self.client.collection(COMMODITIES_COLLECTION).delete(_field(record, "id"))
+        except ClientResponseError as exc:
+            raise self._translate_error(exc) from exc
+        self._invalidate()
 
     # ------------------------------------------------------------------ #
     # Prices
@@ -523,9 +622,83 @@ class LedgerService:
                     date=resolved.date,
                     price=format_price(resolved.price),
                     source=resolved.source,
+                    as_of=resolved.as_of,
                 )
             )
         return results
+
+    def commodities_overview(self) -> list[CommodityOverviewRead]:
+        """The account's commodities with their last-known price in the base.
+
+        A pure read: it never calls a feed. Commodities with no stored price
+        come back with ``price=None``.
+        """
+        latest = {item.commodity: item for item in self.latest_prices()}
+        rows: list[CommodityOverviewRead] = []
+        for commodity in self.load_commodities():
+            price = latest.get(commodity.id)
+            rows.append(
+                CommodityOverviewRead(
+                    id=commodity.id,
+                    symbol=commodity.symbol,
+                    name=commodity.name,
+                    kind=commodity.kind,
+                    precision=commodity.precision,
+                    source=commodity.source,
+                    ref=commodity.ref,
+                    price=price.price if price else None,
+                    price_source=price.source if price else None,
+                    as_of=price.as_of if price else None,
+                )
+            )
+        return rows
+
+    def refresh_commodity_price(self, commodity_id: str) -> CommodityPriceRefreshRead:
+        """Fetch one commodity's current price from its feed and store it.
+
+        Deliberately per-commodity and best-effort: only the requested symbol
+        is persisted. Feed failures are reported rather than raised so the
+        caller can show the connection result.
+        """
+        commodities = self.load_commodities()
+        commodity = next((item for item in commodities if item.id == commodity_id), None)
+        if commodity is None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown commodity")
+        if commodity.kind not in (
+            CommodityKind.CURRENCY,
+            CommodityKind.CRYPTO,
+            CommodityKind.STOCK,
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"No price feed is available for {commodity.kind.value} commodities",
+            )
+
+        base_symbol = self.get_base_currency()
+        as_of = datetime.now(UTC)
+        with price_feeds.default_client() as client:
+            batch = price_feeds.build_quotes(
+                commodities, base_symbol, {commodity.symbol}, client, as_of
+            )
+
+        updated = False
+        for quote in batch.quotes:
+            if self.upsert_price(quote.commodity_id, quote.date, quote.price, quote.source, quote.as_of):
+                updated = True
+
+        row = next(
+            (item for item in self.commodities_overview() if item.id == commodity_id), None
+        )
+        assert row is not None  # commodities_overview covers the same catalogue
+        if updated:
+            # A price was stored, so provider fallbacks (e.g. Yahoo → Nasdaq)
+            # are not failures worth surfacing.
+            errors: list[str] = []
+        else:
+            errors = list(batch.errors) or [
+                f"No price feed returned a value for {commodity.symbol}"
+            ]
+        return CommodityPriceRefreshRead(updated=updated, commodity=row, errors=errors)
 
     # ------------------------------------------------------------------ #
     # Locations
@@ -1607,25 +1780,12 @@ class LedgerService:
             raise self._translate_error(exc) from exc
         self._invalidate()
 
-    def _commodity_symbol_index(self) -> dict[str, Commodity]:
-        return {commodity.symbol.upper(): commodity for commodity in self.load_commodities()}
-
-    @staticmethod
-    def _missing_commodities(bundle: BackupBundle, catalogue: dict[str, Any]) -> list[str]:
-        """Symbols the bundle needs that the global catalogue does not provide."""
-        referenced: set[str] = {item.symbol for item in bundle.commodities}
-        referenced.update(price.commodity for price in bundle.prices)
-        for entry in bundle.entries:
-            referenced.update(
-                posting.commodity for posting in entry.postings if posting.commodity
-            )
-        return sorted(symbol for symbol in referenced if symbol.upper() not in catalogue)
-
     @staticmethod
     def _backup_reference_issues(bundle: BackupBundle) -> list[str]:
-        """Postings that name a location or budget the bundle does not define."""
+        """Postings that name a location, budget or commodity the bundle omits."""
         location_names = {item.name for item in bundle.locations}
         budget_names = {item.name for item in bundle.budgets}
+        commodity_symbols = {item.symbol.upper() for item in bundle.commodities}
         issues: list[str] = []
         for index, entry in enumerate(bundle.entries, start=1):
             for posting in entry.postings:
@@ -1633,6 +1793,11 @@ class LedgerService:
                     issues.append(f"entry {index}: unknown location {posting.location!r}")
                 if posting.budget not in budget_names:
                     issues.append(f"entry {index}: unknown budget {posting.budget!r}")
+                if posting.commodity and posting.commodity.upper() not in commodity_symbols:
+                    issues.append(f"entry {index}: unknown commodity {posting.commodity!r}")
+        for price in bundle.prices:
+            if price.commodity.upper() not in commodity_symbols:
+                issues.append(f"price: unknown commodity {price.commodity!r}")
         return issues
 
     def _parse_backup(self, content: bytes) -> BackupBundle:
@@ -1718,7 +1883,12 @@ class LedgerService:
             ],
             commodities=[
                 BackupCommodity(
-                    symbol=item.symbol, name=item.name, kind=item.kind, precision=item.precision
+                    symbol=item.symbol,
+                    name=item.name,
+                    kind=item.kind,
+                    precision=item.precision,
+                    source=item.source,
+                    ref=item.ref,
                 )
                 for item in commodities
             ],
@@ -1737,7 +1907,6 @@ class LedgerService:
     def restore_preview(self, content: bytes) -> BackupPreviewResponse:
         """Summarise what a restore would replace, without changing anything."""
         bundle = self._parse_backup(content)
-        catalogue = self._commodity_symbol_index()
         return BackupPreviewResponse(
             format=bundle.format,
             format_version=bundle.format_version,
@@ -1754,11 +1923,11 @@ class LedgerService:
                 entries=len(self._all_entry_lines()[0]),
                 locations=len(self.load_locations()),
                 budgets=len(self.load_budgets()),
-                commodities=len(catalogue),
+                commodities=len(self.load_commodities()),
                 prices=len(self.load_prices()),
             ),
             base_currency=bundle.profile.base_currency,
-            missing_commodities=self._missing_commodities(bundle, catalogue),
+            missing_commodities=[],
         )
 
     def _delete_records(
@@ -1774,7 +1943,7 @@ class LedgerService:
     @staticmethod
     def _profile_restore_data(
         bundle: BackupBundle,
-        catalogue: dict[str, Commodity],
+        commodity_ids: dict[str, str],
         location_ids: dict[str, str],
         budget_ids: dict[str, str],
     ) -> dict[str, Any]:
@@ -1783,9 +1952,9 @@ class LedgerService:
         if profile.base_currency:
             symbol = profile.base_currency.strip().upper()
             data["base_currency"] = symbol
-            match = catalogue.get(symbol)
+            match = commodity_ids.get(symbol)
             if match is not None:
-                data["base_commodity"] = match.id
+                data["base_commodity"] = match
         if profile.reconcile_location is not None:
             data["reconcile_location"] = location_ids.get(profile.reconcile_location) or None
         if profile.reconcile_budget is not None:
@@ -1799,20 +1968,12 @@ class LedgerService:
     ) -> BackupRestoreResult:
         """Replace the account with the bundle's exact contents.
 
-        Destructive by design: the user's entries, prices, locations and budgets
-        are removed and rebuilt from the backup. Global commodities are shared,
-        so they are matched by symbol (never deleted); a symbol the catalogue
-        does not know aborts the restore before anything is touched.
+        Destructive by design: the user's entries, prices, locations, budgets and
+        commodities are removed and rebuilt from the backup. Commodities are
+        per-user data, so they travel with the bundle and are recreated rather
+        than matched against a shared catalogue.
         """
         bundle = self._parse_backup(content)
-        catalogue = self._commodity_symbol_index()
-
-        missing = self._missing_commodities(bundle, catalogue)
-        if missing:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="These commodities are not in the catalogue: " + ", ".join(missing),
-            )
         issues = self._backup_reference_issues(bundle)
         if issues:
             detail = "; ".join(issues[:5])
@@ -1828,6 +1989,7 @@ class LedgerService:
         prices = self._fetch_collection(PRICES_COLLECTION)
         locations = self._fetch_collection(LOCATIONS_COLLECTION)
         budgets = self._fetch_collection(BUDGETS_COLLECTION)
+        commodities = self._fetch_collection(COMMODITIES_COLLECTION, "symbol")
 
         total = (
             len(journal)
@@ -1835,6 +1997,8 @@ class LedgerService:
             + len(prices)
             + len(locations)
             + len(budgets)
+            + len(commodities)
+            + len(bundle.commodities)
             + len(bundle.locations)
             + len(bundle.budgets)
             + len(bundle.entries)
@@ -1851,9 +2015,14 @@ class LedgerService:
         if on_progress is not None:
             on_progress(0, total)
 
-        # Drop the saved reconciliation refs before their nodes disappear.
+        # Drop the saved reconciliation/base refs before their nodes disappear.
         self._update_user_fields(
-            {"reconcile_location": None, "reconcile_budget": None, "reconcile_date": ""}
+            {
+                "reconcile_location": None,
+                "reconcile_budget": None,
+                "reconcile_date": "",
+                "base_commodity": None,
+            }
         )
         self._delete_records(JOURNAL_COLLECTION, journal, tick)
         self._delete_records(ENTRIES_COLLECTION, entries, tick)
@@ -1870,6 +2039,23 @@ class LedgerService:
                 except ClientResponseError as exc:
                     raise self._translate_error(exc) from exc
         self._delete_records(BUDGETS_COLLECTION, budgets, tick)
+        self._delete_records(COMMODITIES_COLLECTION, commodities, tick)
+
+        commodity_ids: dict[str, str] = {}
+        for item in bundle.commodities:
+            record = self.client.collection(COMMODITIES_COLLECTION).create(
+                {
+                    "user": self.user_id,
+                    "symbol": item.symbol.upper(),
+                    "name": item.name,
+                    "kind": item.kind.value,
+                    "precision": item.precision,
+                    "source": item.source.value if item.source else "",
+                    "ref": item.ref or "",
+                }
+            )
+            commodity_ids[item.symbol.upper()] = _field(record, "id")
+            tick()
 
         location_ids: dict[str, str] = {}
         for item in bundle.locations:
@@ -1910,7 +2096,7 @@ class LedgerService:
                 entry_id = _field(entry, "id")
                 for posting in sorted(item.postings, key=lambda line: line.sequence):
                     commodity_id = (
-                        catalogue[posting.commodity.upper()].id if posting.commodity else None
+                        commodity_ids.get(posting.commodity.upper()) if posting.commodity else None
                     )
                     self.client.collection(JOURNAL_COLLECTION).create(
                         {
@@ -1928,7 +2114,9 @@ class LedgerService:
             tick()
 
         for item in bundle.prices:
-            commodity_id = catalogue[item.commodity.upper()].id
+            commodity_id = commodity_ids.get(item.commodity.upper())
+            if commodity_id is None:
+                continue
             self.client.collection(PRICES_COLLECTION).create(
                 {
                     "user": self.user_id,
@@ -1941,8 +2129,9 @@ class LedgerService:
             )
             tick()
 
+        # Rebuild the account's commodities from the bundle (source travels too).
         self._update_user_fields(
-            self._profile_restore_data(bundle, catalogue, location_ids, budget_ids)
+            self._profile_restore_data(bundle, commodity_ids, location_ids, budget_ids)
         )
         self._invalidate()
 

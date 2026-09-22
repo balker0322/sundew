@@ -11,8 +11,8 @@ from app.models.domain import LocationType
 from app.models.schemas import BudgetCreate, EntryCreate, LocationCreate
 from app.services import backup as backup_io
 from app.services.backup import (
+    BackupBudget,
     BackupBundle,
-    BackupCommodity,
     BackupEntry,
     BackupLocation,
     BackupPosting,
@@ -27,8 +27,8 @@ def _service(pb) -> LedgerService:
 
 
 def _catalogue(pb) -> None:
-    pb.seed("commodities", id="com-usd", symbol="USD", name="US Dollar", kind="currency", precision=2)
-    pb.seed("commodities", id="com-php", symbol="PHP", name="Peso", kind="currency", precision=2)
+    pb.seed("commodities", id="com-usd", user=USER_ID, symbol="USD", name="US Dollar", kind="currency", precision=2, source="open_er_api", ref="USD")
+    pb.seed("commodities", id="com-php", user=USER_ID, symbol="PHP", name="Peso", kind="currency", precision=2, source="open_er_api", ref="PHP")
 
 
 def _user(pb, **fields) -> None:
@@ -176,15 +176,23 @@ def test_restore_remaps_reconciliation_settings_by_name(pb) -> None:
     assert when.date().isoformat() == "2026-02-01"
 
 
-def test_restore_aborts_on_missing_commodity(pb) -> None:
+def test_restore_aborts_on_undefined_commodity_reference(pb) -> None:
     _catalogue(pb)
     _user(pb)
     service = _service(pb)
     bundle = BackupBundle(
         exported_at=datetime(2026, 1, 1, tzinfo=UTC),
-        commodities=[BackupCommodity(symbol="ZZZ", name="Zeta", kind="currency", precision=2)],
+        commodities=[],
         locations=[BackupLocation(name="Checking", type=LocationType.INTERNAL)],
-        budgets=[],
+        budgets=[BackupBudget(name="Available")],
+        entries=[
+            BackupEntry(
+                date=datetime(2026, 1, 1, tzinfo=UTC),
+                postings=[
+                    BackupPosting(location="Checking", budget="Available", commodity="ZZZ", qty="1")
+                ],
+            )
+        ],
     )
     with pytest.raises(HTTPException) as exc_info:
         service.restore_backup(backup_io.encode(bundle))
@@ -216,7 +224,7 @@ def test_restore_aborts_on_unknown_ledger_node(pb) -> None:
     assert "Ghost" in str(exc_info.value.detail)
 
 
-def test_restore_preview_reports_counts_and_missing_commodities(pb) -> None:
+def test_restore_preview_reports_counts(pb) -> None:
     _catalogue(pb)
     _user(pb)
     service = _service(pb)
@@ -226,14 +234,10 @@ def test_restore_preview_reports_counts_and_missing_commodities(pb) -> None:
     preview = service.restore_preview(bundle)
     assert preview.backup.entries == 2
     assert preview.backup.locations == 4
+    assert preview.backup.commodities == 2
     assert preview.current.entries == 2
+    assert preview.current.commodities == 2
     assert preview.missing_commodities == []
-
-    tail = BackupBundle(
-        exported_at=datetime(2026, 1, 1, tzinfo=UTC),
-        commodities=[BackupCommodity(symbol="ZZZ", name="Zeta", kind="currency", precision=2)],
-    )
-    assert service.restore_preview(backup_io.encode(tail)).missing_commodities == ["ZZZ"]
 
 
 def test_backup_export_and_restore_through_api(api_client, pb) -> None:

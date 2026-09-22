@@ -1,19 +1,14 @@
-"""Endpoints for price ingestion, manual overrides and latest-price lookup."""
-from __future__ import annotations
+"""Endpoints for stored prices and manual overrides.
 
-from datetime import UTC, datetime
+Feed refresh is per-commodity and lives on ``/commodities/{id}/refresh``; this
+router only reads and writes what has already been stored.
+"""
+from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
 
 from app.core.pb_client import AuthenticatedUser, resolve_current_user
-from app.models.schemas import (
-    LatestPriceRead,
-    ManualPriceSet,
-    PriceRead,
-    PriceRefreshRequest,
-    PriceRefreshResult,
-)
-from app.services import prices as price_feeds
+from app.models.schemas import LatestPriceRead, ManualPriceSet, PriceRead
 from app.services.pb_service import LedgerService
 
 router = APIRouter(prefix="/prices", tags=["prices"])
@@ -41,28 +36,3 @@ def set_manual_price(
     payload: ManualPriceSet, service: LedgerService = Depends(_service)
 ) -> PriceRead:
     return service.set_manual_price(payload.commodity, payload.date, payload.price)
-
-
-@router.post("/refresh", response_model=PriceRefreshResult, summary="Refresh prices from feeds")
-def refresh_prices(
-    payload: PriceRefreshRequest | None = None,
-    service: LedgerService = Depends(_service),
-) -> PriceRefreshResult:
-    commodities = service.load_commodities()
-    base_currency = service.get_base_currency()
-    symbols = set(payload.symbols) if payload and payload.symbols else None
-    as_of = datetime.now(UTC)
-    with price_feeds.default_client() as client:
-        batch = price_feeds.build_quotes(commodities, base_currency, symbols, client, as_of)
-    updated = 0
-    for quote in batch.quotes:
-        if service.upsert_price(quote.commodity_id, quote.date, quote.price, quote.source, quote.as_of):
-            updated += 1
-    skipped = batch.skipped + (len(batch.quotes) - updated)
-    return PriceRefreshResult(
-        base_currency=base_currency,
-        as_of=as_of,
-        updated=updated,
-        skipped=skipped,
-        errors=batch.errors,
-    )

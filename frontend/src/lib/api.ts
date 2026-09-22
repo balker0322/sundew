@@ -9,6 +9,10 @@ import type {
   BudgetPayload,
   BudgetRecord,
   CashFlowSeries,
+  CommodityCandidate,
+  CommodityCreatePayload,
+  CommodityOverview,
+  CommodityPriceRefresh,
   CommodityRecord,
   Holdings,
   ImportPreview,
@@ -20,7 +24,7 @@ import type {
   LocationType,
   NetWorthSeries,
   PasswordChangePayload,
-  PriceRefreshResult,
+  PriceSource,
   ProfilePayload,
   SlotAdjustPayload,
   SlotAdjustResult,
@@ -222,13 +226,26 @@ export const api = {
   listCommodities(): Promise<CommodityRecord[]> {
     return request("/commodities");
   },
+  commoditiesOverview(): Promise<CommodityOverview[]> {
+    return request("/commodities/overview");
+  },
+  searchCommodities(source: PriceSource, query: string): Promise<CommodityCandidate[]> {
+    const params = new URLSearchParams({ source, q: query });
+    return request(`/commodities/search?${params.toString()}`);
+  },
+  addCommodity(payload: CommodityCreatePayload): Promise<CommodityRecord> {
+    return request("/commodities", json("POST", payload));
+  },
+  removeCommodity(id: string): Promise<void> {
+    return request(`/commodities/${id}`, { method: "DELETE" });
+  },
+  refreshCommodityPrice(id: string): Promise<CommodityPriceRefresh> {
+    return request(`/commodities/${id}/refresh`, { method: "POST" });
+  },
 
   // ---- Prices --------------------------------------------------------------
   latestPrices(): Promise<LatestPrice[]> {
     return request("/prices/latest");
-  },
-  refreshPrices(symbols?: string[]): Promise<PriceRefreshResult> {
-    return request("/prices/refresh", json("POST", symbols ? { symbols } : {}));
   },
 
   // ---- Trades --------------------------------------------------------------

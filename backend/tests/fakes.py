@@ -26,12 +26,11 @@ def pb_error(status: int, message: str = "boom") -> ClientResponseError:
     return ClientResponseError(url="http://fake-pocketbase", status=status, data={"message": message})
 
 
-def _owner_of(filter_expression: str | None) -> str | None:
-    """Extract the ``user = "<id>"`` owner from a PocketBase filter string."""
+def _equalities(filter_expression: str | None) -> list[tuple[str, str]]:
+    """Extract the ``field = "value"`` equalities from a PocketBase filter."""
     if not filter_expression:
-        return None
-    match = re.search(r'user\s*=\s*"([^"]+)"', filter_expression)
-    return match.group(1) if match else None
+        return []
+    return re.findall(r'(\w+)\s*=\s*"([^"]*)"', filter_expression)
 
 
 class FakePBCollection:
@@ -50,9 +49,8 @@ class FakePBCollection:
     def _scoped(self, query_params: dict[str, Any] | None) -> list[dict[str, Any]]:
         records = list(self.store)
         params = query_params or {}
-        owner = _owner_of(params.get("filter"))
-        if owner is not None:
-            records = [record for record in records if record.get("user") == owner]
+        for field, value in _equalities(params.get("filter")):
+            records = [record for record in records if str(record.get(field) or "") == value]
         order_expression = params.get("order")
         if order_expression:
             field = order_expression.strip().lstrip("-")

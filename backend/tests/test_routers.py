@@ -54,60 +54,207 @@ def test_me_requires_token(unauth_client: TestClient) -> None:
 # --------------------------------------------------------------------------- #
 # Commodities
 # --------------------------------------------------------------------------- #
-def test_commodities_catalogue_is_listed(api_client: TestClient, pb) -> None:
-    pb.seed("commodities", id="com-usd", symbol="USD", name="US Dollar", kind="currency", precision=2)
-    pb.seed("commodities", id="com-btc", symbol="BTC", name="Bitcoin", kind="crypto", precision=8)
+def test_account_commodities_are_listed(api_client: TestClient, pb) -> None:
+    pb.seed("commodities", id="com-usd", user=USER_ID, symbol="USD", name="US Dollar", kind="currency", precision=2, source="open_er_api", ref="USD")
+    pb.seed("commodities", id="com-btc", user=USER_ID, symbol="BTC", name="Bitcoin", kind="crypto", precision=8, source="coingecko", ref="bitcoin")
+    # Another user's commodity must never surface.
+    pb.seed("commodities", id="com-foreign", user=OTHER_USER_ID, symbol="ETH", name="Ether", kind="crypto", precision=8)
 
     response = api_client.get("/api/v1/commodities")
     assert response.status_code == 200
     body = response.json()
     assert [entry["symbol"] for entry in body] == ["BTC", "USD"]  # ordered by symbol
     assert body[0]["kind"] == "crypto"
-    assert body[0]["precision"] == 8
+    assert body[0]["source"] == "coingecko"
+    assert body[0]["ref"] == "bitcoin"
     assert body[1]["name"] == "US Dollar"
 
 
-def test_commodities_catalogue_is_empty_by_default(api_client: TestClient) -> None:
+def test_account_commodities_is_empty_by_default(api_client: TestClient) -> None:
     assert api_client.get("/api/v1/commodities").json() == []
+
+
+def test_commodity_search_delegates_to_the_source(
+    api_client: TestClient, pb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import nullcontext
+
+    from app.models.domain import CommodityCandidate, CommodityKind
+    from app.services import prices as price_feeds
+
+    monkeypatch.setattr(price_feeds, "default_client", lambda: nullcontext(object()))
+    monkeypatch.setattr(
+        price_feeds,
+        "discover_commodities",
+        lambda _client, _source, _query: [
+            CommodityCandidate(
+                symbol="BTC",
+                name="Bitcoin",
+                kind=CommodityKind.CRYPTO,
+                precision=8,
+                source=PriceSource.COINGECKO,
+                ref="bitcoin",
+            )
+        ],
+    )
+
+    response = api_client.get("/api/v1/commodities/search", params={"source": "coingecko", "q": "btc"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body == [
+        {
+            "symbol": "BTC",
+            "name": "Bitcoin",
+            "kind": "crypto",
+            "precision": 8,
+            "source": "coingecko",
+            "ref": "bitcoin",
+        }
+    ]
+
+
+def test_add_and_remove_a_commodity(api_client: TestClient, pb) -> None:
+    created = api_client.post(
+        "/api/v1/commodities",
+        json={
+            "symbol": "btc",
+            "name": "Bitcoin",
+            "kind": "crypto",
+            "precision": 8,
+            "source": "coingecko",
+            "ref": "bitcoin",
+        },
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["symbol"] == "BTC"  # normalised
+    assert body["source"] == "coingecko"
+    assert body["ref"] == "bitcoin"
+
+    # Adding the same symbol again is idempotent.
+    again = api_client.post(
+        "/api/v1/commodities",
+        json={"symbol": "BTC", "name": "Bitcoin", "kind": "crypto", "precision": 8},
+    )
+    assert again.status_code == 201
+    assert again.json()["id"] == body["id"]
+    assert len(api_client.get("/api/v1/commodities").json()) == 1
+
+    removed = api_client.delete(f"/api/v1/commodities/{body['id']}")
+    assert removed.status_code == 204
+    assert api_client.get("/api/v1/commodities").json() == []
+
+
+def test_remove_commodity_is_blocked_while_in_use(api_client: TestClient, pb) -> None:
+    pb.seed("commodities", id="c-usd", user=USER_ID, symbol="USD", name="US Dollar", kind="currency", precision=2)
+    pb.seed("commodities", id="c-btc", user=USER_ID, symbol="BTC", name="Bitcoin", kind="crypto", precision=8)
+    pb.seed("users", id=USER_ID, email="owner@example.com", base_commodity="c-usd")
+    pb.seed("prices", id="p-1", user=USER_ID, commodity="c-btc", date="2026-01-01 00:00:00.000Z", price="60000", source="manual", as_of="2026-01-01 00:00:00.000Z")
+
+    # The base currency can never be removed.
+    assert api_client.delete("/api/v1/commodities/c-usd").status_code == 400
+    # A commodity with stored prices is protected too.
+    blocked = api_client.delete("/api/v1/commodities/c-btc")
+    assert blocked.status_code == 400
+    assert "prices" in blocked.json()["detail"]
 
 
 # --------------------------------------------------------------------------- #
 # Prices
 # --------------------------------------------------------------------------- #
 def _seed_price_catalogue(pb) -> None:
-    pb.seed("commodities", id="c-usd", symbol="USD", name="US Dollar", kind="currency", precision=2)
-    pb.seed("commodities", id="c-php", symbol="PHP", name="Philippine Peso", kind="currency", precision=2)
-    pb.seed("users", id=USER_ID, email="owner@example.com", base_currency="PHP")
+    pb.seed("commodities", id="c-usd", user=USER_ID, symbol="USD", name="US Dollar", kind="currency", precision=2, source="open_er_api", ref="USD")
+    pb.seed("commodities", id="c-php", user=USER_ID, symbol="PHP", name="Philippine Peso", kind="currency", precision=2, source="open_er_api", ref="PHP")
+    pb.seed("users", id=USER_ID, email="owner@example.com", base_currency="PHP", base_commodity="c-php")
 
 
 def _fake_fx(_client: object) -> dict[str, Decimal]:
     return {"PHP": Decimal(56)}
 
 
-def test_prices_refresh_stores_quotes(api_client: TestClient, pb, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_commodity_price_refresh_stores_a_single_quote(
+    api_client: TestClient, pb, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _seed_price_catalogue(pb)
     monkeypatch.setattr(
         price_feeds, "FX_PROVIDERS", (("open_er_api", _fake_fx, PriceSource.OPEN_ER_API),)
     )
 
-    response = api_client.post("/api/v1/prices/refresh", json={})
+    response = api_client.post("/api/v1/commodities/c-usd/refresh")
     assert response.status_code == 200
     body = response.json()
-    assert body["base_currency"] == "PHP"
-    assert body["updated"] == 1  # USD priced in PHP
-    assert body["skipped"] == 1  # the base itself
+    assert body["updated"] is True
     assert body["errors"] == []
+    assert body["commodity"]["symbol"] == "USD"
+    assert body["commodity"]["price"] == "56"  # 1 USD priced in PHP
+    assert body["commodity"]["source"] == "open_er_api"  # the commodity's feed
+    assert body["commodity"]["price_source"] == "open_er_api"  # where the quote came from
+    assert body["commodity"]["as_of"] is not None
 
     listed = api_client.get("/api/v1/prices").json()
     assert len(listed) == 1
     assert listed[0]["symbol"] == "USD"
     assert listed[0]["price"] == "56"
 
-    latest = api_client.get("/api/v1/prices/latest").json()
-    assert [entry["symbol"] for entry in latest] == ["USD"]
+    # Only the requested commodity is stored, never the whole rate table.
+    assert all(entry["symbol"] == "USD" for entry in listed)
 
 
-def test_manual_price_overrides_feed(api_client: TestClient, pb, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_commodities_overview_reports_last_known_price(
+    api_client: TestClient, pb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_price_catalogue(pb)
+    monkeypatch.setattr(
+        price_feeds, "FX_PROVIDERS", (("open_er_api", _fake_fx, PriceSource.OPEN_ER_API),)
+    )
+
+    rows = api_client.get("/api/v1/commodities/overview").json()
+    assert [row["symbol"] for row in rows] == ["PHP", "USD"]
+    assert {row["symbol"]: row["price"] for row in rows} == {"PHP": None, "USD": None}
+
+    api_client.post("/api/v1/commodities/c-usd/refresh")
+
+    rows = api_client.get("/api/v1/commodities/overview").json()
+    by_symbol = {row["symbol"]: row for row in rows}
+    assert by_symbol["USD"]["price"] == "56"
+    assert by_symbol["USD"]["price_source"] == "open_er_api"
+    assert by_symbol["USD"]["source"] == "open_er_api"
+
+
+def test_commodity_price_refresh_rejects_a_feedless_kind(api_client: TestClient, pb) -> None:
+    pb.seed("commodities", id="c-gold", user=USER_ID, symbol="XAU", name="Gold", kind="other", precision=2)
+
+    response = api_client.post("/api/v1/commodities/c-gold/refresh")
+    assert response.status_code == 400
+    assert "other" in response.json()["detail"]
+
+
+def test_commodity_price_refresh_values_a_stock(
+    api_client: TestClient, pb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_price_catalogue(pb)
+    pb.seed("commodities", id="c-aapl", user=USER_ID, symbol="AAPL", name="Apple Inc.", kind="stock", precision=2, source="nasdaq", ref="AAPL")
+    monkeypatch.setattr(
+        price_feeds, "FX_PROVIDERS", (("open_er_api", _fake_fx, PriceSource.OPEN_ER_API),)
+    )
+    monkeypatch.setattr(
+        price_feeds,
+        "fetch_stock_usd_prices",
+        lambda _client, _symbols: ({"AAPL": (Decimal(200), PriceSource.YAHOO)}, []),
+    )
+
+    response = api_client.post("/api/v1/commodities/c-aapl/refresh")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["updated"] is True
+    assert body["commodity"]["source"] == "nasdaq"  # the commodity's declared feed
+    assert body["commodity"]["price_source"] == "yahoo"  # who actually answered
+    assert body["commodity"]["price"] == "11200"  # 200 USD in PHP at 56
+
+
+def test_manual_price_overrides_feed(
+    api_client: TestClient, pb, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _seed_price_catalogue(pb)
     monkeypatch.setattr(
         price_feeds, "FX_PROVIDERS", (("open_er_api", _fake_fx, PriceSource.OPEN_ER_API),)
@@ -122,8 +269,8 @@ def test_manual_price_overrides_feed(api_client: TestClient, pb, monkeypatch: py
     assert manual.json()["price"] == "60"
 
     # A feed refresh the same day must not clobber the manual value.
-    refresh = api_client.post("/api/v1/prices/refresh", json={}).json()
-    assert refresh["updated"] == 0
+    refresh = api_client.post("/api/v1/commodities/c-usd/refresh").json()
+    assert refresh["updated"] is False
 
     latest = {entry["symbol"]: entry for entry in api_client.get("/api/v1/prices/latest").json()}
     assert latest["USD"]["price"] == "60"

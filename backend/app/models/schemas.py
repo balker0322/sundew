@@ -182,8 +182,52 @@ class CommodityRead(BaseModel):
     name: str
     kind: CommodityKind
     precision: int
+    source: PriceSource | None = None
+    ref: str | None = None
     created: datetime
     updated: datetime
+
+
+class CommodityCreate(BaseModel):
+    """Add a commodity to the account, as discovered from a source."""
+
+    symbol: str = Field(min_length=1, max_length=32)
+    name: str = Field(min_length=1, max_length=120)
+    kind: CommodityKind
+    precision: int = 2
+    source: PriceSource | None = None
+    ref: str | None = Field(default=None, max_length=120)
+
+
+class CommodityCandidateRead(BaseModel):
+    """A commodity offered by a source's discovery API, before it is added."""
+
+    symbol: str
+    name: str
+    kind: CommodityKind
+    precision: int
+    source: PriceSource | None = None
+    ref: str | None = None
+
+
+class CommodityOverviewRead(BaseModel):
+    """An account commodity with its feed and last-known price in the base.
+
+    ``source`` is the commodity's feed. ``price``, ``price_source`` and
+    ``as_of`` describe the last stored price and stay ``None`` until one has
+    been fetched.
+    """
+
+    id: str
+    symbol: str
+    name: str
+    kind: CommodityKind
+    precision: int
+    source: PriceSource | None = None
+    ref: str | None = None
+    price: str | None = None
+    price_source: PriceSource | None = None
+    as_of: datetime | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -218,22 +262,6 @@ class ManualPriceSet(BaseModel):
         return value
 
 
-class PriceRefreshRequest(BaseModel):
-    """Optionally restrict a refresh to a set of commodity symbols."""
-
-    symbols: list[str] | None = None
-
-
-class PriceRefreshResult(BaseModel):
-    """Outcome of a feed refresh for the current user."""
-
-    base_currency: str
-    as_of: datetime
-    updated: int
-    skipped: int
-    errors: list[str]
-
-
 class LatestPriceRead(BaseModel):
     """The resolved price (latest at or before ``before``) for one commodity."""
 
@@ -242,6 +270,15 @@ class LatestPriceRead(BaseModel):
     date: datetime | None = None
     price: str | None = None
     source: PriceSource | None = None
+    as_of: datetime | None = None
+
+
+class CommodityPriceRefreshRead(BaseModel):
+    """Outcome of fetching one commodity's price from its feed."""
+
+    updated: bool
+    commodity: CommodityOverviewRead
+    errors: list[str] = Field(default_factory=list)
 
 
 # --------------------------------------------------------------------------- #

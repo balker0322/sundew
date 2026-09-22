@@ -64,6 +64,8 @@ class Commodity:
     name: str
     kind: CommodityKind
     precision: int
+    source: PriceSource | None = None
+    ref: str | None = None
 
 
 class PriceSource(str, Enum):
@@ -73,6 +75,24 @@ class PriceSource(str, Enum):
     FRANKFURTER = "frankfurter"
     OPEN_ER_API = "open_er_api"
     COINGECKO = "coingecko"
+    YAHOO = "yahoo"
+    NASDAQ = "nasdaq"
+
+
+@dataclass(frozen=True)
+class CommodityCandidate:
+    """A commodity offered by a source's discovery API, before it is added.
+
+    ``ref`` is the source's own identifier (a currency code, a CoinGecko coin
+    id, a ticker) and is what a later price fetch uses.
+    """
+
+    symbol: str
+    name: str
+    kind: CommodityKind
+    precision: int
+    source: PriceSource | None = None
+    ref: str | None = None
 
 
 @dataclass(frozen=True)

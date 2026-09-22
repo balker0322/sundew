@@ -85,9 +85,9 @@ def test_valued_networth_series_revalues_holdings_each_month() -> None:
 
 
 def _seed_env(pb) -> None:
-    pb.seed("commodities", id="c-usd", symbol="USD", name="US Dollar", kind="currency", precision=2)
-    pb.seed("commodities", id="c-php", symbol="PHP", name="Philippine Peso", kind="currency", precision=2)
-    pb.seed("commodities", id="c-btc", symbol="BTC", name="Bitcoin", kind="crypto", precision=8)
+    pb.seed("commodities", id="c-usd", user=USER_ID, symbol="USD", name="US Dollar", kind="currency", precision=2)
+    pb.seed("commodities", id="c-php", user=USER_ID, symbol="PHP", name="Philippine Peso", kind="currency", precision=2)
+    pb.seed("commodities", id="c-btc", user=USER_ID, symbol="BTC", name="Bitcoin", kind="crypto", precision=8)
     pb.seed("users", id=USER_ID, email="owner@example.com", base_currency="USD")
     pb.seed("locations", id="loc-cash", user=USER_ID, name="Cash", type="internal", liquid=True)
     pb.seed("locations", id="loc-expense", user=USER_ID, name="Expense", type="expense", liquid=False)

@@ -63,6 +63,69 @@ def _encode_pb_date(value: str) -> str:
     return f"{cleaned} 00:00:00.000Z" if cleaned else ""
 
 
+# Display names for the currencies we can provision without a network call.
+_CURRENCY_NAMES = {
+    "USD": "US Dollar",
+    "EUR": "Euro",
+    "GBP": "British Pound",
+    "JPY": "Japanese Yen",
+    "PHP": "Philippine Peso",
+    "AUD": "Australian Dollar",
+    "CAD": "Canadian Dollar",
+    "CHF": "Swiss Franc",
+    "CNY": "Chinese Renminbi Yuan",
+    "HKD": "Hong Kong Dollar",
+    "SGD": "Singapore Dollar",
+    "INR": "Indian Rupee",
+    "KRW": "South Korean Won",
+    "BRL": "Brazilian Real",
+    "MXN": "Mexican Peso",
+    "IDR": "Indonesian Rupiah",
+    "MYR": "Malaysian Ringgit",
+    "THB": "Thai Baht",
+    "VND": "Vietnamese Dong",
+    "AED": "UAE Dirham",
+}
+_ZERO_DECIMAL_CURRENCIES = frozenset({"JPY", "KRW", "VND"})
+
+
+def _commodity_stub(symbol: str) -> dict[str, Any]:
+    """Minimal currency commodity for a symbol (no network needed)."""
+    code = symbol.strip().upper() or "USD"
+    return {
+        "symbol": code,
+        "name": _CURRENCY_NAMES.get(code, code),
+        "kind": "currency",
+        "precision": 0 if code in _ZERO_DECIMAL_CURRENCIES else 2,
+        "source": "open_er_api",
+        "ref": code,
+    }
+
+
+def _ensure_base_commodity(client: Any, user_id: str, symbol: str) -> str | None:
+    """Return the id of the account's commodity for ``symbol``, creating it.
+
+    Needs no catalogue: a currency is cheap to provision from a static stub, and
+    any real source-specific commodity can be added later through discovery.
+    """
+    code = (symbol or "USD").strip().upper() or "USD"
+    try:
+        matches = client.collection("commodities").get_full_list(
+            query_params={"filter": f'user = "{user_id}" && symbol = "{code}"'}
+        )
+    except ClientResponseError:
+        matches = []
+    if matches:
+        return _value(matches[0], "id")
+    try:
+        record = client.collection("commodities").create(
+            {**_commodity_stub(code), "user": user_id}
+        )
+    except ClientResponseError:
+        return None
+    return _value(record, "id")
+
+
 def _to_auth_user(record: Any) -> AuthUserRead:
     """Map a PocketBase users record onto the public auth schema."""
     return AuthUserRead(
@@ -132,6 +195,11 @@ def register(payload: RegistrationRequest) -> AuthTokensResponse:
             }
         )
         auth = client.collection("users").auth_with_password(str(payload.email), payload.password)
+        user_id = _value(auth.record, "id")
+        base_id = _ensure_base_commodity(client, user_id, "USD")
+        if base_id:
+            client.collection("users").update(user_id, {"base_commodity": base_id})
+            auth = client.collection("users").auth_refresh()
     except ClientResponseError as exc:
         _raise_registration_error(exc)
 
@@ -172,16 +240,12 @@ def update_profile(
     if payload.username is not None:
         data["username"] = payload.username
     if payload.base_currency is not None:
-        data["base_currency"] = payload.base_currency
-        # Keep the explicit commodity relation in sync with the symbol.
-        try:
-            matches = user.client.collection("commodities").get_full_list(
-                query_params={"filter": f'symbol = "{payload.base_currency}"'}
-            )
-        except ClientResponseError:
-            matches = []
-        if matches:
-            data["base_commodity"] = _value(matches[0], "id")
+        symbol = payload.base_currency.strip().upper()
+        data["base_currency"] = symbol
+        # Ensure the account owns this currency and point base_commodity at it.
+        base_id = _ensure_base_commodity(user.client, user.user_id, symbol)
+        if base_id:
+            data["base_commodity"] = base_id
     if payload.reconcile_location is not None:
         data["reconcile_location"] = payload.reconcile_location
     if payload.reconcile_budget is not None:

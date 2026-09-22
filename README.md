@@ -134,7 +134,8 @@ Settings → **Backup** exports a single portable file, `finance_backup_<date>.j
 - profile settings — base currency and the reconciliation parameters;
 - locations with their type and liquidity flag, and budgets with their
   hierarchy;
-- the commodity catalogue and every stored price;
+- your account's commodities (symbol, name, kind, precision, source and the
+  source's own id) and every stored price;
 - every entry with its ordered postings (location, budget, commodity, signed
   quantity), so movements, trades and reconciliation adjustments all round-trip.
 
@@ -142,10 +143,10 @@ The bundle uses **natural keys** (location/budget names, commodity symbols)
 rather than database ids, so it can be restored into any account on any
 instance. Restoring is **preview-first**: the dialog shows the bundle's counts
 against your current ones before you commit. It **replaces** the account's
-entries, prices, locations and budgets; the global commodity catalogue is
-shared, so commodities are matched by symbol and a symbol the catalogue does
-not know aborts the restore before anything is touched. Progress streams over
-server-sent events, so large restores stay responsive.
+entries, prices, locations, budgets and commodities — because commodities are
+per-user, the bundle carries them and they are recreated (never matched against
+a shared catalogue). Progress streams over server-sent events, so large
+restores stay responsive.
 
 ## Money Manager workbook import
 
@@ -232,6 +233,35 @@ construction, and a "Books balanced" indicator asserts it.
   to top-level budgets. Flows into or out of `system` locations are not
   income/expense.
 - The transaction form always lists system locations and every budget.
+
+## Commodities & price feeds
+
+Commodities are **per account**: there is no global catalogue. **Settings →
+Commodities** (`/settings/commodities`) lists the commodities your account uses,
+each with the source it was added from, its last-known price in your base
+currency and when it was observed. It is a feed check for now: its prices are
+not (yet) wired into holdings or any ledger summary.
+
+- **Add a commodity** by searching a source live — nothing is stored until you
+  pick one. Currencies come from open.er-api.com (named via frankfurter.dev),
+  crypto from CoinGecko (matched by coin, so `ref` disambiguates tickers), and
+  stocks from the Nasdaq symbol list. The chosen row records its `source`
+  (`open_er_api`, `coingecko`, `nasdaq`, …) and the source's own `ref`.
+- A commodity's price is fetched **from its own source** on demand; nothing is
+  fetched in bulk and only the requested commodity is stored.
+  `POST /commodities/{id}/refresh` returns the updated row plus any feed errors.
+- A currency, crypto or stock commodity is feedable; `other` commodities only
+  show a manually set price. Removing a commodity is refused while it is your
+  base currency or is referenced by entries or prices, so history is never
+  orphaned.
+- Feeds quote against a USD pivot, so `price_in_base(C) = usd_value(C) /
+  usd_value(base)`; stocks are quoted in USD and triangulated the same way as
+  crypto. Each fetch stores one row for today, keeping prior days.
+
+Existing ledgers are migrated with
+`backend/scripts/migrate_commodities_per_user.py`: it gives every account its
+own copies of the commodities its entries/prices already reference (run it with
+PocketBase stopped — see the script's docstring).
 
 ## Settings & personal access tokens
 

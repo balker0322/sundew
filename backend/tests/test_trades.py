@@ -10,8 +10,8 @@ from tests.fakes import USER_ID
 
 
 def _seed_env(pb) -> None:
-    pb.seed("commodities", id="c-usd", symbol="USD", name="US Dollar", kind="currency", precision=2)
-    pb.seed("commodities", id="c-nvda", symbol="NVDA", name="Nvidia", kind="stock", precision=6)
+    pb.seed("commodities", id="c-usd", user=USER_ID, symbol="USD", name="US Dollar", kind="currency", precision=2)
+    pb.seed("commodities", id="c-nvda", user=USER_ID, symbol="NVDA", name="Nvidia", kind="stock", precision=6)
     pb.seed("users", id=USER_ID, email="owner@example.com", base_currency="USD")
     pb.seed("locations", id="loc-salary", user=USER_ID, name="Salary", type="income", liquid=True)
     pb.seed("locations", id="loc-broker", user=USER_ID, name="Brokerage", type="internal", liquid=False)

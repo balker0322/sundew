@@ -40,12 +40,19 @@ const NAV = [
     { href: "/catalog", label: "Catalog", icon: "M4 5h6v6H4zM14 5h6v6h-6zM4 13h6v6H4zM14 13h6v6h-6z" },
   ]},
   { label: "Account", items: [
+    { href: "/settings/commodities", label: "Commodities", icon: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 4v8l6 3" },
     { href: "/settings", label: "Settings", icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12a7 7 0 0 0-.08-1l2.2-1.7-2-3.4-2.6 1a7 7 0 0 0-1.7-1L14.6 3h-4l-.3 2.9a7 7 0 0 0-1.7 1l-2.6-1-2 3.4L6.1 11a7 7 0 0 0 0 2l-2.2 1.7 2 3.4 2.6-1a7 7 0 0 0 1.7 1l.3 2.9h4l.3-2.9a7 7 0 0 0 1.7-1l2.6 1 2-3.4-2.2-1.7c.05-.3.08-.7.08-1z" },
   ]},
 ];
 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   const pathname = usePathname();
+  // Highlight only the most specific matching item, so a parent route such as
+  // /settings is not also marked active while on /settings/commodities.
+  const activeHref = NAV.flatMap((group) => group.items)
+    .map((item) => item.href)
+    .filter((href) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`)))
+    .sort((a, b) => b.length - a.length)[0];
   return (
     <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
       {NAV.map((group) => (
@@ -55,8 +62,7 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
           </p>
           <ul className="space-y-0.5">
             {group.items.map((item) => {
-              const active =
-                item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+              const active = item.href === activeHref;
               return (
                 <li key={item.href}>
                   <Link

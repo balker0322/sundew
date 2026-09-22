@@ -47,6 +47,8 @@ class BackupCommodity(BaseModel):
     name: str
     kind: CommodityKind
     precision: int = 2
+    source: PriceSource | None = None
+    ref: str | None = None
 
 
 class BackupPosting(BaseModel):

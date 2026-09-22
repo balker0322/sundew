@@ -32,13 +32,22 @@
     "name": "commodities",
     "type": "base",
     "schema": [
+      { "name": "user", "type": "relation", "required": false, "options": { "collectionId": "users", "maxSelect": 1 } },
       { "name": "symbol", "type": "text", "required": true },
       { "name": "name", "type": "text", "required": true },
       { "name": "kind", "type": "select", "required": true, "options": { "values": ["currency", "crypto", "stock", "other"], "maxSelect": 1 } },
+      { "name": "source", "type": "select", "required": false, "options": { "values": ["manual", "frankfurter", "open_er_api", "coingecko", "yahoo", "nasdaq"], "maxSelect": 1 } },
+      { "name": "ref", "type": "text", "required": false },
       { "name": "precision", "type": "number", "required": false }
     ],
-    "listRule": "@request.auth.id != \"\"",
-    "viewRule": "@request.auth.id != \"\""
+    "indexes": [
+      "CREATE UNIQUE INDEX idx_commodities_user_symbol ON commodities (user, symbol)"
+    ],
+    "listRule": "@request.auth.id != \"\" && user = @request.auth.id",
+    "viewRule": "@request.auth.id != \"\" && user = @request.auth.id",
+    "createRule": "@request.auth.id != \"\" && @request.body.user = @request.auth.id",
+    "updateRule": "@request.auth.id != \"\" && user = @request.auth.id",
+    "deleteRule": "@request.auth.id != \"\" && user = @request.auth.id"
   },
   {
     "name": "prices",
@@ -48,7 +57,7 @@
       { "name": "commodity", "type": "relation", "required": true, "options": { "collectionId": "commodities", "maxSelect": 1 } },
       { "name": "date", "type": "date", "required": true },
       { "name": "price", "type": "text", "required": true },
-      { "name": "source", "type": "select", "required": true, "options": { "values": ["manual", "frankfurter", "open_er_api", "coingecko"], "maxSelect": 1 } },
+      { "name": "source", "type": "select", "required": true, "options": { "values": ["manual", "frankfurter", "open_er_api", "coingecko", "yahoo", "nasdaq"], "maxSelect": 1 } },
       { "name": "as_of", "type": "date", "required": true }
     ],
     "indexes": [

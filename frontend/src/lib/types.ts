@@ -2,17 +2,39 @@ export type LocationType = "internal" | "income" | "expense" | "system";
 
 export type CommodityKind = "currency" | "crypto" | "stock" | "other";
 
+export type PriceSource = "manual" | "frankfurter" | "open_er_api" | "coingecko" | "yahoo" | "nasdaq";
+
 export interface CommodityRecord {
   id: string;
   symbol: string;
   name: string;
   kind: CommodityKind;
   precision: number;
+  source: PriceSource | null;
+  ref: string | null;
   created: string;
   updated: string;
 }
 
-export type PriceSource = "manual" | "frankfurter" | "open_er_api" | "coingecko";
+/** A commodity offered by a source's discovery API, before it is added. */
+export interface CommodityCandidate {
+  symbol: string;
+  name: string;
+  kind: CommodityKind;
+  precision: number;
+  source: PriceSource | null;
+  ref: string | null;
+}
+
+/** Payload for adding a discovered commodity to the account. */
+export interface CommodityCreatePayload {
+  symbol: string;
+  name: string;
+  kind: CommodityKind;
+  precision: number;
+  source?: PriceSource | null;
+  ref?: string | null;
+}
 
 export interface PriceRecord {
   id: string;
@@ -32,13 +54,27 @@ export interface LatestPrice {
   date: string | null;
   price: string | null;
   source: PriceSource | null;
+  as_of?: string | null;
 }
 
-export interface PriceRefreshResult {
-  base_currency: string;
-  as_of: string;
-  updated: number;
-  skipped: number;
+/** An account commodity plus its last-known price in the user's base. */
+export interface CommodityOverview {
+  id: string;
+  symbol: string;
+  name: string;
+  kind: CommodityKind;
+  precision: number;
+  source: PriceSource | null;
+  ref: string | null;
+  price: string | null;
+  price_source: PriceSource | null;
+  as_of: string | null;
+}
+
+/** Result of fetching one commodity's price from its feed. */
+export interface CommodityPriceRefresh {
+  updated: boolean;
+  commodity: CommodityOverview;
   errors: string[];
 }
 
