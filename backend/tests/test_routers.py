@@ -145,18 +145,27 @@ def test_add_and_remove_a_commodity(api_client: TestClient, pb) -> None:
     assert api_client.get("/api/v1/commodities").json() == []
 
 
-def test_remove_commodity_is_blocked_while_in_use(api_client: TestClient, pb) -> None:
+def test_remove_commodity_rules(api_client: TestClient, pb) -> None:
     pb.seed("commodities", id="c-usd", user=USER_ID, symbol="USD", name="US Dollar", kind="currency", precision=2)
     pb.seed("commodities", id="c-btc", user=USER_ID, symbol="BTC", name="Bitcoin", kind="crypto", precision=8)
+    pb.seed("commodities", id="c-ada", user=USER_ID, symbol="ADA", name="Cardano", kind="crypto", precision=8)
     pb.seed("users", id=USER_ID, email="owner@example.com", base_commodity="c-usd")
+    # BTC has only stored prices (no entries): removable, prices go with it.
     pb.seed("prices", id="p-1", user=USER_ID, commodity="c-btc", date="2026-01-01 00:00:00.000Z", price="60000", source="manual", as_of="2026-01-01 00:00:00.000Z")
+    # ADA is referenced by an entry: protected.
+    pb.seed("entries", id="e-1", user=USER_ID, date="2026-01-01 00:00:00.000Z", note=None)
+    pb.seed("journal", id="j-1", user=USER_ID, entry="e-1", location="loc-x", budget="bud-x", commodity="c-ada", qty="1", sequence=1)
 
     # The base currency can never be removed.
     assert api_client.delete("/api/v1/commodities/c-usd").status_code == 400
-    # A commodity with stored prices is protected too.
-    blocked = api_client.delete("/api/v1/commodities/c-btc")
+    # A commodity used by entries is protected.
+    blocked = api_client.delete("/api/v1/commodities/c-ada")
     assert blocked.status_code == 400
-    assert "prices" in blocked.json()["detail"]
+    assert "entries" in blocked.json()["detail"]
+    # A commodity with only stored prices is removed, taking its prices with it.
+    assert api_client.delete("/api/v1/commodities/c-btc").status_code == 204
+    assert [c["symbol"] for c in api_client.get("/api/v1/commodities").json()] == ["ADA", "USD"]
+    assert pb.collection("prices").get_full_list() == []
 
 
 # --------------------------------------------------------------------------- #

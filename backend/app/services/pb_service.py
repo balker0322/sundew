@@ -444,20 +444,25 @@ class LedgerService:
         return bool(records)
 
     def _commodity_referenced(self, commodity_id: str) -> str | None:
-        """The reason a commodity cannot be removed, or ``None`` when it can."""
+        """The reason a commodity cannot be removed, or ``None`` when it can.
+
+        Stored prices do not block removal: they are deleted along with the
+        commodity (see :meth:`remove_commodity`) since a price without its
+        commodity is meaningless. Only the base currency and commodities used by
+        entries are protected.
+        """
         if commodity_id == self._base_commodity_id():
             return "it is your base currency"
         if self._any_matching(JOURNAL_COLLECTION, f'commodity = "{commodity_id}"'):
             return "it is used by existing entries"
-        if self._any_matching(PRICES_COLLECTION, f'commodity = "{commodity_id}"'):
-            return "it has stored prices"
         return None
 
     def remove_commodity(self, commodity_id: str) -> None:
-        """Remove a commodity from the account.
+        """Remove a commodity from the account, deleting its stored prices.
 
-        Refused while the commodity is the base or is referenced by entries or
-        prices, so removing it can never orphan existing data.
+        Refused while the commodity is the base currency or is referenced by
+        entries, so removing it can never orphan ledger history. Its prices are
+        removed with it.
         """
         record = self._fetch_one(COMMODITIES_COLLECTION, commodity_id)
         reason = self._commodity_referenced(commodity_id)
@@ -467,6 +472,9 @@ class LedgerService:
                 detail=f"Cannot remove this commodity: {reason}",
             )
         try:
+            for price in self._fetch_collection(PRICES_COLLECTION, "-date"):
+                if _field(price, "commodity") == commodity_id:
+                    self.client.collection(PRICES_COLLECTION).delete(_field(price, "id"))
             self.client.collection(COMMODITIES_COLLECTION).delete(_field(record, "id"))
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc

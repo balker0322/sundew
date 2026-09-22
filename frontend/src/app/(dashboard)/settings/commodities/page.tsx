@@ -381,7 +381,8 @@ export default function CommoditiesPage(): JSX.Element {
 
         <p className="mt-4 text-xs text-slate-400 dark:text-slate-500">
           Adding a commodity only links it to your account; use Fetch to store a price. Removing is
-          blocked while a commodity is your base currency or is used by entries or prices.
+          blocked while a commodity is your base currency or is used by entries — its stored prices
+          are deleted with it.
         </p>
       </Card>
     </div>
