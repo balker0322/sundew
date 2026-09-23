@@ -246,6 +246,25 @@ def test_commodity_price_refresh_stores_a_single_quote(
     assert all(entry["symbol"] == "USD" for entry in listed)
 
 
+def test_commodity_price_refresh_all_stores_every_quote(
+    api_client: TestClient, pb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_price_catalogue(pb)
+    monkeypatch.setattr(
+        price_feeds, "FX_PROVIDERS", (("open_er_api", _fake_fx, PriceSource.OPEN_ER_API),)
+    )
+
+    response = api_client.post("/api/v1/commodities/refresh")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["updated"] == 1  # USD priced in PHP; the base itself is skipped
+    assert body["skipped"] == 1
+    assert body["errors"] == []
+
+    listed = {entry["symbol"]: entry["price"] for entry in api_client.get("/api/v1/prices").json()}
+    assert listed == {"USD": "56"}
+
+
 def test_commodities_overview_reports_last_known_price(
     api_client: TestClient, pb, monkeypatch: pytest.MonkeyPatch
 ) -> None:

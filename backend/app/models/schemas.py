@@ -281,6 +281,14 @@ class CommodityPriceRefreshRead(BaseModel):
     errors: list[str] = Field(default_factory=list)
 
 
+class CommodityRefreshAllRead(BaseModel):
+    """Outcome of fetching prices for every commodity in the account."""
+
+    updated: int = 0
+    skipped: int = 0
+    errors: list[str] = Field(default_factory=list)
+
+
 # --------------------------------------------------------------------------- #
 # Trades
 # --------------------------------------------------------------------------- #

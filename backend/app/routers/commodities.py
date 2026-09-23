@@ -11,6 +11,7 @@ from app.models.schemas import (
     CommodityOverviewRead,
     CommodityPriceRefreshRead,
     CommodityRead,
+    CommodityRefreshAllRead,
 )
 from app.services.pb_service import LedgerService
 
@@ -69,6 +70,17 @@ def add_commodity(
 )
 def remove_commodity(commodity_id: str, service: LedgerService = Depends(_service)) -> None:
     service.remove_commodity(commodity_id)
+
+
+@router.post(
+    "/refresh",
+    response_model=CommodityRefreshAllRead,
+    summary="Fetch current prices for every commodity in the account",
+)
+def refresh_all_commodity_prices(
+    service: LedgerService = Depends(_service),
+) -> CommodityRefreshAllRead:
+    return service.refresh_all_commodity_prices()
 
 
 @router.post(

@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { API_BASE_URL, api, storeSession } from "@/lib/api";
-import type { CommodityCandidate, CommodityOverview, CommodityPriceRefresh } from "@/lib/types";
+import type {
+  CommodityCandidate,
+  CommodityOverview,
+  CommodityPriceRefresh,
+  CommodityRefreshAll,
+} from "@/lib/types";
 
 function jsonResponse(body: unknown): Response {
   return {
@@ -108,6 +113,17 @@ describe("api commodity helpers", () => {
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`${API_BASE_URL}/commodities/c-usd/refresh`);
+    expect(init.method).toBe("POST");
+  });
+
+  it("refreshes every commodity price", async () => {
+    const refreshAll: CommodityRefreshAll = { updated: 2, skipped: 1, errors: [] };
+    fetchMock.mockResolvedValue(jsonResponse(refreshAll));
+
+    await expect(api.refreshAllCommodityPrices()).resolves.toEqual(refreshAll);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${API_BASE_URL}/commodities/refresh`);
     expect(init.method).toBe("POST");
   });
 });

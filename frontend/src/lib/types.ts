@@ -78,6 +78,13 @@ export interface CommodityPriceRefresh {
   errors: string[];
 }
 
+/** Result of fetching prices for every commodity in the account. */
+export interface CommodityRefreshAll {
+  updated: number;
+  skipped: number;
+  errors: string[];
+}
+
 export type TradeSide = "buy" | "sell";
 
 export interface TradeRecord {

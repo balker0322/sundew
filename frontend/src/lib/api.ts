@@ -14,6 +14,7 @@ import type {
   CommodityOverview,
   CommodityPriceRefresh,
   CommodityRecord,
+  CommodityRefreshAll,
   Holdings,
   ImportPreview,
   ImportProgress,
@@ -240,6 +241,9 @@ export const api = {
   },
   refreshCommodityPrice(id: string): Promise<CommodityPriceRefresh> {
     return request(`/commodities/${id}/refresh`, { method: "POST" });
+  },
+  refreshAllCommodityPrices(): Promise<CommodityRefreshAll> {
+    return request("/commodities/refresh", { method: "POST" });
   },
 
   // ---- Prices --------------------------------------------------------------

@@ -47,6 +47,7 @@ from app.models.schemas import (
     CommodityOverviewRead,
     CommodityPriceRefreshRead,
     CommodityRead,
+    CommodityRefreshAllRead,
     CsvRowIssue,
     EntryCreate,
     EntryRead,
@@ -714,6 +715,29 @@ class LedgerService:
                 f"No price feed returned a value for {commodity.symbol}"
             ]
         return CommodityPriceRefreshRead(updated=updated, commodity=row, errors=errors)
+
+    def refresh_all_commodity_prices(self) -> CommodityRefreshAllRead:
+        """Fetch current prices for every feedable commodity in the account.
+
+        One feed pull values every commodity a provider covers (FX, crypto,
+        stocks). A stored price is refreshed unless a manual override exists for
+        the day, in which case it is left untouched.
+        """
+        commodities = self.load_commodities()
+        base_symbol = self.get_base_currency()
+        as_of = datetime.now(UTC)
+        with price_feeds.default_client() as client:
+            batch = price_feeds.build_quotes(commodities, base_symbol, None, client, as_of)
+
+        updated = 0
+        for quote in batch.quotes:
+            if self.upsert_price(quote.commodity_id, quote.date, quote.price, quote.source, quote.as_of):
+                updated += 1
+        return CommodityRefreshAllRead(
+            updated=updated,
+            skipped=batch.skipped,
+            errors=list(batch.errors),
+        )
 
     # ------------------------------------------------------------------ #
     # Locations

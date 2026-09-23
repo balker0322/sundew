@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Spinner } from "@/components/ui/button";
-import { Card, ErrorBanner, Input, Select } from "@/components/ui/field";
+import { Card, ErrorBanner, Input, Select, SuccessBanner } from "@/components/ui/field";
 import { useAuth } from "@/hooks/useAuth";
 import { api } from "@/lib/api";
 import type {
@@ -45,6 +45,8 @@ export default function CommoditiesPage(): JSX.Element {
   const [kind, setKind] = useState<CommodityKind | "all">("all");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  const [fetchingAll, setFetchingAll] = useState(false);
+  const [bulkMsg, setBulkMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   const [search, setSearch] = useState("");
   const [searching, setSearching] = useState(false);
@@ -108,6 +110,30 @@ export default function CommoditiesPage(): JSX.Element {
       }));
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const fetchAll = async () => {
+    setFetchingAll(true);
+    setBulkMsg(null);
+    setRowErrors({});
+    try {
+      const result = await api.refreshAllCommodityPrices();
+      setRows(await api.commoditiesOverview());
+      setBulkMsg({
+        type: result.errors.length > 0 ? "err" : "ok",
+        text:
+          result.errors.length > 0
+            ? `Updated ${result.updated} price(s). ${result.errors.join("; ")}`
+            : `Updated ${result.updated} price(s), skipped ${result.skipped}.`,
+      });
+    } catch (err) {
+      setBulkMsg({
+        type: "err",
+        text: err instanceof Error ? err.message : "Fetch all failed",
+      });
+    } finally {
+      setFetchingAll(false);
     }
   };
 
@@ -203,10 +229,27 @@ export default function CommoditiesPage(): JSX.Element {
               ))}
             </Select>
           </div>
+          <Button
+            variant="secondary"
+            onClick={() => void fetchAll()}
+            loading={fetchingAll}
+            disabled={loading || fetchingAll || busyId !== null || rows.length === 0}
+            title="Fetch prices for every commodity"
+          >
+            Fetch all
+          </Button>
           <Button variant="secondary" onClick={() => void load()} loading={loading}>
             Reload
           </Button>
         </div>
+
+        {bulkMsg ? (
+          bulkMsg.type === "ok" ? (
+            <SuccessBanner message={bulkMsg.text} />
+          ) : (
+            <ErrorBanner message={bulkMsg.text} />
+          )
+        ) : null}
 
         {loading ? (
           <div className="flex justify-center py-16 text-slate-400">
