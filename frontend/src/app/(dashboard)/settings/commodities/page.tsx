@@ -21,13 +21,8 @@ const KIND_OPTIONS: Array<{ value: CommodityKind | "all"; label: string }> = [
   { value: "other", label: "Other" },
 ];
 
-// Discovery sources, in the order the "add" form offers them.
-const SOURCE_OPTIONS: Array<{ value: PriceSource; label: string; placeholder: string }> = [
-  { value: "open_er_api", label: "Currencies", placeholder: "e.g. peso, yen, dollar" },
-  { value: "coingecko", label: "Crypto", placeholder: "e.g. bitcoin, eth, sol" },
-  { value: "nasdaq", label: "Stocks", placeholder: "e.g. apple, NVDA" },
-];
-
+// Discovery runs across every source; results are labelled with their kind and
+// source, so there is no source picker.
 const FEEDABLE: CommodityKind[] = ["currency", "crypto", "stock"];
 
 const SOURCE_LABELS: Record<PriceSource, string> = {
@@ -51,7 +46,6 @@ export default function CommoditiesPage(): JSX.Element {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
 
-  const [source, setSource] = useState<PriceSource>("open_er_api");
   const [search, setSearch] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -81,8 +75,6 @@ export default function CommoditiesPage(): JSX.Element {
       return row.symbol.toLowerCase().includes(needle) || row.name.toLowerCase().includes(needle);
     });
   }, [rows, query, kind]);
-
-  const sourceMeta = SOURCE_OPTIONS.find((option) => option.value === source) ?? SOURCE_OPTIONS[0];
 
   const fetchPrice = async (row: CommodityOverview) => {
     setBusyId(row.id);
@@ -123,7 +115,7 @@ export default function CommoditiesPage(): JSX.Element {
     setSearching(true);
     setSearchError(null);
     try {
-      setResults(await api.searchCommodities(source, search.trim()));
+      setResults(await api.searchCommodities(search.trim()));
     } catch (err) {
       setSearchError(err instanceof Error ? err.message : "Search failed");
       setResults([]);
@@ -307,31 +299,15 @@ export default function CommoditiesPage(): JSX.Element {
       <Card>
         <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Add a commodity</h2>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-          Search a live source. Currencies and stocks match code or name; crypto needs a query.
+          Search every source at once — currencies, crypto and stocks. Results show their kind and
+          source; exact symbol matches come first.
         </p>
 
         <div className="mt-3 flex flex-wrap items-end gap-3">
-          <div className="w-44">
-            <Select
-              aria-label="Source"
-              value={source}
-              onChange={(event) => {
-                setSource(event.target.value as PriceSource);
-                setResults([]);
-                setSearchError(null);
-              }}
-            >
-              {SOURCE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </Select>
-          </div>
           <div className="min-w-[12rem] flex-1">
             <Input
-              aria-label="Search source"
-              placeholder={sourceMeta.placeholder}
+              aria-label="Search commodities"
+              placeholder="e.g. peso, bitcoin, apple"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               onKeyDown={(event) => {
@@ -339,7 +315,7 @@ export default function CommoditiesPage(): JSX.Element {
               }}
             />
           </div>
-          <Button onClick={() => void runSearch()} loading={searching} disabled={searching}>
+          <Button onClick={() => void runSearch()} loading={searching} disabled={searching || !search.trim()}>
             Search
           </Button>
         </div>

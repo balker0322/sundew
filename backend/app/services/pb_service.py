@@ -415,11 +415,18 @@ class LedgerService:
         self._invalidate()
         return self._commodity_read(record)
 
-    def discover_commodities(self, source: PriceSource, query: str) -> list[CommodityCandidateRead]:
-        """Search a source's live catalogue (nothing is stored until added)."""
+    def discover_commodities(
+        self, source: PriceSource | None, query: str
+    ) -> list[CommodityCandidateRead]:
+        """Search sources for commodities to add (nothing is stored until added).
+
+        With no ``source`` the query is run across every source and merged.
+        """
         with price_feeds.default_client() as client:
-            candidates: list[CommodityCandidate] = price_feeds.discover_commodities(
-                client, source, query
+            candidates: list[CommodityCandidate] = (
+                price_feeds.discover_commodities(client, source, query)
+                if source is not None
+                else price_feeds.discover_all(client, query)
             )
         return [
             CommodityCandidateRead(

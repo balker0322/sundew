@@ -8,7 +8,13 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from app.models.domain import Commodity, CommodityKind, PricePoint, PriceSource
+from app.models.domain import (
+    Commodity,
+    CommodityCandidate,
+    CommodityKind,
+    PricePoint,
+    PriceSource,
+)
 from app.services import prices
 
 USD = Commodity(id="c-usd", symbol="USD", name="US Dollar", kind=CommodityKind.CURRENCY, precision=2)
@@ -324,3 +330,48 @@ def test_discover_stocks_matches_symbol_or_name() -> None:
 def test_discover_requires_a_query_for_crypto_and_stocks() -> None:
     assert prices.discover_commodities(object(), PriceSource.COINGECKO, "") == []
     assert prices.discover_commodities(object(), PriceSource.NASDAQ, "") == []
+
+
+def test_discover_all_merges_sources_and_ranks_exact_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake(client: object, source: PriceSource, query: str) -> list[CommodityCandidate]:
+        payload = {
+            PriceSource.OPEN_ER_API: [
+                CommodityCandidate("BTC", "Bitcoin (old)", CommodityKind.CURRENCY, 2, PriceSource.OPEN_ER_API, "BTC"),
+            ],
+            PriceSource.COINGECKO: [
+                CommodityCandidate("BTCP", "BTC Proxy", CommodityKind.CRYPTO, 8, PriceSource.COINGECKO, "btc-proxy"),
+                CommodityCandidate("BTC", "Bitcoin", CommodityKind.CRYPTO, 8, PriceSource.COINGECKO, "bitcoin"),
+            ],
+            PriceSource.NASDAQ: [
+                CommodityCandidate("AAPL", "Apple Inc.", CommodityKind.STOCK, 2, PriceSource.NASDAQ, "AAPL"),
+            ],
+        }
+        needle = query.strip().upper()
+        return [
+            item
+            for item in payload.get(source, [])
+            if needle in item.symbol.upper() or needle in item.name.upper()
+        ]
+
+    monkeypatch.setattr(prices, "discover_commodities", fake)
+
+    found = prices.discover_all(object(), "btc")
+    # Exact symbol matches (of any kind) first, then everything else by kind.
+    assert [item.symbol for item in found] == ["BTC", "BTC", "BTCP"]
+    assert found[0].source == PriceSource.OPEN_ER_API
+    assert found[1].source == PriceSource.COINGECKO
+    assert prices.discover_all(object(), "  ") == []
+
+
+def test_discover_all_skips_a_failing_source(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake(client: object, source: PriceSource, query: str) -> list[CommodityCandidate]:
+        if source == PriceSource.COINGECKO:
+            raise RuntimeError("coingecko down")
+        if source == PriceSource.OPEN_ER_API:
+            return [CommodityCandidate("USD", "US Dollar", CommodityKind.CURRENCY, 2, PriceSource.OPEN_ER_API, "USD")]
+        return []
+
+    monkeypatch.setattr(prices, "discover_commodities", fake)
+    assert [item.symbol for item in prices.discover_all(object(), "us")] == ["USD"]

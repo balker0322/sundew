@@ -113,6 +113,43 @@ def test_commodity_search_delegates_to_the_source(
     ]
 
 
+def test_commodity_search_without_a_source_searches_all(
+    api_client: TestClient, pb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import nullcontext
+
+    from app.models.domain import CommodityCandidate, CommodityKind
+    from app.services import prices as price_feeds
+
+    monkeypatch.setattr(price_feeds, "default_client", lambda: nullcontext(object()))
+    monkeypatch.setattr(
+        price_feeds,
+        "discover_all",
+        lambda _client, _query: [
+            CommodityCandidate(
+                symbol="USD",
+                name="US Dollar",
+                kind=CommodityKind.CURRENCY,
+                precision=2,
+                source=PriceSource.OPEN_ER_API,
+                ref="USD",
+            ),
+            CommodityCandidate(
+                symbol="AAPL",
+                name="Apple Inc.",
+                kind=CommodityKind.STOCK,
+                precision=2,
+                source=PriceSource.NASDAQ,
+                ref="AAPL",
+            ),
+        ],
+    )
+
+    response = api_client.get("/api/v1/commodities/search", params={"q": "ap"})
+    assert response.status_code == 200
+    assert [item["symbol"] for item in response.json()] == ["USD", "AAPL"]
+
+
 def test_add_and_remove_a_commodity(api_client: TestClient, pb) -> None:
     created = api_client.post(
         "/api/v1/commodities",

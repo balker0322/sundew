@@ -40,11 +40,11 @@ def commodities_overview(
 @router.get(
     "/search",
     response_model=list[CommodityCandidateRead],
-    summary="Search a source's live catalogue for commodities to add",
+    summary="Search commodities to add (all sources unless one is given)",
 )
 def search_commodities(
-    source: PriceSource,
     q: str = Query(default="", max_length=64),
+    source: PriceSource | None = Query(default=None),
     service: LedgerService = Depends(_service),
 ) -> list[CommodityCandidateRead]:
     return service.discover_commodities(source, q)

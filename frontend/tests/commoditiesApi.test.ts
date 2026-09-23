@@ -71,13 +71,13 @@ describe("api commodity helpers", () => {
     expect(url).toBe(`${API_BASE_URL}/commodities/overview`);
   });
 
-  it("searches a source's catalogue", async () => {
+  it("searches across all sources", async () => {
     fetchMock.mockResolvedValue(jsonResponse([CANDIDATE]));
 
-    await expect(api.searchCommodities("coingecko", "btc")).resolves.toEqual([CANDIDATE]);
+    await expect(api.searchCommodities("btc")).resolves.toEqual([CANDIDATE]);
 
     const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe(`${API_BASE_URL}/commodities/search?source=coingecko&q=btc`);
+    expect(url).toBe(`${API_BASE_URL}/commodities/search?q=btc`);
   });
 
   it("adds a commodity", async () => {

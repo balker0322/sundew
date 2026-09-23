@@ -24,7 +24,6 @@ import type {
   LocationType,
   NetWorthSeries,
   PasswordChangePayload,
-  PriceSource,
   ProfilePayload,
   SlotAdjustPayload,
   SlotAdjustResult,
@@ -229,8 +228,8 @@ export const api = {
   commoditiesOverview(): Promise<CommodityOverview[]> {
     return request("/commodities/overview");
   },
-  searchCommodities(source: PriceSource, query: string): Promise<CommodityCandidate[]> {
-    const params = new URLSearchParams({ source, q: query });
+  searchCommodities(query: string): Promise<CommodityCandidate[]> {
+    const params = new URLSearchParams({ q: query });
     return request(`/commodities/search?${params.toString()}`);
   },
   addCommodity(payload: CommodityCreatePayload): Promise<CommodityRecord> {

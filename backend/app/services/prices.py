@@ -36,9 +36,18 @@ PROVIDER_TIMEOUT = 15.0
 
 # How many discovery matches a single search returns.
 DISCOVERY_LIMIT = 25
+# Cap for a combined (all-sources) search.
+COMBINED_LIMIT = 30
 # Discovery lists (CoinGecko coins, Nasdaq stocks) are large and change slowly;
 # cache them per process for an hour so typing does not refetch them.
 _DISCOVERY_TTL = 3600.0
+# Order sources contribute to a combined result once exact matches are in.
+_KIND_ORDER = {
+    CommodityKind.CURRENCY: 0,
+    CommodityKind.CRYPTO: 1,
+    CommodityKind.STOCK: 2,
+    CommodityKind.OTHER: 3,
+}
 
 # ISO 4217 currencies without a minor unit (quoted to 0 decimals).
 ZERO_DECIMAL_CURRENCIES = frozenset(
@@ -323,6 +332,37 @@ def discover_commodities(
     if source in (PriceSource.YAHOO, PriceSource.NASDAQ):
         return _discover_stocks(client, needle)
     return []
+
+
+def _rank_candidates(
+    candidates: list[CommodityCandidate], query: str
+) -> list[CommodityCandidate]:
+    """Exact symbol matches first, then grouped by kind, capped for display."""
+    needle = query.strip().upper()
+
+    def key(item: CommodityCandidate) -> tuple[int, int, int, str]:
+        exact = 0 if item.symbol.upper() == needle else 1
+        starts = 0 if item.symbol.upper().startswith(needle) else 1
+        return (exact, starts, _KIND_ORDER.get(item.kind, 9), item.symbol)
+
+    return sorted(candidates, key=key)[:COMBINED_LIMIT]
+
+
+def discover_all(client: httpx.Client, query: str) -> list[CommodityCandidate]:
+    """Search every source for ``query`` and merge the results (best effort).
+
+    A source that fails (e.g. a rate-limited feed) is skipped rather than
+    failing the whole search, so the user still sees the other matches.
+    """
+    if not query.strip():
+        return []
+    results: list[CommodityCandidate] = []
+    for source in (PriceSource.OPEN_ER_API, PriceSource.COINGECKO, PriceSource.NASDAQ):
+        try:
+            results.extend(discover_commodities(client, source, query))
+        except Exception:  # noqa: BLE001, S112 - one feed must not sink the search
+            continue
+    return _rank_candidates(results, query)
 
 
 def _discover_currencies(client: httpx.Client, query: str) -> list[CommodityCandidate]:
