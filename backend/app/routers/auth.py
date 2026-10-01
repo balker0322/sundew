@@ -23,11 +23,14 @@ from app.core.pb_client import (
 from app.models.schemas import (
     AuthTokensResponse,
     AuthUserRead,
+    FeedConnectionRead,
+    FeedConnectionTestRequest,
     LoginRequest,
     PasswordChangeRequest,
     ProfileUpdateRequest,
     RegistrationRequest,
 )
+from app.services.pb_service import LedgerService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -139,6 +142,7 @@ def _to_auth_user(record: Any) -> AuthUserRead:
         reconcile_location=_value(record, "reconcile_location") or None,
         reconcile_budget=_value(record, "reconcile_budget") or None,
         reconcile_date=_as_optional_datetime(_value(record, "reconcile_date")),
+        coingecko_api_key_set=bool(str(_value(record, "coingecko_api_key") or "").strip()),
     )
 
 
@@ -252,6 +256,9 @@ def update_profile(
         data["reconcile_budget"] = payload.reconcile_budget
     if payload.reconcile_date is not None:
         data["reconcile_date"] = _encode_pb_date(payload.reconcile_date)
+    if payload.coingecko_api_key is not None:
+        # A blank value clears the stored key; anything else replaces it.
+        data["coingecko_api_key"] = payload.coingecko_api_key.strip()
     if not data:
         return _to_auth_user(user.client.collection("users").get_one(user.user_id))
     try:
@@ -309,3 +316,17 @@ def change_password(
         ) from exc
 
     return AuthTokensResponse(token=auth.token, user=_to_auth_user(auth.record))
+
+
+@router.post(
+    "/feeds/coingecko/test",
+    response_model=FeedConnectionRead,
+    summary="Test the CoinGecko connection with a typed or stored API key",
+)
+def test_coingecko_connection(
+    payload: FeedConnectionTestRequest = FeedConnectionTestRequest(),
+    user: AuthenticatedUser = Depends(resolve_jwt_user),
+) -> FeedConnectionRead:
+    service = LedgerService(client=user.client, user_id=user.user_id)
+    result = service.test_coingecko_connection(payload.api_key)
+    return FeedConnectionRead(ok=result.ok, detail=result.detail)

@@ -144,6 +144,7 @@ export interface AuthUser {
   reconcile_location?: string | null;
   reconcile_budget?: string | null;
   reconcile_date?: string | null;
+  coingecko_api_key_set: boolean;
 }
 
 export interface AuthSession {
@@ -353,12 +354,18 @@ export interface BackupRestoreResult {
 }
 
 // ---- Account settings ------------------------------------------------------
+export interface FeedConnection {
+  ok: boolean;
+  detail: string;
+}
+
 export interface ProfilePayload {
   username?: string | null;
   base_currency?: string | null;
   reconcile_location?: string | null;
   reconcile_budget?: string | null;
   reconcile_date?: string | null;
+  coingecko_api_key?: string | null;
 }
 
 /** Force a ``(location, budget, commodity)`` slot to a target quantity. */

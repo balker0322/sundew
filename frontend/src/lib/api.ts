@@ -15,6 +15,7 @@ import type {
   CommodityPriceRefresh,
   CommodityRecord,
   CommodityRefreshAll,
+  FeedConnection,
   Holdings,
   ImportPreview,
   ImportProgress,
@@ -220,6 +221,9 @@ export const api = {
   },
   changePassword(payload: PasswordChangePayload): Promise<AuthSession> {
     return request("/auth/change-password", json("POST", payload));
+  },
+  testCoinGeckoConnection(apiKey?: string | null): Promise<FeedConnection> {
+    return request("/auth/feeds/coingecko/test", json("POST", { api_key: apiKey ?? null }));
   },
 
   // ---- Commodities ---------------------------------------------------------

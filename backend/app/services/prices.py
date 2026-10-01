@@ -120,6 +120,17 @@ def default_client() -> httpx.Client:
     )
 
 
+def _coingecko_headers(api_key: str | None) -> dict[str, str]:
+    """Auth header for the CoinGecko Demo API when the user supplied a key.
+
+    Keyless requests share a small IP-based pool (~10-30 calls/min); a Demo key
+    raises the caller's own limit to 100 calls/min. ``api_key`` is the user's
+    own credential and is never logged.
+    """
+    key = (api_key or "").strip()
+    return {"x-cg-demo-api-key": key} if key else {}
+
+
 # --------------------------------------------------------------------------- #
 # Providers (registry: swap or add freely)
 # --------------------------------------------------------------------------- #
@@ -148,7 +159,9 @@ def fetch_frankfurter_currency_names(client: httpx.Client) -> dict[str, str]:
     return {str(code): str(name) for code, name in response.json().items()}
 
 
-def fetch_coingecko_usd_prices(client: httpx.Client, coin_ids: list[str]) -> dict[str, Decimal]:
+def fetch_coingecko_usd_prices(
+    client: httpx.Client, coin_ids: list[str], api_key: str | None = None
+) -> dict[str, Decimal]:
     """USD prices keyed by CoinGecko coin id (the source's own identifier)."""
     ids = sorted({str(coin_id) for coin_id in coin_ids if coin_id})
     if not ids:
@@ -156,6 +169,7 @@ def fetch_coingecko_usd_prices(client: httpx.Client, coin_ids: list[str]) -> dic
     response = client.get(
         "https://api.coingecko.com/api/v3/simple/price",
         params={"ids": ",".join(ids), "vs_currencies": "usd"},
+        headers=_coingecko_headers(api_key),
     )
     response.raise_for_status()
     payload = response.json()
@@ -165,6 +179,37 @@ def fetch_coingecko_usd_prices(client: httpx.Client, coin_ids: list[str]) -> dic
         if isinstance(entry, dict) and "usd" in entry:
             prices[coin_id] = Decimal(str(entry["usd"]))
     return prices
+
+
+@dataclass(frozen=True)
+class FeedCheck:
+    """Outcome of a feed connectivity/credential check."""
+
+    ok: bool
+    detail: str
+
+
+def check_coingecko(client: httpx.Client, api_key: str | None = None) -> FeedCheck:
+    """Probe CoinGecko and report whether the optional API key is accepted.
+
+    ``/ping`` is the cheapest endpoint; with a key it also validates that key
+    (a bad key comes back 401/403). Without a key it only proves reachability
+    through the shared keyless pool.
+    """
+    try:
+        response = client.get(
+            "https://api.coingecko.com/api/v3/ping",
+            headers=_coingecko_headers(api_key),
+        )
+    except httpx.HTTPError as exc:
+        return FeedCheck(False, f"Could not reach CoinGecko ({type(exc).__name__}).")
+    if response.status_code == 200:
+        if (api_key or "").strip():
+            return FeedCheck(True, "CoinGecko accepted the API key.")
+        return FeedCheck(True, "Connected to CoinGecko (no key — shared keyless pool).")
+    if response.status_code in (401, 403):
+        return FeedCheck(False, "CoinGecko rejected the API key. Check it is a valid Demo key.")
+    return FeedCheck(False, f"CoinGecko returned HTTP {response.status_code}.")
 
 
 def fetch_yahoo_usd_prices(client: httpx.Client, symbols: list[str]) -> dict[str, Decimal]:
@@ -266,9 +311,12 @@ def _cached_list(key: str, loader: Callable[[], list[dict[str, Any]]]) -> list[d
     return loaded
 
 
-def _coingecko_coin_list(client: httpx.Client) -> list[dict[str, Any]]:
+def _coingecko_coin_list(client: httpx.Client, api_key: str | None = None) -> list[dict[str, Any]]:
     def load() -> list[dict[str, Any]]:
-        response = client.get("https://api.coingecko.com/api/v3/coins/list")
+        response = client.get(
+            "https://api.coingecko.com/api/v3/coins/list",
+            headers=_coingecko_headers(api_key),
+        )
         response.raise_for_status()
         return [
             {
@@ -317,7 +365,10 @@ def _currency_precision(code: str) -> int:
 
 
 def discover_commodities(
-    client: httpx.Client, source: PriceSource, query: str
+    client: httpx.Client,
+    source: PriceSource,
+    query: str,
+    coingecko_api_key: str | None = None,
 ) -> list[CommodityCandidate]:
     """Search a source's live catalogue for commodities matching ``query``.
 
@@ -328,7 +379,7 @@ def discover_commodities(
     if source in (PriceSource.OPEN_ER_API, PriceSource.FRANKFURTER):
         return _discover_currencies(client, needle)
     if source == PriceSource.COINGECKO:
-        return _discover_crypto(client, needle)
+        return _discover_crypto(client, needle, coingecko_api_key)
     if source in (PriceSource.YAHOO, PriceSource.NASDAQ):
         return _discover_stocks(client, needle)
     return []
@@ -348,7 +399,9 @@ def _rank_candidates(
     return sorted(candidates, key=key)[:COMBINED_LIMIT]
 
 
-def discover_all(client: httpx.Client, query: str) -> list[CommodityCandidate]:
+def discover_all(
+    client: httpx.Client, query: str, coingecko_api_key: str | None = None
+) -> list[CommodityCandidate]:
     """Search every source for ``query`` and merge the results (best effort).
 
     A source that fails (e.g. a rate-limited feed) is skipped rather than
@@ -359,7 +412,7 @@ def discover_all(client: httpx.Client, query: str) -> list[CommodityCandidate]:
     results: list[CommodityCandidate] = []
     for source in (PriceSource.OPEN_ER_API, PriceSource.COINGECKO, PriceSource.NASDAQ):
         try:
-            results.extend(discover_commodities(client, source, query))
+            results.extend(discover_commodities(client, source, query, coingecko_api_key))
         except Exception:  # noqa: BLE001, S112 - one feed must not sink the search
             continue
     return _rank_candidates(results, query)
@@ -392,7 +445,9 @@ def _discover_currencies(client: httpx.Client, query: str) -> list[CommodityCand
     return found
 
 
-def _discover_crypto(client: httpx.Client, query: str) -> list[CommodityCandidate]:
+def _discover_crypto(
+    client: httpx.Client, query: str, api_key: str | None = None
+) -> list[CommodityCandidate]:
     if not query:
         return []
     needle = query.upper()
@@ -400,7 +455,7 @@ def _discover_crypto(client: httpx.Client, query: str) -> list[CommodityCandidat
     exact: list[dict[str, Any]] = []
     prefixed: list[dict[str, Any]] = []
     contained: list[dict[str, Any]] = []
-    for coin in _coingecko_coin_list(client):
+    for coin in _coingecko_coin_list(client, api_key):
         symbol = coin["symbol"]
         if symbol == needle:
             exact.append(coin)
@@ -514,12 +569,14 @@ def build_quotes(
     symbols: set[str] | None,
     client: httpx.Client,
     as_of: datetime,
+    coingecko_api_key: str | None = None,
 ) -> QuoteBatch:
     """Fetch feeds and produce per-commodity quotes in the user's base currency.
 
     Each commodity is valued through its source identifier (``ref``): crypto by
     CoinGecko coin id, stocks by ticker, currencies by code. Best effort: a
     failing feed is recorded in ``errors`` and the others still contribute.
+    ``coingecko_api_key`` is the user's own Demo key, when configured.
     """
     base = next((item for item in commodities if item.symbol == base_symbol), None)
     if base is None:
@@ -557,7 +614,7 @@ def build_quotes(
     crypto_ids = [item.ref or item.symbol for item in requestable if item.kind == CommodityKind.CRYPTO]
     if crypto_ids:
         try:
-            crypto_usd = fetch_coingecko_usd_prices(client, crypto_ids)
+            crypto_usd = fetch_coingecko_usd_prices(client, crypto_ids, coingecko_api_key)
         except Exception as exc:  # noqa: BLE001 - feeds are best-effort
             errors.append(f"coingecko: {type(exc).__name__}")
 

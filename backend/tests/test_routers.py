@@ -86,7 +86,7 @@ def test_commodity_search_delegates_to_the_source(
     monkeypatch.setattr(
         price_feeds,
         "discover_commodities",
-        lambda _client, _source, _query: [
+        lambda _client, _source, _query, _api_key=None: [
             CommodityCandidate(
                 symbol="BTC",
                 name="Bitcoin",
@@ -125,7 +125,7 @@ def test_commodity_search_without_a_source_searches_all(
     monkeypatch.setattr(
         price_feeds,
         "discover_all",
-        lambda _client, _query: [
+        lambda _client, _query, _api_key=None: [
             CommodityCandidate(
                 symbol="USD",
                 name="US Dollar",

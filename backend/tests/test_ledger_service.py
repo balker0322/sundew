@@ -309,6 +309,41 @@ def test_base_currency_resolves_through_the_base_commodity_relation(
     assert service.get_base_currency() == "PHP"
 
 
+def test_coingecko_api_key_reads_from_the_users_record(
+    service: LedgerService, pb: FakePBClient
+) -> None:
+    pb.seed("users", id=USER_ID, email="owner@example.com", coingecko_api_key="CG-demo")
+    assert service.get_coingecko_api_key() == "CG-demo"
+
+
+def test_coingecko_api_key_is_none_when_blank(service: LedgerService, pb: FakePBClient) -> None:
+    pb.seed("users", id=USER_ID, email="owner@example.com", coingecko_api_key="   ")
+    assert service.get_coingecko_api_key() is None
+
+
+def test_refresh_all_passes_the_users_coingecko_key(
+    service: LedgerService, pb: FakePBClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import nullcontext
+
+    from app.services import prices as price_feeds
+
+    pb.seed("commodities", id="c-usd", user=USER_ID, symbol="USD", name="US Dollar", kind="currency", precision=2)
+    pb.seed("commodities", id="c-btc", user=USER_ID, symbol="BTC", name="Bitcoin", kind="crypto", precision=8, source="coingecko", ref="bitcoin")
+    pb.seed("users", id=USER_ID, email="owner@example.com", base_commodity="c-usd", coingecko_api_key="CG-demo")
+
+    seen: dict[str, str | None] = {}
+    monkeypatch.setattr(price_feeds, "default_client", lambda: nullcontext(object()))
+
+    def fake_build_quotes(commodities, base_symbol, symbols, client, as_of, api_key=None):
+        seen["key"] = api_key
+        return price_feeds.QuoteBatch()
+
+    monkeypatch.setattr(price_feeds, "build_quotes", fake_build_quotes)
+    service.refresh_all_commodity_prices()
+    assert seen["key"] == "CG-demo"
+
+
 # --------------------------------------------------------------------------- #
 # Request-scoped memoisation
 # --------------------------------------------------------------------------- #

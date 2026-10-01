@@ -861,6 +861,35 @@ def _ensure_base_currency_field(client: httpx.Client, headers: dict[str, str]) -
         _log(f"users: failed to add 'base_currency': {response.status_code} {response.text}")
 
 
+def _ensure_feed_api_key_field(client: httpx.Client, headers: dict[str, str]) -> None:
+    """Add the ``coingecko_api_key`` text field to the ``users`` auth collection.
+
+    The value is the account owner's own CoinGecko Demo key and is only read by
+    the gateway's price feeds; a missing value means keyless requests.
+    """
+    collection_map = _fetch_collection_map(client, headers.get("Authorization", ""))
+    if "users" not in collection_map:
+        return
+    collection_id = collection_map["users"]
+    detail = client.get(f"/api/collections/{collection_id}", headers=headers, timeout=REQUEST_TIMEOUT)
+    if detail.status_code != 200 or "fields" not in detail.json():
+        return
+    payload = detail.json()
+    existing = {field.get("name") for field in payload.get("fields", [])}
+    if "coingecko_api_key" in existing:
+        return
+    payload["fields"] = payload.get("fields", []) + [
+        {"name": "coingecko_api_key", "type": "text", "required": False}
+    ]
+    response = client.patch(
+        f"/api/collections/{collection_id}", json=payload, headers=headers, timeout=REQUEST_TIMEOUT
+    )
+    if response.status_code in (200, 201):
+        _log("users: added missing field 'coingecko_api_key'")
+    else:
+        _log(f"users: failed to add 'coingecko_api_key': {response.status_code} {response.text}")
+
+
 def main() -> None:
     with httpx.Client(base_url=POCKETBASE_URL) as client:
         token = _ensure_superuser(client)
@@ -896,6 +925,7 @@ def main() -> None:
         _ensure_base_currency_field(client, headers)
         _ensure_base_commodity_field(client, headers)
         _ensure_reconcile_fields(client, headers)
+        _ensure_feed_api_key_field(client, headers)
         _relax_commodity_precision(client, headers)
         _require_journal_commodity(client, headers)
         _retire_legacy_ledger(client, headers)

@@ -96,7 +96,7 @@ def test_build_quotes_triangulates_and_skips(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(
         prices,
         "fetch_coingecko_usd_prices",
-        lambda _client, _ids: {"bitcoin": Decimal(60000)},
+        lambda _client, _ids, _key=None: {"bitcoin": Decimal(60000)},
     )
     # No stock provider returns a price, so the stock stays unpriced.
     monkeypatch.setattr(prices, "fetch_stock_usd_prices", lambda _client, _symbols: ({}, []))
@@ -124,7 +124,9 @@ def test_build_quotes_single_crypto_triangulates_through_a_fiat_base(
         (("open_er_api", lambda _client: {"PHP": Decimal(56)}, PriceSource.OPEN_ER_API),),
     )
     monkeypatch.setattr(
-        prices, "fetch_coingecko_usd_prices", lambda _client, _ids: {"bitcoin": Decimal(60000)}
+        prices,
+        "fetch_coingecko_usd_prices",
+        lambda _client, _ids, _key=None: {"bitcoin": Decimal(60000)},
     )
 
     batch = prices.build_quotes(
@@ -177,7 +179,7 @@ def test_build_quotes_records_provider_failures(monkeypatch: pytest.MonkeyPatch)
         raise RuntimeError("feed down")
 
     monkeypatch.setattr(prices, "FX_PROVIDERS", (("open_er_api", boom, PriceSource.OPEN_ER_API),))
-    monkeypatch.setattr(prices, "fetch_coingecko_usd_prices", lambda _c, _s: {})
+    monkeypatch.setattr(prices, "fetch_coingecko_usd_prices", lambda _c, _s, _key=None: {})
 
     batch = prices.build_quotes([USD, PHP], "USD", None, object(), datetime(2026, 1, 5, tzinfo=UTC))
     assert any("open_er_api" in error for error in batch.errors)
@@ -250,6 +252,68 @@ def test_fetch_coingecko_parses_and_ignores_unknown_ids() -> None:
 
     result = prices.fetch_coingecko_usd_prices(_client(handler), ["bitcoin", "ethereum", "nope"])
     assert result == {"bitcoin": Decimal(60000), "ethereum": Decimal(3000)}
+
+
+def test_fetch_coingecko_sends_the_demo_key_header_when_present() -> None:
+    seen: dict[str, str | None] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["key"] = request.headers.get("x-cg-demo-api-key")
+        return httpx.Response(200, json={"bitcoin": {"usd": 60000}})
+
+    prices.fetch_coingecko_usd_prices(_client(handler), ["bitcoin"], "CG-demo-key")
+    assert seen["key"] == "CG-demo-key"
+
+    prices.fetch_coingecko_usd_prices(_client(handler), ["bitcoin"], None)
+    assert seen["key"] is None
+
+
+def test_check_coingecko_reports_key_acceptance_and_rejection() -> None:
+    def ok_handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith("/ping")
+        assert request.headers.get("x-cg-demo-api-key") == "CG-demo"
+        return httpx.Response(200, json={"gecko_says": "(V3) To the Moon!"})
+
+    accepted = prices.check_coingecko(_client(ok_handler), "CG-demo")
+    assert accepted.ok is True
+    assert "accepted" in accepted.detail.lower()
+
+    # Keyless is a reachability check only.
+    keyless = prices.check_coingecko(_client(lambda _r: httpx.Response(200, json={})), None)
+    assert keyless.ok is True
+    assert "keyless" in keyless.detail.lower()
+
+    rejected = prices.check_coingecko(_client(lambda _r: httpx.Response(401, json={})), "bad")
+    assert rejected.ok is False
+    assert "rejected" in rejected.detail.lower()
+
+    error = prices.check_coingecko(_client(lambda _r: httpx.Response(500, json={})), None)
+    assert error.ok is False
+    assert "500" in error.detail
+
+
+def test_check_coingecko_handles_transport_errors() -> None:
+    def boom(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route")
+
+    result = prices.check_coingecko(_client(boom), "CG-demo")
+    assert result.ok is False
+    assert "reach" in result.detail.lower()
+
+
+def test_build_quotes_threads_the_coingecko_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, str | None] = {}
+
+    def fake(_client: object, _ids: list[str], api_key: str | None = None) -> dict[str, Decimal]:
+        seen["key"] = api_key
+        return {"bitcoin": Decimal(60000)}
+
+    monkeypatch.setattr(prices, "fetch_coingecko_usd_prices", fake)
+
+    prices.build_quotes(
+        [USD, BTC], "USD", {"BTC"}, object(), datetime(2026, 1, 5, tzinfo=UTC), "CG-abc"
+    )
+    assert seen["key"] == "CG-abc"
 
 
 # --------------------------------------------------------------------------- #
@@ -335,7 +399,9 @@ def test_discover_requires_a_query_for_crypto_and_stocks() -> None:
 def test_discover_all_merges_sources_and_ranks_exact_first(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def fake(client: object, source: PriceSource, query: str) -> list[CommodityCandidate]:
+    def fake(
+        client: object, source: PriceSource, query: str, _api_key: str | None = None
+    ) -> list[CommodityCandidate]:
         payload = {
             PriceSource.OPEN_ER_API: [
                 CommodityCandidate("BTC", "Bitcoin (old)", CommodityKind.CURRENCY, 2, PriceSource.OPEN_ER_API, "BTC"),
@@ -366,7 +432,9 @@ def test_discover_all_merges_sources_and_ranks_exact_first(
 
 
 def test_discover_all_skips_a_failing_source(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fake(client: object, source: PriceSource, query: str) -> list[CommodityCandidate]:
+    def fake(
+        client: object, source: PriceSource, query: str, _api_key: str | None = None
+    ) -> list[CommodityCandidate]:
         if source == PriceSource.COINGECKO:
             raise RuntimeError("coingecko down")
         if source == PriceSource.OPEN_ER_API:

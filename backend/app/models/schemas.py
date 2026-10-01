@@ -107,6 +107,9 @@ class AuthUserRead(BaseModel):
     reconcile_location: str | None = None
     reconcile_budget: str | None = None
     reconcile_date: datetime | None = None
+    # Whether the account has a CoinGecko API key stored. The key itself is
+    # never returned; only its presence is exposed.
+    coingecko_api_key_set: bool = False
 
 
 class AuthTokensResponse(BaseModel):
@@ -122,6 +125,8 @@ class ProfileUpdateRequest(BaseModel):
     reconcile_location: str | None = None
     reconcile_budget: str | None = None
     reconcile_date: str | None = None
+    # Write-only: a blank string clears the stored key, ``None`` leaves it be.
+    coingecko_api_key: str | None = Field(default=None, max_length=200)
 
     @field_validator("base_currency")
     @classmethod
@@ -149,6 +154,19 @@ class PasswordChangeRequest(BaseModel):
     current_password: str = Field(min_length=1)
     new_password: str = Field(min_length=8)
     password_confirm: str = Field(min_length=8)
+
+
+class FeedConnectionTestRequest(BaseModel):
+    """Probe a price feed; ``api_key`` tests a typed value before it is saved."""
+
+    api_key: str | None = Field(default=None, max_length=200)
+
+
+class FeedConnectionRead(BaseModel):
+    """Result of a price-feed connectivity/credential check."""
+
+    ok: bool
+    detail: str
 
 
 # --------------------------------------------------------------------------- #

@@ -423,11 +423,12 @@ class LedgerService:
 
         With no ``source`` the query is run across every source and merged.
         """
+        api_key = self.get_coingecko_api_key()
         with price_feeds.default_client() as client:
             candidates: list[CommodityCandidate] = (
-                price_feeds.discover_commodities(client, source, query)
+                price_feeds.discover_commodities(client, source, query, api_key)
                 if source is not None
-                else price_feeds.discover_all(client, query)
+                else price_feeds.discover_all(client, query, api_key)
             )
         return [
             CommodityCandidateRead(
@@ -511,6 +512,32 @@ class LedgerService:
             return str(_field(record, "base_currency") or "USD")
 
         return self._memoized("base_currency", resolve)
+
+    def get_coingecko_api_key(self) -> str | None:
+        """The user's stored CoinGecko Demo API key, or ``None`` when unset.
+
+        Raises no error when the key is missing or unreadable: price feeds fall
+        back to the shared keyless pool.
+        """
+
+        def resolve() -> str | None:
+            try:
+                record = self.client.collection("users").get_one(self.user_id)
+            except ClientResponseError:
+                return None
+            return str(_field(record, "coingecko_api_key") or "").strip() or None
+
+        return self._memoized("coingecko_api_key", resolve)
+
+    def test_coingecko_connection(self, api_key: str | None = None) -> price_feeds.FeedCheck:
+        """Probe CoinGecko with ``api_key`` (or the stored one) and report back.
+
+        An explicit key lets the user try a value before saving it; when it is
+        blank the stored key is used, and with neither the check is keyless.
+        """
+        key = (api_key or "").strip() or self.get_coingecko_api_key()
+        with price_feeds.default_client() as client:
+            return price_feeds.check_coingecko(client, key)
 
     def _base_commodity_id(self) -> str | None:
         """The commodity id matching the user's base symbol, if catalogued.
@@ -694,7 +721,12 @@ class LedgerService:
         as_of = datetime.now(UTC)
         with price_feeds.default_client() as client:
             batch = price_feeds.build_quotes(
-                commodities, base_symbol, {commodity.symbol}, client, as_of
+                commodities,
+                base_symbol,
+                {commodity.symbol},
+                client,
+                as_of,
+                self.get_coingecko_api_key(),
             )
 
         updated = False
@@ -727,7 +759,9 @@ class LedgerService:
         base_symbol = self.get_base_currency()
         as_of = datetime.now(UTC)
         with price_feeds.default_client() as client:
-            batch = price_feeds.build_quotes(commodities, base_symbol, None, client, as_of)
+            batch = price_feeds.build_quotes(
+                commodities, base_symbol, None, client, as_of, self.get_coingecko_api_key()
+            )
 
         updated = 0
         for quote in batch.quotes:

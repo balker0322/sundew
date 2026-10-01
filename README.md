@@ -247,9 +247,14 @@ not (yet) wired into holdings or any ledger summary.
   crypto from CoinGecko (matched by coin, so `ref` disambiguates tickers), and
   stocks from the Nasdaq symbol list. The chosen row records its `source`
   (`open_er_api`, `coingecko`, `nasdaq`, …) and the source's own `ref`.
-- A commodity's price is fetched **from its own source** on demand; nothing is
-  fetched in bulk and only the requested commodity is stored.
-  `POST /commodities/{id}/refresh` returns the updated row plus any feed errors.
+- A commodity's price is fetched **from its own source** on demand (single or
+  via **Fetch all**); `POST /commodities/{id}/refresh` returns the updated row
+  plus any feed errors, and `POST /commodities/refresh` values every feedable
+  commodity in one pass.
+- **CoinGecko API key** — keyless CoinGecko requests share a small per-IP pool
+  (~10-30 calls/min), so **Settings → Price feeds** lets you store a free Demo
+  key (sent as the `x-cg-demo-api-key` header) to raise your own limit. The key
+  is per account, write-only, and never returned by the API.
 - A currency, crypto or stock commodity is feedable; `other` commodities only
   show a manually set price. Removing a commodity is refused while it is your
   base currency or is referenced by entries or prices, so history is never
@@ -268,6 +273,10 @@ PocketBase stopped — see the script's docstring).
 The **Settings** page (`/settings`) groups account maintenance:
 
 - **Profile** — change your username (email is set at registration).
+- **Price feeds** — store an optional CoinGecko Demo API key so live crypto
+  prices use your own quota instead of the shared keyless pool, with a **Test
+  connection** button that probes the feed (and validates a typed key) before
+  you save.
 - **Password** — change it while signed in. The session token is rotated
   automatically and you stay signed in on the current device.
 - **Tracking** — set the type of each location (`internal` / `income` /

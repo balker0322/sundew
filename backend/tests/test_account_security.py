@@ -192,6 +192,76 @@ def test_update_profile_rejects_a_bad_reconcile_date(jwt_client: TestClient, pb:
 
 
 # --------------------------------------------------------------------------- #
+# Feed API keys
+# --------------------------------------------------------------------------- #
+def test_update_profile_stores_but_never_echoes_the_coingecko_key(
+    jwt_client: TestClient, pb: FakePBClient
+) -> None:
+    _seed_user(pb)
+    response = jwt_client.patch(
+        "/api/v1/auth/profile", json={"coingecko_api_key": "  CG-demo-secret  "}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["coingecko_api_key_set"] is True
+    assert "coingecko_api_key" not in body  # the secret is never read back
+    assert pb.collection("users").store[0]["coingecko_api_key"] == "CG-demo-secret"
+
+
+def test_update_profile_clears_the_coingecko_key(jwt_client: TestClient, pb: FakePBClient) -> None:
+    _seed_user(pb)
+    pb.collection("users").update(USER_ID, {"coingecko_api_key": "CG-old"})
+    response = jwt_client.patch("/api/v1/auth/profile", json={"coingecko_api_key": ""})
+    assert response.status_code == 200
+    assert response.json()["coingecko_api_key_set"] is False
+    assert pb.collection("users").store[0]["coingecko_api_key"] == ""
+
+
+def test_coingecko_connection_test_returns_the_probe_result(
+    jwt_client: TestClient, pb: FakePBClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import nullcontext
+
+    from app.services import prices as price_feeds
+    from app.services.prices import FeedCheck
+
+    _seed_user(pb)
+    monkeypatch.setattr(price_feeds, "default_client", lambda: nullcontext(object()))
+    monkeypatch.setattr(
+        price_feeds,
+        "check_coingecko",
+        lambda _client, _key=None: FeedCheck(True, "CoinGecko accepted the API key."),
+    )
+
+    response = jwt_client.post("/api/v1/auth/feeds/coingecko/test", json={"api_key": "CG-demo"})
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "detail": "CoinGecko accepted the API key."}
+
+
+def test_coingecko_connection_test_falls_back_to_the_stored_key(
+    jwt_client: TestClient, pb: FakePBClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import nullcontext
+
+    from app.services import prices as price_feeds
+
+    _seed_user(pb)
+    pb.collection("users").update(USER_ID, {"coingecko_api_key": "CG-stored"})
+    monkeypatch.setattr(price_feeds, "default_client", lambda: nullcontext(object()))
+
+    seen: dict[str, str | None] = {}
+
+    def fake(_client, key=None):
+        seen["key"] = key
+        return price_feeds.FeedCheck(True, "ok")
+
+    monkeypatch.setattr(price_feeds, "check_coingecko", fake)
+    response = jwt_client.post("/api/v1/auth/feeds/coingecko/test", json={})
+    assert response.status_code == 200
+    assert seen["key"] == "CG-stored"
+
+
+# --------------------------------------------------------------------------- #
 # Token service + endpoints
 # --------------------------------------------------------------------------- #
 def test_generate_and_hash_api_key() -> None:

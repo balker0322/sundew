@@ -62,6 +62,12 @@ export default function SettingsPage(): JSX.Element {
   const [savingCurrency, setSavingCurrency] = useState(false);
   const [currencyMsg, setCurrencyMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
+  const [coingeckoKey, setCoingeckoKey] = useState("");
+  const [savingFeed, setSavingFeed] = useState(false);
+  const [feedMsg, setFeedMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [testingFeed, setTestingFeed] = useState(false);
+  const [feedTestMsg, setFeedTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
   const [reconcileLocation, setReconcileLocation] = useState(user?.reconcile_location ?? "");
   const [reconcileBudget, setReconcileBudget] = useState(user?.reconcile_budget ?? "");
   const [reconcileDate, setReconcileDate] = useState((user?.reconcile_date ?? "").slice(0, 10));
@@ -181,6 +187,39 @@ export default function SettingsPage(): JSX.Element {
       setCurrencyMsg({ type: "err", text: err instanceof Error ? err.message : "Failed to save base currency" });
     } finally {
       setSavingCurrency(false);
+    }
+  };
+
+  const saveFeedKey = async (event: FormEvent) => {
+    event.preventDefault();
+    setSavingFeed(true);
+    setFeedMsg(null);
+    const key = coingeckoKey.trim();
+    try {
+      const updated = await api.updateProfile({ coingecko_api_key: key });
+      updateSession({ token: getStoredToken() ?? "", user: updated });
+      setCoingeckoKey("");
+      setFeedMsg({ type: "ok", text: key ? "CoinGecko API key saved." : "CoinGecko API key removed." });
+    } catch (err) {
+      setFeedMsg({ type: "err", text: err instanceof Error ? err.message : "Failed to save the API key" });
+    } finally {
+      setSavingFeed(false);
+    }
+  };
+
+  const testFeed = async () => {
+    setTestingFeed(true);
+    setFeedTestMsg(null);
+    try {
+      const result = await api.testCoinGeckoConnection(coingeckoKey.trim() || null);
+      setFeedTestMsg({ ok: result.ok, text: result.detail });
+    } catch (err) {
+      setFeedTestMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : "Failed to test the connection",
+      });
+    } finally {
+      setTestingFeed(false);
     }
   };
 
@@ -469,6 +508,62 @@ export default function SettingsPage(): JSX.Element {
           </Link>
           . Add or remove the commodities this account uses there.
         </p>
+      </Card>
+
+      {/* Price feeds: optional per-user API keys for live feeds */}
+      <Card>
+        <SectionTitle
+          title="Price feeds"
+          hint="Live prices come from public feeds. CoinGecko's no-key access shares a small request pool, so a free Demo API key raises your own limit."
+        />
+        <form className="space-y-4" onSubmit={saveFeedKey}>
+          <Field
+            label="CoinGecko API key"
+            htmlFor="coingecko_api_key"
+            hint="Optional. A free Demo key is sent as x-cg-demo-api-key. Leave blank and save to remove the stored key."
+          >
+            <Input
+              id="coingecko_api_key"
+              type="password"
+              autoComplete="off"
+              placeholder={user?.coingecko_api_key_set ? "•••••••• (saved)" : "CG-…"}
+              value={coingeckoKey}
+              onChange={(event) => {
+                setCoingeckoKey(event.target.value);
+                setFeedTestMsg(null);
+              }}
+            />
+          </Field>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-slate-400 dark:text-slate-500">
+              {user?.coingecko_api_key_set
+                ? "A key is currently saved."
+                : "No key saved — using the shared keyless pool."}
+            </p>
+            <div className="flex items-center gap-3">
+              {feedMsg ? <SuccessBanner message={feedMsg.type === "ok" ? feedMsg.text : null} /> : null}
+              {feedMsg?.type === "err" ? <ErrorBanner message={feedMsg.text} /> : null}
+              <Button
+                type="button"
+                variant="secondary"
+                loading={testingFeed}
+                onClick={() => void testFeed()}
+              >
+                Test connection
+              </Button>
+              <Button type="submit" loading={savingFeed}>
+                Save
+              </Button>
+            </div>
+          </div>
+          {feedTestMsg ? (
+            feedTestMsg.ok ? (
+              <SuccessBanner message={feedTestMsg.text} />
+            ) : (
+              <ErrorBanner message={feedTestMsg.text} />
+            )
+          ) : null}
+        </form>
       </Card>
 
       {/* Tracking: which locations count toward tracked balances */}
