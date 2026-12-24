@@ -242,6 +242,12 @@ def me(user: AuthenticatedUser = Depends(resolve_jwt_user)) -> AuthTokensRespons
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session"
         ) from exc
 
+    # Sessions created before the app_config collection was bootstrapped have
+    # not had a chance to claim admin yet. Claim on session restore as well as
+    # login so the first existing account can still become admin after an
+    # upgrade without forcing a sign-out.
+    claim_admin_if_available(client, user.user_id)
+
     return AuthTokensResponse(
         token=auth.token,
         user=_to_auth_user(auth.record, is_admin_user=is_admin(client, user.user_id)),

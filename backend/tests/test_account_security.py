@@ -463,6 +463,30 @@ def test_auth_me_reports_admin_only_for_the_admin_account(
     assert response.json()["user"]["is_admin"] is True
 
 
+def test_auth_me_claims_admin_for_existing_session_after_bootstrap(
+    jwt_client: TestClient, pb: FakePBClient
+) -> None:
+    """A session opened before app_config existed must still claim admin."""
+    _seed_user(pb)
+    response = jwt_client.get("/api/v1/auth/me")
+    assert response.status_code == 200
+    assert response.json()["user"]["is_admin"] is True
+    record = pb.collection("app_config").get_one(ADMIN_CONFIG_ID)
+    assert record["admin"] == USER_ID
+
+
+def test_auth_me_does_not_steal_admin_from_existing_admin(
+    jwt_client: TestClient, pb: FakePBClient
+) -> None:
+    _seed_user(pb)
+    _seed_admin_config(pb, admin_id=OTHER_USER_ID)
+    response = jwt_client.get("/api/v1/auth/me")
+    assert response.status_code == 200
+    assert response.json()["user"]["is_admin"] is False
+    record = pb.collection("app_config").get_one(ADMIN_CONFIG_ID)
+    assert record["admin"] == OTHER_USER_ID
+
+
 def test_profile_update_keeps_admin_flag(jwt_client: TestClient, pb: FakePBClient) -> None:
     _seed_user(pb)
     _seed_admin_config(pb)
