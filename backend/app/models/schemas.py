@@ -669,6 +669,17 @@ class NetWorthSeriesResponse(BaseModel):
     points: list[NetWorthPointRead]
 
 
+class AnalyticsDashboardResponse(BaseModel):
+    """Everything the dashboard/report pages need, fetched and valued once."""
+
+    overview: AnalyticsOverviewResponse
+    cashflow_series: CashFlowSeriesResponse
+    networth_series: NetWorthSeriesResponse
+    entries: list[EntryRead]
+    locations: list[LocationRead]
+    budgets: list[BudgetRead]
+
+
 # --------------------------------------------------------------------------- #
 # CSV import / export
 # --------------------------------------------------------------------------- #

@@ -17,6 +17,7 @@ from app.core.pb_client import AuthenticatedUser, resolve_current_user
 from app.models.domain import VisibleLedgerReport
 from app.models.schemas import (
     AnalyticsBalancesResponse,
+    AnalyticsDashboardResponse,
     AnalyticsOverviewResponse,
     BudgetTotalRead,
     CashFlowBucketRead,
@@ -68,7 +69,7 @@ def _load_visible(service: LedgerService) -> tuple[VisibleLedgerReport, dict]:
     balances = compute_location_balances(movements=stock, locations=locations)
     return visible, {
         "cash_flow": cash_flow,
-        "entry_count": len(service.load_movements()),
+        "entry_count": service.movement_count(),
         "net_worth": balances.net_worth,
         "available": balances.available,
         "assets": balances.assets,
@@ -182,12 +183,7 @@ def holdings(service: LedgerService = Depends(_require_service)) -> HoldingsResp
     return _holding_reads(service)
 
 
-@router.get(
-    "/overview",
-    response_model=AnalyticsOverviewResponse,
-    summary="Combined Option-1 payload for the dashboard overview",
-)
-def overview(service: LedgerService = Depends(_require_service)) -> AnalyticsOverviewResponse:
+def _overview_response(service: LedgerService) -> AnalyticsOverviewResponse:
     visible, meta = _load_visible(service)
     report = meta["cash_flow"]
     holdings = service.holdings()
@@ -218,15 +214,7 @@ def overview(service: LedgerService = Depends(_require_service)) -> AnalyticsOve
     )
 
 
-@router.get(
-    "/cashflow/series",
-    response_model=CashFlowSeriesResponse,
-    summary="Month-by-month income vs expense over the visible economy",
-)
-def cashflow_series(
-    months: int | None = Query(default=None, ge=1, le=600, description="Limit to the trailing N months"),
-    service: LedgerService = Depends(_require_service),
-) -> CashFlowSeriesResponse:
+def _cashflow_series_response(service: LedgerService, months: int | None = None) -> CashFlowSeriesResponse:
     movements = service.load_valued_movements(service.price_book())
     locations = service.load_locations()
     report = compute_cashflow_series(movements=movements, locations=locations)
@@ -244,15 +232,7 @@ def cashflow_series(
     )
 
 
-@router.get(
-    "/networth/series",
-    response_model=NetWorthSeriesResponse,
-    summary="Running net worth (internal balances) by month end",
-)
-def networth_series(
-    months: int | None = Query(default=None, ge=1, le=600, description="Limit to the trailing N months"),
-    service: LedgerService = Depends(_require_service),
-) -> NetWorthSeriesResponse:
+def _networth_series_response(service: LedgerService, months: int | None = None) -> NetWorthSeriesResponse:
     postings = service.load_postings()
     locations = service.load_locations()
     report = compute_valued_networth_series(
@@ -272,3 +252,59 @@ def networth_series(
             for point in points
         ]
     )
+
+
+@router.get(
+    "/overview",
+    response_model=AnalyticsOverviewResponse,
+    summary="Combined Option-1 payload for the dashboard overview",
+)
+def overview(service: LedgerService = Depends(_require_service)) -> AnalyticsOverviewResponse:
+    return _overview_response(service)
+
+
+@router.get(
+    "/dashboard",
+    response_model=AnalyticsDashboardResponse,
+    summary="All report data for the dashboard in a single request",
+)
+def dashboard(service: LedgerService = Depends(_require_service)) -> AnalyticsDashboardResponse:
+    """Read the ledger once for every chart/report widget on a page.
+
+    The frontend previously fired overview, both series, entries, locations and
+    budgets as separate requests, each rescanning PocketBase. Sharing one
+    request-scoped service lets every payload reuse the same fetched records
+    and price book.
+    """
+    return AnalyticsDashboardResponse(
+        overview=_overview_response(service),
+        cashflow_series=_cashflow_series_response(service),
+        networth_series=_networth_series_response(service),
+        entries=service.list_entries(),
+        locations=service.list_locations(),
+        budgets=service.list_budgets(),
+    )
+
+
+@router.get(
+    "/cashflow/series",
+    response_model=CashFlowSeriesResponse,
+    summary="Month-by-month income vs expense over the visible economy",
+)
+def cashflow_series(
+    months: int | None = Query(default=None, ge=1, le=600, description="Limit to the trailing N months"),
+    service: LedgerService = Depends(_require_service),
+) -> CashFlowSeriesResponse:
+    return _cashflow_series_response(service, months)
+
+
+@router.get(
+    "/networth/series",
+    response_model=NetWorthSeriesResponse,
+    summary="Running net worth (internal balances) by month end",
+)
+def networth_series(
+    months: int | None = Query(default=None, ge=1, le=600, description="Limit to the trailing N months"),
+    service: LedgerService = Depends(_require_service),
+) -> NetWorthSeriesResponse:
+    return _networth_series_response(service, months)

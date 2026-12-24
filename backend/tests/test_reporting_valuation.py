@@ -149,3 +149,45 @@ def test_unpriced_movements_are_excluded_from_totals(api_client: TestClient, pb)
 
     overview = api_client.get("/api/v1/analytics/overview").json()
     assert overview["total_expense"] == "0.00"
+
+
+def test_price_book_handles_unsorted_history_and_manual_override() -> None:
+    points = [
+        _point("c-btc", "2026-02-01", "200"),
+        PricePoint(
+            commodity_id="c-btc",
+            date=datetime(2026, 1, 15, tzinfo=UTC),
+            price=Decimal(999),
+            source=PriceSource.MANUAL,
+        ),
+        _point("c-btc", "2026-01-15", "100"),
+        _point("c-btc", "2025-12-01", "50"),
+    ]
+    book = PriceBook("USD", {"c-btc": "BTC"}, {"c-btc": points})
+    # No point at or before the target: falls back to the earliest known price.
+    assert book.value("c-btc", Decimal(1), datetime(2025, 11, 1, tzinfo=UTC))[1] == Decimal(50)
+    # Latest point before the target wins.
+    assert book.value("c-btc", Decimal(1), datetime(2026, 1, 1, tzinfo=UTC))[1] == Decimal(50)
+    # Same calendar day follows the same stable latest/manual ordering as before.
+    assert book.value("c-btc", Decimal(1), datetime(2026, 1, 20, tzinfo=UTC))[1] == Decimal(100)
+    assert book.value("c-btc", Decimal(1), datetime(2026, 2, 10, tzinfo=UTC))[1] == Decimal(200)
+
+
+def test_dashboard_endpoint_returns_ledger_and_charts_together(api_client: TestClient, pb) -> None:
+    _seed_env(pb)
+    response = api_client.get("/api/v1/analytics/dashboard")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert set(body) == {
+        "overview",
+        "cashflow_series",
+        "networth_series",
+        "entries",
+        "locations",
+        "budgets",
+    }
+    assert body["overview"]["entry_count"] == 0
+    assert body["cashflow_series"]["buckets"] == []
+    assert body["networth_series"]["points"] == []
+    assert body["locations"][0]["id"] == "loc-cash"
+    assert body["budgets"][0]["id"] == "bud-food"

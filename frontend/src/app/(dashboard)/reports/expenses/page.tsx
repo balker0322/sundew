@@ -51,16 +51,11 @@ export default function ExpensesReportPage(): JSX.Element {
     setLoading(true);
     setError(null);
     try {
-      const [entryList, locationList, budgetList, cashflowData] = await Promise.all([
-        api.listEntries(),
-        api.listLocations(),
-        api.listBudgets(),
-        api.cashflowSeries(),
-      ]);
-      setEntries(entryList);
-      setLocations(locationList);
-      setBudgets(budgetList);
-      setCashflow(cashflowData.buckets);
+      const data = await api.dashboard();
+      setEntries(data.entries);
+      setLocations(data.locations);
+      setBudgets(data.budgets);
+      setCashflow(data.cashflow_series.buckets);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load the expenses report");
     } finally {

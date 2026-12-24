@@ -1,5 +1,6 @@
 import type {
   AdminConfig,
+  AnalyticsDashboard,
   AnalyticsOverview,
   ApiTokenIssued,
   ApiTokenRecord,
@@ -400,6 +401,9 @@ export const api = {
   // ---- Analytics -----------------------------------------------------------
   overview(): Promise<AnalyticsOverview> {
     return request("/analytics/overview");
+  },
+  dashboard(): Promise<AnalyticsDashboard> {
+    return request("/analytics/dashboard");
   },
   holdings(): Promise<Holdings> {
     return request("/analytics/holdings");

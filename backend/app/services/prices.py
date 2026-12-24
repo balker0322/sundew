@@ -547,11 +547,16 @@ def price_in_base(
 def resolve_price(points: list[PricePoint], target: date | datetime) -> PricePoint | None:
     """Most recent price at or before ``target``; a manual row wins its day."""
     target_date = target.date() if isinstance(target, datetime) else target
-    eligible = [point for point in points if point.date.date() <= target_date]
-    if not eligible:
-        return None
-    eligible.sort(key=lambda point: (point.date, point.source == PriceSource.MANUAL))
-    return eligible[-1]
+    best: PricePoint | None = None
+    best_key: tuple[datetime, bool] | None = None
+    for point in points:
+        if point.date.date() > target_date:
+            continue
+        key = (point.date, point.source == PriceSource.MANUAL)
+        if best_key is None or key >= best_key:
+            best = point
+            best_key = key
+    return best
 
 
 @dataclass(frozen=True)

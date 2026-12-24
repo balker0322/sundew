@@ -354,11 +354,18 @@ def compute_valued_networth_series(
             "illiquid": net_worth - available,
         }
 
+    current_period: str | None = None
     for posting in ordered:
+        period = _month_period(posting.transaction_date)
+        if current_period is not None and period != current_period:
+            # The series only reports month-end values, so value each month
+            # once after all of its postings — not after every single posting.
+            snapshot_at_month[current_period] = snapshot(current_period)
         if posting.location_id in internal:
             running[(posting.location_id, posting.commodity)] += posting.qty
-        period = _month_period(posting.transaction_date)
-        snapshot_at_month[period] = snapshot(period)
+        current_period = period
+    if current_period is not None:
+        snapshot_at_month[current_period] = snapshot(current_period)
 
     present = sorted(snapshot_at_month)
     points: list[NetWorthPoint] = []

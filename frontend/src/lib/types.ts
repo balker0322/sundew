@@ -258,6 +258,15 @@ export interface NetWorthSeries {
   points: NetWorthPoint[];
 }
 
+export interface AnalyticsDashboard {
+  overview: AnalyticsOverview;
+  cashflow_series: CashFlowSeries;
+  networth_series: NetWorthSeries;
+  entries: EntryRecord[];
+  locations: LocationRecord[];
+  budgets: BudgetRecord[];
+}
+
 export interface LocationPayload {
   name: string;
   type: LocationType;

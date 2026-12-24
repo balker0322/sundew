@@ -337,11 +337,14 @@ class LedgerService:
     # ------------------------------------------------------------------ #
     def _fetch_collection(self, collection: str, order: str = "-created") -> list[Any]:
         # PocketBase >= v0.40 renamed the list `sort` parameter to `order`.
-        # Older generations simply ignore the unknown `order` param.
+        # Older generations simply ignore the unknown `order` param. Ask for
+        # a larger 500-row page so a big ledger takes a handful of round trips
+        # instead of dozens of 100-row pages.
         try:
             return list(
                 self.client.collection(collection).get_full_list(
-                    query_params={"filter": f'user = "{self.user_id}"', "order": order}
+                    batch=500,
+                    query_params={"filter": f'user = "{self.user_id}"', "order": order},
                 )
             )
         except ClientResponseError as exc:
@@ -461,7 +464,8 @@ class LedgerService:
         """Whether any of the user's records in ``collection`` match a filter."""
         try:
             records = self.client.collection(collection).get_full_list(
-                query_params={"filter": f'({filter_expr}) && user = "{self.user_id}"'}
+                batch=500,
+                query_params={"filter": f'({filter_expr}) && user = "{self.user_id}"'},
             )
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
@@ -591,10 +595,15 @@ class LedgerService:
         return prices
 
     def load_prices(self, commodity_id: str | None = None) -> list[PricePoint]:
-        records = self._fetch_collection(PRICES_COLLECTION, "-date")
-        points = [self._price_domain(record) for record in records]
+        points = self._memoized(
+            "prices",
+            lambda: [
+                self._price_domain(record)
+                for record in self._fetch_collection(PRICES_COLLECTION, "-date")
+            ],
+        )
         if commodity_id is not None:
-            points = [point for point in points if point.commodity_id == commodity_id]
+            return [point for point in points if point.commodity_id == commodity_id]
         return points
 
     def _find_price_on(self, commodity_id: str, when: datetime) -> Any:
@@ -637,6 +646,7 @@ class LedgerService:
                 self.client.collection(PRICES_COLLECTION).create(data)
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
+        self._invalidate()
         return True
 
     def set_manual_price(self, commodity_id: str, when: datetime, price: Decimal) -> PriceRead:
@@ -660,10 +670,17 @@ class LedgerService:
                 record = self.client.collection(PRICES_COLLECTION).create(data)
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
+        self._invalidate()
         return self._price_read(record, symbols.get(commodity_id, ""))
 
     def latest_prices(self, before: datetime | None = None) -> list[LatestPriceRead]:
         """Resolve the latest stored price per commodity at or before ``before``."""
+        return self._memoized(
+            ("latest_prices", before),
+            lambda: self._latest_prices_uncached(before),
+        )
+
+    def _latest_prices_uncached(self, before: datetime | None) -> list[LatestPriceRead]:
         target = before or datetime.now(UTC)
         by_commodity: dict[str, list[PricePoint]] = defaultdict(list)
         for point in self.load_prices():
@@ -791,11 +808,20 @@ class LedgerService:
     # ------------------------------------------------------------------ #
     # Locations
     # ------------------------------------------------------------------ #
+    def _location_records(self) -> list[Any]:
+        return self._memoized(
+            "location_records",
+            lambda: self._fetch_collection(LOCATIONS_COLLECTION, "created"),
+        )
+
     def list_locations(self) -> list[LocationRead]:
-        return [self._location_read(record) for record in self._fetch_collection(LOCATIONS_COLLECTION, "created")]
+        return [self._location_read(record) for record in self._location_records()]
 
     def load_locations(self) -> list[Location]:
-        return [self._location_domain(record) for record in self._fetch_collection(LOCATIONS_COLLECTION, "created")]
+        return self._memoized(
+            "locations",
+            lambda: [self._location_domain(record) for record in self._location_records()],
+        )
 
     def get_location(self, location_id: str) -> LocationRead:
         return self._location_read(self._fetch_one(LOCATIONS_COLLECTION, location_id))
@@ -813,6 +839,7 @@ class LedgerService:
             record = self.client.collection(LOCATIONS_COLLECTION).create(data)
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
+        self._invalidate()
         return self._location_read(record)
 
     def update_location(self, location_id: str, payload: LocationUpdate) -> LocationRead:
@@ -840,6 +867,7 @@ class LedgerService:
             record = self.client.collection(LOCATIONS_COLLECTION).update(location_id, data)
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
+        self._invalidate()
         return self._location_read(record)
 
     def delete_location(self, location_id: str) -> None:
@@ -848,15 +876,25 @@ class LedgerService:
             self.client.collection(LOCATIONS_COLLECTION).delete(location_id)
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
+        self._invalidate()
 
     # ------------------------------------------------------------------ #
     # Budgets
     # ------------------------------------------------------------------ #
+    def _budget_records(self) -> list[Any]:
+        return self._memoized(
+            "budget_records",
+            lambda: self._fetch_collection(BUDGETS_COLLECTION, "created"),
+        )
+
     def list_budgets(self) -> list[BudgetRead]:
-        return [self._budget_read(record) for record in self._fetch_collection(BUDGETS_COLLECTION, "created")]
+        return [self._budget_read(record) for record in self._budget_records()]
 
     def load_budgets(self) -> list[Budget]:
-        return [self._budget_domain(record) for record in self._fetch_collection(BUDGETS_COLLECTION, "created")]
+        return self._memoized(
+            "budgets",
+            lambda: [self._budget_domain(record) for record in self._budget_records()],
+        )
 
     def get_budget(self, budget_id: str) -> BudgetRead:
         return self._budget_read(self._fetch_one(BUDGETS_COLLECTION, budget_id))
@@ -871,6 +909,7 @@ class LedgerService:
             record = self.client.collection(BUDGETS_COLLECTION).create(data)
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
+        self._invalidate()
         return self._budget_read(record)
 
     def update_budget(self, budget_id: str, payload: BudgetUpdate) -> BudgetRead:
@@ -886,6 +925,7 @@ class LedgerService:
             record = self.client.collection(BUDGETS_COLLECTION).update(budget_id, data)
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
+        self._invalidate()
         return self._budget_read(record)
 
     def delete_budget(self, budget_id: str) -> None:
@@ -894,6 +934,7 @@ class LedgerService:
             self.client.collection(BUDGETS_COLLECTION).delete(budget_id)
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
+        self._invalidate()
 
     # ------------------------------------------------------------------ #
     # Movements (movements stored as an entry + two journal lines)
@@ -921,11 +962,18 @@ class LedgerService:
 
     def _lines_for(self, entry_id: str) -> list[Any]:
         """Ordered journal lines belonging to one entry."""
-        lines = [
-            line
-            for line in self._fetch_collection(JOURNAL_COLLECTION, "sequence")
-            if _field(line, "entry") == entry_id
-        ]
+        try:
+            lines = list(
+                self.client.collection(JOURNAL_COLLECTION).get_full_list(
+                    batch=500,
+                    query_params={
+                        "filter": f'user = "{self.user_id}" && entry = "{entry_id}"',
+                        "order": "sequence",
+                    },
+                )
+            )
+        except ClientResponseError as exc:
+            raise self._translate_error(exc) from exc
         return sorted(lines, key=lambda line: _field(line, "sequence") or 0)
 
     def list_entries(self) -> list[EntryRead]:
@@ -936,7 +984,14 @@ class LedgerService:
             for entry in entries
         ]
 
+    def movement_count(self) -> int:
+        """Number of two-leg base-currency movements in the account."""
+        return len(self._entry_lines()[0])
+
     def load_movements(self) -> list[LedgerMovement]:
+        return self._memoized("movements", self._load_movements_uncached)
+
+    def _load_movements_uncached(self) -> list[LedgerMovement]:
         entries, by_entry = self._entry_lines()
         return [
             self._entry_domain(entry, by_entry.get(_field(entry, "id"), [])) for entry in entries
@@ -949,6 +1004,14 @@ class LedgerService:
         pass ``latest=True`` to value at the most recent price. Unpriced
         movements are dropped so a missing price never becomes a silent zero.
         """
+        return self._memoized(
+            ("valued_movements", latest, id(price_book)),
+            lambda: self._load_valued_movements_uncached(price_book, latest),
+        )
+
+    def _load_valued_movements_uncached(
+        self, price_book: PriceBook, latest: bool
+    ) -> list[LedgerMovement]:
         entries, by_entry = self._entry_lines()
         valued: list[LedgerMovement] = []
         for entry in entries:
@@ -1335,6 +1398,9 @@ class LedgerService:
         Reuses the memoised ledger scan so holding/valuation readers in the same
         request do not trigger another full fetch.
         """
+        return self._memoized("postings", self._load_postings_uncached)
+
+    def _load_postings_uncached(self) -> list[LedgerPosting]:
         entries, by_entry = self._all_entry_lines()
         entry_by_id = {_field(entry, "id"): entry for entry in entries}
         postings: list[LedgerPosting] = []
@@ -1364,22 +1430,30 @@ class LedgerService:
 
     def price_index(self) -> dict[str, Decimal]:
         """Latest known price per commodity id, in the user's base currency."""
-        prices: dict[str, Decimal] = {}
-        for latest in self.latest_prices():
-            if latest.price is not None:
-                prices[latest.commodity] = Decimal(latest.price)
-        return prices
+
+        def resolve() -> dict[str, Decimal]:
+            prices: dict[str, Decimal] = {}
+            for latest in self.latest_prices():
+                if latest.price is not None:
+                    prices[latest.commodity] = Decimal(latest.price)
+            return prices
+
+        return self._memoized("price_index", resolve)
 
     def price_book(self) -> PriceBook:
         """Dated price lookup for valuing movements at a point in time."""
-        points_by: dict[str, list[PricePoint]] = defaultdict(list)
-        for point in self.load_prices():
-            points_by[point.commodity_id].append(point)
-        return PriceBook(
-            base_symbol=self.get_base_currency(),
-            symbol_of=self.commodity_symbols(),
-            points_by_commodity=points_by,
-        )
+
+        def build() -> PriceBook:
+            points_by: dict[str, list[PricePoint]] = defaultdict(list)
+            for point in self.load_prices():
+                points_by[point.commodity_id].append(point)
+            return PriceBook(
+                base_symbol=self.get_base_currency(),
+                symbol_of=self.commodity_symbols(),
+                points_by_commodity=points_by,
+            )
+
+        return self._memoized("price_book", build)
 
     def holdings(self) -> HoldingsReport:
         return compute_holdings(

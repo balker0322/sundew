@@ -45,36 +45,20 @@ export default function CatalogPage(): JSX.Element {
     setLoading(true);
     setError(null);
     try {
-      const [
-        overview,
-        cashflow,
-        networth,
-        entries,
-        locations,
-        budgets,
-        holdings,
-        trades,
-        commodities,
-        prices,
-      ] = await Promise.all([
-        api.overview(),
-        api.cashflowSeries(),
-        api.networthSeries(),
-        api.listEntries(),
-        api.listLocations(),
-        api.listBudgets(),
+      const [data, holdings, trades, commodities, prices] = await Promise.all([
+        api.dashboard(),
         api.holdings(),
         api.listTrades(),
         api.listCommodities(),
         api.latestPrices(),
       ]);
       setState({
-        overview,
-        cashflow: cashflow.buckets,
-        networth: networth.points,
-        entries,
-        locations,
-        budgets,
+        overview: data.overview,
+        cashflow: data.cashflow_series.buckets,
+        networth: data.networth_series.points,
+        entries: data.entries,
+        locations: data.locations,
+        budgets: data.budgets,
         holdings,
         trades,
         commodities,

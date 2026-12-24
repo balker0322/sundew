@@ -9,6 +9,7 @@ surfaced rather than silently valued at zero.
 """
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Mapping
 from datetime import date, datetime
@@ -21,8 +22,8 @@ from app.models.domain import (
     Location,
     LocationType,
     PricePoint,
+    PriceSource,
 )
-from app.services.prices import resolve_price
 
 CENT = Decimal("0.01")
 ZERO = Decimal("0.00")
@@ -51,6 +52,25 @@ class PriceBook:
         self._base = base_symbol
         self._symbol_of = symbol_of
         self._points = points_by_commodity
+        # Resolving a price happens once per movement/posting/month snapshot,
+        # so pre-sort each commodity's series and binary-search it instead of
+        # re-filtering and sorting the whole history on every lookup.
+        self._sorted: dict[str, tuple[list[date], list[PricePoint]]] = {}
+        self._earliest: dict[str, PricePoint] = {}
+        for commodity, points in points_by_commodity.items():
+            ordered = sorted(points, key=lambda point: (point.date, point.source == PriceSource.MANUAL))
+            self._sorted[commodity] = ([point.date.date() for point in ordered], ordered)
+            if points:
+                self._earliest[commodity] = min(points, key=lambda point: point.date)
+
+    def _resolve(self, commodity: str, target: date | datetime) -> PricePoint | None:
+        """Most recent pre-sorted point at or before ``target`` (or earliest)."""
+        dates, ordered = self._sorted.get(commodity, ([], []))
+        if not ordered:
+            return None
+        target_date = target.date() if isinstance(target, datetime) else target
+        index = bisect_right(dates, target_date) - 1
+        return ordered[index] if index >= 0 else self._earliest[commodity]
 
     def symbol(self, commodity: str | None) -> str:
         if commodity is None:
@@ -64,18 +84,20 @@ class PriceBook:
         symbol = self.symbol(commodity)
         if commodity is None or symbol == self._base:
             return symbol, Decimal(1), qty
-        points = self._points.get(commodity, [])
-        if not points:
+        if commodity not in self._points:
             return symbol, None, None
-        point = resolve_price(points, target) or min(points, key=lambda item: item.date)
+        point = self._resolve(commodity, target)
+        if point is None:
+            return symbol, None, None
         return symbol, point.price, qty * point.price
 
     def index_at(self, target: date | datetime) -> dict[str, Decimal]:
         """Per-commodity price at ``target`` (for ``compute_holdings``)."""
         index: dict[str, Decimal] = {}
-        for commodity, points in self._points.items():
-            point = resolve_price(points, target) or min(points, key=lambda item: item.date)
-            index[commodity] = point.price
+        for commodity in self._points:
+            point = self._resolve(commodity, target)
+            if point is not None:
+                index[commodity] = point.price
         return index
 
 

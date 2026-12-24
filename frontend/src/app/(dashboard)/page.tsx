@@ -55,21 +55,13 @@ export default function OverviewPage(): JSX.Element {
     setLoading(true);
     setError(null);
     try {
-      const [overviewData, cashflowData, networthData, entryData, locationData, budgetData] =
-        await Promise.all([
-          api.overview(),
-          api.cashflowSeries(),
-          api.networthSeries(),
-          api.listEntries(),
-          api.listLocations(),
-          api.listBudgets(),
-        ]);
-      setOverview(overviewData);
-      setCashflow(cashflowData.buckets);
-      setNetworth(networthData.points);
-      setEntries(entryData);
-      setLocations(locationData);
-      setBudgets(budgetData);
+      const data = await api.dashboard();
+      setOverview(data.overview);
+      setCashflow(data.cashflow_series.buckets);
+      setNetworth(data.networth_series.points);
+      setEntries(data.entries);
+      setLocations(data.locations);
+      setBudgets(data.budgets);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load analytics");
     } finally {
