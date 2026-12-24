@@ -245,7 +245,7 @@ def _ensure_superuser(client: httpx.Client) -> str:
             "PocketBase (>= 0.23) does not allow creating superusers over the REST API, so "
             "create one first, then re-run this script:\n"
             f"    docker compose exec pocketbase /usr/local/bin/pocketbase superuser upsert "
-            f"{SUPERUSER_EMAIL} <your-password>\n"
+            f"{SUPERUSER_EMAIL} <your-password> --dir=/pb_data\n"
             "(or create it in the Admin UI at http://localhost:20062/_/ )"
         )
     return auth.json()["token"]

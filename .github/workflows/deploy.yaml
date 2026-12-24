@@ -58,7 +58,7 @@ jobs:
             PB_SUPERUSER_PASSWORD="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
             docker compose exec -T pocketbase \
               /usr/local/bin/pocketbase superuser upsert \
-              "$PB_SUPERUSER_EMAIL" "$PB_SUPERUSER_PASSWORD"
+              "$PB_SUPERUSER_EMAIL" "$PB_SUPERUSER_PASSWORD" --dir=/pb_data
           fi
           docker compose exec -T \
             -e PB_SUPERUSER_EMAIL="$PB_SUPERUSER_EMAIL" \

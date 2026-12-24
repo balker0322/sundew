@@ -131,7 +131,7 @@ PocketBase data is stored on the host via a bind mount at `$PB_DATA_DIR`
    superusers over the REST API, so use the container CLI:
 
    ```bash
-   docker compose exec pocketbase /usr/local/bin/pocketbase superuser upsert admin@example.com 'your-strong-password'
+   docker compose exec pocketbase /usr/local/bin/pocketbase superuser upsert admin@example.com 'your-strong-password' --dir=/pb_data
    ```
 
    > Alternative: uncomment `PB_ADMIN_EMAIL` / `PB_ADMIN_PASSWORD` in
@@ -449,7 +449,7 @@ Server prerequisites:
    To create the first human superuser for the PocketBase admin UI, run once:
 
    ```bash
-   docker compose exec pocketbase /usr/local/bin/pocketbase superuser upsert admin@example.com 'your-strong-password'
+   docker compose exec pocketbase /usr/local/bin/pocketbase superuser upsert admin@example.com 'your-strong-password' --dir=/pb_data
    ```
 
 No pre-cloned server directory and no `.env` file are required. Each run checks
