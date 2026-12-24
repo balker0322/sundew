@@ -25,6 +25,12 @@ function Icon({ path, className }: { path: string; className?: string }): JSX.El
   );
 }
 
+const ADMIN_ITEM = {
+  href: "/admin",
+  label: "Admin",
+  icon: "M12 3l7 3v5c0 4.4-2.8 8.1-7 10-4.2-1.9-7-5.6-7-10V6l7-3zM9.5 12l1.8 1.8 3.5-3.6",
+};
+
 const NAV = [
   {
     label: "Start here",
@@ -60,14 +66,19 @@ const NAV = [
 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   const pathname = usePathname();
-  const activeHref = NAV.flatMap((group) => group.items)
+  const { user } = useAuth();
+  const groups = user?.is_admin
+    ? [...NAV, { label: "Administration", items: [ADMIN_ITEM] }]
+    : NAV;
+  const activeHref = groups
+    .flatMap((group) => group.items)
     .map((item) => item.href)
     .filter((href) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`)))
     .sort((a, b) => b.length - a.length)[0];
 
   return (
     <nav className="flex-1 space-y-7 overflow-y-auto px-4 py-5">
-      {NAV.map((group) => (
+      {groups.map((group) => (
         <div key={group.label}>
           <p className="px-3 pb-2 text-[11px] font-medium text-side-faint">{group.label}</p>
           <ul className="space-y-1">

@@ -285,6 +285,31 @@ describe("api client", () => {
     ).rejects.toThrow("boom");
   });
 
+  it("reads the admin configuration", async () => {
+    const config = { public_url: "https://finance.example.com", variables: { support_email: "help@example.com" } };
+    fetchMock.mockResolvedValue(jsonResponse(200, config));
+
+    await expect(api.getAdminConfig()).resolves.toEqual(config);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${API_BASE_URL}/admin/config`);
+    expect(init.method).toBeUndefined();
+  });
+
+  it("updates admin configuration with a PUT", async () => {
+    const config = { public_url: "https://finance.example.com", variables: { support_email: "help@example.com" } };
+    fetchMock.mockResolvedValue(jsonResponse(200, config));
+
+    await expect(
+      api.updateAdminConfig({ public_url: config.public_url, variables: config.variables }),
+    ).resolves.toEqual(config);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${API_BASE_URL}/admin/config`);
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(String(init.body))).toEqual(config);
+  });
+
   it("posts a slot adjustment", async () => {
     const result = {
       adjusted: true,

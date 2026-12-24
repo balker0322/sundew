@@ -41,6 +41,7 @@ class FakePBCollection:
         self.store: list[dict[str, Any]] = []
         self.fail_next_create: ClientResponseError | None = None
         self.sequence = 0
+        self.auth_record_id: str | None = None
 
     def _next_id(self) -> str:
         self.sequence += 1
@@ -73,6 +74,8 @@ class FakePBCollection:
         record = dict(body_params or {})
         if "id" not in record:
             record["id"] = self._next_id()
+        elif any(existing["id"] == record["id"] for existing in self.store):
+            raise pb_error(400, "Failed to create record. ID already exists.")
         record.setdefault("created", "2026-01-01 00:00:00.000Z")
         record.setdefault("updated", record["created"])
         self.store.append(record)
@@ -98,13 +101,17 @@ class FakePBCollection:
     def auth_with_password(self, identity: str, password: str, query_params: dict[str, Any] | None = None) -> SimpleNamespace:
         for record in self.store:
             if record.get("email") == identity and record.get("password") == password:
+                self.auth_record_id = record["id"]
                 return SimpleNamespace(token=f"jwt-{record['id']}", record=dict(record))
         raise pb_error(400, "invalid credentials")
 
     def auth_refresh(self, query_params: dict[str, Any] | None = None) -> SimpleNamespace:
         if not self.store:
             raise pb_error(401, "invalid or expired token")
-        record = dict(self.store[0])
+        record = next(
+            (dict(record) for record in self.store if record["id"] == self.auth_record_id),
+            dict(self.store[0]),
+        )
         return SimpleNamespace(token=f"jwt-{record['id']}", record=record)
 
     def delete(self, record_id: str, query_params: dict[str, Any] | None = None) -> bool:

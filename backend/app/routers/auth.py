@@ -30,6 +30,7 @@ from app.models.schemas import (
     ProfileUpdateRequest,
     RegistrationRequest,
 )
+from app.services.app_config import claim_admin_if_available, is_admin
 from app.services.pb_service import LedgerService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -129,7 +130,7 @@ def _ensure_base_commodity(client: Any, user_id: str, symbol: str) -> str | None
     return _value(record, "id")
 
 
-def _to_auth_user(record: Any) -> AuthUserRead:
+def _to_auth_user(record: Any, *, is_admin_user: bool = False) -> AuthUserRead:
     """Map a PocketBase users record onto the public auth schema."""
     return AuthUserRead(
         id=_value(record, "id"),
@@ -143,6 +144,7 @@ def _to_auth_user(record: Any) -> AuthUserRead:
         reconcile_budget=_value(record, "reconcile_budget") or None,
         reconcile_date=_as_optional_datetime(_value(record, "reconcile_date")),
         coingecko_api_key_set=bool(str(_value(record, "coingecko_api_key") or "").strip()),
+        is_admin=is_admin_user,
     )
 
 
@@ -204,10 +206,12 @@ def register(payload: RegistrationRequest) -> AuthTokensResponse:
         if base_id:
             client.collection("users").update(user_id, {"base_commodity": base_id})
             auth = client.collection("users").auth_refresh()
+        claim_admin_if_available(client, user_id)
+        admin = is_admin(client, user_id)
     except ClientResponseError as exc:
         _raise_registration_error(exc)
 
-    return AuthTokensResponse(token=auth.token, user=_to_auth_user(auth.record))
+    return AuthTokensResponse(token=auth.token, user=_to_auth_user(auth.record, is_admin_user=admin))
 
 
 @router.post("/login", response_model=AuthTokensResponse, summary="Authenticate and obtain a session token")
@@ -220,7 +224,12 @@ def login(payload: LoginRequest) -> AuthTokensResponse:
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password"
         ) from exc
 
-    return AuthTokensResponse(token=auth.token, user=_to_auth_user(auth.record))
+    user_id = _value(auth.record, "id")
+    claim_admin_if_available(client, user_id)
+    return AuthTokensResponse(
+        token=auth.token,
+        user=_to_auth_user(auth.record, is_admin_user=is_admin(client, user_id)),
+    )
 
 
 @router.get("/me", response_model=AuthTokensResponse, summary="Refresh and return the current session")
@@ -233,7 +242,10 @@ def me(user: AuthenticatedUser = Depends(resolve_jwt_user)) -> AuthTokensRespons
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session"
         ) from exc
 
-    return AuthTokensResponse(token=auth.token, user=_to_auth_user(auth.record))
+    return AuthTokensResponse(
+        token=auth.token,
+        user=_to_auth_user(auth.record, is_admin_user=is_admin(client, user.user_id)),
+    )
 
 
 @router.patch("/profile", response_model=AuthUserRead, summary="Update the signed-in user's profile")
@@ -260,12 +272,13 @@ def update_profile(
         # A blank value clears the stored key; anything else replaces it.
         data["coingecko_api_key"] = payload.coingecko_api_key.strip()
     if not data:
-        return _to_auth_user(user.client.collection("users").get_one(user.user_id))
+        record = user.client.collection("users").get_one(user.user_id)
+        return _to_auth_user(record, is_admin_user=is_admin(user.client, user.user_id))
     try:
         record = user.client.collection("users").update(user.user_id, data)
     except ClientResponseError as exc:
         _raise_pb_error(exc)
-    return _to_auth_user(record)
+    return _to_auth_user(record, is_admin_user=is_admin(user.client, user.user_id))
 
 
 @router.post(
@@ -306,8 +319,9 @@ def change_password(
     except ClientResponseError as exc:
         _raise_pb_error(exc)
 
+    relogin_client = build_anonymous_client()
     try:
-        auth = build_anonymous_client().collection("users").auth_with_password(email, payload.new_password)
+        auth = relogin_client.collection("users").auth_with_password(email, payload.new_password)
     except ClientResponseError as exc:
         # Password updated but re-login failed; surface an actionable error.
         raise HTTPException(
@@ -315,7 +329,10 @@ def change_password(
             detail="Password updated. Please sign in again with your new password.",
         ) from exc
 
-    return AuthTokensResponse(token=auth.token, user=_to_auth_user(auth.record))
+    return AuthTokensResponse(
+        token=auth.token,
+        user=_to_auth_user(auth.record, is_admin_user=is_admin(relogin_client, user.user_id)),
+    )
 
 
 @router.post(

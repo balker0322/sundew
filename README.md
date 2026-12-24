@@ -119,7 +119,8 @@ PocketBase data is stored on the host via a bind mount at `$PB_DATA_DIR`
    > `docker-compose.yml`; the image creates the superuser on boot.
 
 2. **Create the collections + API rules** (`locations`, `budgets`,
-   `transactions`, `api_keys`), all scoped to `@request.auth.id`:
+   `entries`, `journal`, `commodities`, `prices`, `api_keys`, `app_config`),
+   all scoped to `@request.auth.id`:
 
    ```bash
    docker compose exec -e PB_SUPERUSER_EMAIL=admin@example.com \
@@ -314,6 +315,36 @@ the root `.env`.
 curl -H "X-API-Key: sd_live_..." http://localhost:41302/api/v1/analytics/balances
 ```
 
+## Admin account & configuration
+
+The first account to register — or, on an existing install, the first account
+to log in after the bootstrap script adds `app_config` — becomes the **admin**.
+Admin accounts are a superset of normal accounts: every ledger, settings and
+reporting feature works unchanged, and the sidebar additionally shows
+**Administration → Admin** (`/admin`).
+
+- **Admin-only configuration page** — `/admin` manages install-wide variables.
+  It includes the **public URL** (`public_url`) plus any extra name/value
+  configuration variables. The page and API reject non-admin accounts.
+- **Backend enforcement** — `/api/v1/admin/config` (`GET`/`PUT`) requires a
+  signed-in JWT whose user owns the singleton `app_config` record; other users
+  get `403`.
+- **Atomic first-admin claim** — the `app_config` record id is fixed
+  (`sundewconfig001`). PocketBase API rules allow any authenticated account to
+  create only that id as themselves as admin, so the first account claims it
+  and all later attempts collide on the primary key. Updating the `admin`
+  relation is forbidden, and the record cannot be deleted through the API.
+- **Upgrading an existing deployment** — re-run the bootstrap script so the
+  `app_config` collection and its rules exist:
+
+  ```bash
+  docker compose exec -e PB_SUPERUSER_EMAIL=admin@example.com \
+    -e PB_SUPERUSER_PASSWORD='your-strong-password' \
+    fastapi python scripts/bootstrap_pb.py
+  ```
+
+  Then sign in with the account that should own the configuration.
+
 ## Environment configuration
 
 Defaults are committed in `docker-compose.yml`; `.env` at the repository root
@@ -366,10 +397,10 @@ npm run dev
 ## Tests
 
 ```bash
-# Backend (133 tests, hermetic — no PocketBase needed)
+# Backend (hermetic — no PocketBase needed)
 cd backend && uv run pytest
 
-# Frontend (63 tests)
+# Frontend
 cd frontend && npm test        # or: npx vitest run
 ```
 

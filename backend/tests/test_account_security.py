@@ -381,3 +381,156 @@ def test_jwt_only_endpoints_reject_api_key(monkeypatch: pytest.MonkeyPatch) -> N
         # /auth/me requires a real bearer JWT; a lone API key must not pass.
         response = client.get("/api/v1/auth/me", headers={"X-API-Key": "k"})
     assert response.status_code == 401
+
+
+# --------------------------------------------------------------------------- #
+# Admin account + admin-only configuration
+# --------------------------------------------------------------------------- #
+ADMIN_CONFIG_ID = "sundewconfig001"
+
+
+def _seed_admin_config(pb: FakePBClient, admin_id: str = USER_ID) -> dict:
+    return pb.seed(
+        "app_config",
+        id=ADMIN_CONFIG_ID,
+        admin=admin_id,
+        public_url="",
+        variables={},
+    )
+
+
+def test_first_registered_account_becomes_admin_and_later_ones_do_not(
+    pb: FakePBClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.routers.auth.build_anonymous_client", lambda: pb)
+
+    with TestClient(app) as client:
+        first = client.post(
+            "/api/v1/auth/register",
+            json={"email": "first@example.com", "password": "first-password", "password_confirm": "first-password"},
+        )
+        assert first.status_code == 201, first.text
+        assert first.json()["user"]["is_admin"] is True
+
+        second = client.post(
+            "/api/v1/auth/register",
+            json={"email": "second@example.com", "password": "second-password", "password_confirm": "second-password"},
+        )
+        assert second.status_code == 201, second.text
+        assert second.json()["user"]["is_admin"] is False
+
+        again = client.post(
+            "/api/v1/auth/login",
+            json={"email": "first@example.com", "password": "first-password"},
+        )
+        assert again.status_code == 200
+        assert again.json()["user"]["is_admin"] is True
+
+    record = pb.collection("app_config").get_one(ADMIN_CONFIG_ID)
+    assert record["admin"] == first.json()["user"]["id"]
+
+
+def test_first_login_on_an_existing_install_claims_admin(
+    pb: FakePBClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_user(pb, email="existing@example.com")
+    _seed_user(pb, user_id=OTHER_USER_ID, email="later@example.com")
+    monkeypatch.setattr("app.routers.auth.build_anonymous_client", lambda: pb)
+
+    with TestClient(app) as client:
+        first = client.post(
+            "/api/v1/auth/login",
+            json={"email": "existing@example.com", "password": USER_PASSWORD},
+        )
+        assert first.status_code == 200
+        assert first.json()["user"]["is_admin"] is True
+
+        second = client.post(
+            "/api/v1/auth/login",
+            json={"email": "later@example.com", "password": USER_PASSWORD},
+        )
+        assert second.status_code == 200
+        assert second.json()["user"]["is_admin"] is False
+
+
+def test_auth_me_reports_admin_only_for_the_admin_account(
+    jwt_client: TestClient, pb: FakePBClient
+) -> None:
+    _seed_user(pb)
+    _seed_admin_config(pb)
+    response = jwt_client.get("/api/v1/auth/me")
+    assert response.status_code == 200
+    assert response.json()["user"]["is_admin"] is True
+
+
+def test_profile_update_keeps_admin_flag(jwt_client: TestClient, pb: FakePBClient) -> None:
+    _seed_user(pb)
+    _seed_admin_config(pb)
+    response = jwt_client.patch("/api/v1/auth/profile", json={"username": "steward"})
+    assert response.status_code == 200
+    assert response.json()["is_admin"] is True
+
+
+def test_admin_reads_and_updates_config(jwt_client: TestClient, pb: FakePBClient) -> None:
+    _seed_user(pb)
+    _seed_admin_config(pb)
+
+    initial = jwt_client.get("/api/v1/admin/config")
+    assert initial.status_code == 200
+    assert initial.json() == {"public_url": "", "variables": {}}
+
+    saved = jwt_client.put(
+        "/api/v1/admin/config",
+        json={
+            "public_url": " https://finance.example.com ",
+            "variables": {"support_email": "help@example.com", "environment_label": "Home"},
+        },
+    )
+    assert saved.status_code == 200
+    assert saved.json() == {
+        "public_url": "https://finance.example.com",
+        "variables": {"support_email": "help@example.com", "environment_label": "Home"},
+    }
+
+    stored = pb.collection("app_config").get_one(ADMIN_CONFIG_ID)
+    assert stored["public_url"] == "https://finance.example.com"
+    assert stored["variables"] == {"support_email": "help@example.com", "environment_label": "Home"}
+    assert stored["admin"] == USER_ID
+
+    # Partial updates leave unspecified fields untouched; blank clears the URL.
+    cleared = jwt_client.put("/api/v1/admin/config", json={"public_url": ""})
+    assert cleared.status_code == 200
+    assert cleared.json()["public_url"] == ""
+    assert cleared.json()["variables"] == stored["variables"]
+
+
+def test_admin_config_requires_admin_account(jwt_client: TestClient, pb: FakePBClient) -> None:
+    _seed_user(pb)
+    _seed_admin_config(pb, admin_id=OTHER_USER_ID)
+
+    assert jwt_client.get("/api/v1/admin/config").status_code == 403
+    assert jwt_client.put("/api/v1/admin/config", json={"public_url": "https://x.example"}).status_code == 403
+    # A failed attempt must not modify the stored config.
+    assert pb.collection("app_config").get_one(ADMIN_CONFIG_ID)["public_url"] == ""
+
+
+def test_admin_config_requires_authentication() -> None:
+    with TestClient(app) as client:
+        assert client.get("/api/v1/admin/config").status_code == 401
+        assert client.put("/api/v1/admin/config", json={"public_url": "https://x.example"}).status_code == 401
+
+
+def test_admin_config_validates_public_url_and_variables(
+    jwt_client: TestClient, pb: FakePBClient
+) -> None:
+    _seed_user(pb)
+    _seed_admin_config(pb)
+
+    assert jwt_client.put("/api/v1/admin/config", json={"public_url": "not-a-url"}).status_code == 422
+    assert jwt_client.put("/api/v1/admin/config", json={"public_url": "ftp://example.com"}).status_code == 422
+    assert jwt_client.put(
+        "/api/v1/admin/config", json={"variables": {"bad key": "value"}}
+    ).status_code == 422
+    assert jwt_client.put(
+        "/api/v1/admin/config", json={"variables": {"1starts_with_digit": "value"}}
+    ).status_code == 422

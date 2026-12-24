@@ -6,8 +6,10 @@ binary floating point drift between the gateway and the browser.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -110,11 +112,65 @@ class AuthUserRead(BaseModel):
     # Whether the account has a CoinGecko API key stored. The key itself is
     # never returned; only its presence is exposed.
     coingecko_api_key_set: bool = False
+    # Admins are a superset of normal accounts: every normal endpoint works
+    # unchanged, plus the admin-only configuration API/page.
+    is_admin: bool = False
 
 
 class AuthTokensResponse(BaseModel):
     token: str
     user: AuthUserRead
+
+
+_CONFIG_KEY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
+
+
+class AdminConfigRead(BaseModel):
+    """Application-wide configuration exposed to the admin account."""
+
+    public_url: str = ""
+    variables: dict[str, str] = Field(default_factory=dict)
+
+
+class AdminConfigUpdateRequest(BaseModel):
+    """Partial update of the application configuration."""
+
+    public_url: str | None = Field(default=None, max_length=2048)
+    variables: dict[str, str] | None = None
+
+    @field_validator("public_url")
+    @classmethod
+    def validate_public_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return ""
+        parsed = urlparse(cleaned)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError("Public URL must be a valid http(s) URL")
+        return cleaned
+
+    @field_validator("variables")
+    @classmethod
+    def validate_variables(cls, value: dict[str, str] | None) -> dict[str, str] | None:
+        if value is None:
+            return None
+        if len(value) > 100:
+            raise ValueError("At most 100 configuration variables are allowed")
+        cleaned: dict[str, str] = {}
+        for key, item in value.items():
+            name = key.strip()
+            if not _CONFIG_KEY_RE.fullmatch(name):
+                raise ValueError(
+                    "Variable names must start with a letter and contain only letters, digits, '_', '-' or '.'"
+                )
+            if len(item) > 2000:
+                raise ValueError(f"Variable '{name}' is too long")
+            if name in cleaned:
+                raise ValueError(f"Duplicate variable name: {name}")
+            cleaned[name] = item
+        return cleaned
 
 
 class ProfileUpdateRequest(BaseModel):

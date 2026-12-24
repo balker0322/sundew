@@ -168,6 +168,24 @@ COLLECTIONS: list[dict[str, Any]] = [
         "deleteRule": '@request.auth.id != "" && user = @request.auth.id',
     },
     {
+        # Singleton global configuration for the admin account (fixed id
+        # ``sundewconfig001``). The admin relation identifies the account that
+        # may update it; the create rule only accepts that fixed record id so
+        # the first authenticated account claims admin atomically and later
+        # accounts collide on the primary key. Updating ``admin`` is forbidden.
+        "name": "app_config",
+        "type": "base",
+        "schema": [
+            {"name": "admin", "type": "relation", "required": True, "options": {"collectionId": "users"}},
+            {"name": "public_url", "type": "text", "required": False},
+            {"name": "variables", "type": "json", "required": False},
+        ],
+        "listRule": '@request.auth.id != "" && admin = @request.auth.id',
+        "viewRule": '@request.auth.id != "" && admin = @request.auth.id',
+        "createRule": '@request.auth.id != "" && @request.body.id = "sundewconfig001" && @request.body.admin = @request.auth.id',
+        "updateRule": '@request.auth.id != "" && admin = @request.auth.id && @request.body.admin:changed = false',
+    },
+    {
         "name": "api_keys",
         "type": "base",
         "schema": [

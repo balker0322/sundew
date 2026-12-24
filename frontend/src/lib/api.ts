@@ -1,4 +1,5 @@
 import type {
+  AdminConfig,
   AnalyticsOverview,
   ApiTokenIssued,
   ApiTokenRecord,
@@ -224,6 +225,14 @@ export const api = {
   },
   testCoinGeckoConnection(apiKey?: string | null): Promise<FeedConnection> {
     return request("/auth/feeds/coingecko/test", json("POST", { api_key: apiKey ?? null }));
+  },
+
+  // ---- Admin configuration (admin accounts only) ---------------------------
+  getAdminConfig(): Promise<AdminConfig> {
+    return request("/admin/config");
+  },
+  updateAdminConfig(payload: Partial<AdminConfig>): Promise<AdminConfig> {
+    return request("/admin/config", json("PUT", payload));
   },
 
   // ---- Commodities ---------------------------------------------------------

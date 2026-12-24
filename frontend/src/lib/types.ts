@@ -145,6 +145,12 @@ export interface AuthUser {
   reconcile_budget?: string | null;
   reconcile_date?: string | null;
   coingecko_api_key_set: boolean;
+  is_admin: boolean;
+}
+
+export interface AdminConfig {
+  public_url: string;
+  variables: Record<string, string>;
 }
 
 export interface AuthSession {

@@ -107,5 +107,18 @@
     "createRule": "@request.auth.id != \"\" && @request.body.user = @request.auth.id",
     "updateRule": "@request.auth.id != \"\" && user = @request.auth.id",
     "deleteRule": "@request.auth.id != \"\" && user = @request.auth.id"
+  },
+  {
+    "name": "app_config",
+    "type": "base",
+    "schema": [
+      { "name": "admin", "type": "relation", "required": true, "options": { "collectionId": "users", "maxSelect": 1 } },
+      { "name": "public_url", "type": "text", "required": false },
+      { "name": "variables", "type": "json", "required": false }
+    ],
+    "listRule": "@request.auth.id != \"\" && admin = @request.auth.id",
+    "viewRule": "@request.auth.id != \"\" && admin = @request.auth.id",
+    "createRule": "@request.auth.id != \"\" && @request.body.id = \"sundewconfig001\" && @request.body.admin = @request.auth.id",
+    "updateRule": "@request.auth.id != \"\" && admin = @request.auth.id && @request.body.admin:changed = false"
   }
 ]
