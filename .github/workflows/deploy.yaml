@@ -37,4 +37,8 @@ jobs:
         run: |
           set -euo pipefail
           docker compose up -d --build --remove-orphans
+          # nginx's config is a bind-mounted file, so compose keeps the old
+          # container running even when default.conf changes. Restart it so
+          # every deployment loads the current config.
+          docker compose restart nginx
           docker compose ps
