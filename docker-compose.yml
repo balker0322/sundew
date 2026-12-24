@@ -17,8 +17,9 @@ services:
     ports:
       - "${POCKETBASE_PORT:-20062}:8090"
     volumes:
-      # Bind mount (not a named volume) so data lives at $PB_DATA_DIR (see .env).
-      - ${PB_DATA_DIR:?Set PB_DATA_DIR in .env}:/pb_data
+      # Bind mount (not a named volume) so data lives on the host. The default
+      # works without a .env file; set PB_DATA_DIR to override it.
+      - ${PB_DATA_DIR:-/var/lib/sundew/pb_data}:/pb_data
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8090/api/health"]
       interval: 10s
@@ -39,8 +40,8 @@ services:
       - ENVIRONMENT=production
       - CORS_ORIGINS=["http://localhost:${NEXTJS_PORT:-34349}","http://localhost:${NGINX_PORT:-41302}"]
       # Required at runtime only for personal-access-token API keys.
-      - PB_SUPERUSER_EMAIL=${PB_SUPERUSER_EMAIL}
-      - PB_SUPERUSER_PASSWORD=${PB_SUPERUSER_PASSWORD}
+      - PB_SUPERUSER_EMAIL=${PB_SUPERUSER_EMAIL:-}
+      - PB_SUPERUSER_PASSWORD=${PB_SUPERUSER_PASSWORD:-}
     depends_on:
       pocketbase:
         condition: service_healthy

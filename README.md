@@ -78,9 +78,12 @@ which locations are tracked, light/dark/system appearance, and
 ## Quick start
 
 ```bash
-cp .env.example .env            # edit values, especially PB_DATA_DIR & secrets
 docker compose up -d --build
 ```
+
+All defaults live in `docker-compose.yml`, so no `.env` is required to start.
+Copy `.env.example` to `.env` only when you want to override the defaults
+(ports, data path, or superuser credentials).
 
 Services:
 
@@ -93,9 +96,9 @@ Services:
 | http://localhost:42951 | FastAPI (direct, docs at `/docs`) |
 | http://localhost:20062 | PocketBase (direct) |
 
-Host ports are configured in `.env` (`NGINX_PORT`, `NEXTJS_PORT`, `API_PORT`,
-`POCKETBASE_PORT`) and deliberately use high, non-standard numbers to reduce
-collisions. The container-internal ports stay fixed (`nextjs:3000`,
+Host ports are configured in `docker-compose.yml` with optional `.env`
+overrides (`NGINX_PORT`, `NEXTJS_PORT`, `API_PORT`, `POCKETBASE_PORT`) and
+deliberately use high, non-standard numbers to reduce collisions. The container-internal ports stay fixed (`nextjs:3000`,
 `fastapi:8000`, `pocketbase:8090`), so only the host mappings need editing.
 `NGINX_PORT` is baked into the UI's API URL at build time — rebuild the
 `nextjs` service after changing it.
@@ -313,11 +316,12 @@ curl -H "X-API-Key: sd_live_..." http://localhost:41302/api/v1/analytics/balance
 
 ## Environment configuration
 
-There is **one** `.env` at the repository root (see `.env.example`):
+Defaults are committed in `docker-compose.yml`; `.env` at the repository root
+is an **optional** override file (template: `.env.example`).
 
 | Variable | Used by | Example |
 |---|---|---|
-| `PB_DATA_DIR` | docker compose (bind mount) | `~/data/sundew/pb_data` |
+| `PB_DATA_DIR` | docker compose (bind mount) | `/var/lib/sundew/pb_data` |
 | `NGINX_PORT` | docker compose (host port for nginx) | `41302` |
 | `NEXTJS_PORT` | docker compose (host port for Next.js) | `34349` |
 | `API_PORT` | docker compose (host port for FastAPI) | `42951` |
@@ -325,7 +329,7 @@ There is **one** `.env` at the repository root (see `.env.example`):
 | `POCKETBASE_URL` | backend local dev | `http://127.0.0.1:20062` |
 | `ENVIRONMENT` | backend local dev | `development` |
 | `CORS_ORIGINS` | backend local dev (JSON array) | `["http://localhost:34349","http://localhost:41302"]` |
-| `PB_SUPERUSER_EMAIL` / `PB_SUPERUSER_PASSWORD` | bootstrap script + API-key validation at runtime | `admin@example.com` |
+| `PB_SUPERUSER_EMAIL` / `PB_SUPERUSER_PASSWORD` | bootstrap script + API-key validation at runtime (optional, not committed) | `admin@example.com` |
 
 Notes:
 
@@ -377,19 +381,17 @@ Actions runner** installed on the server.
 
 Server prerequisites:
 
-1. The repository is cloned at the path in the workflow's `DEPLOY_DIR`
-   (default: `/opt/sundew`). Change `DEPLOY_DIR` at the top of the workflow if
-   your checkout lives elsewhere.
-2. `.env` exists in that directory (copy from `.env.example` and set the
-   PocketBase data path, ports, and superuser credentials). It is gitignored,
-   stays on the server, and is never committed or removed by the workflow.
-3. Docker Compose is available to the runner user, and that user has permission
-   to update the checkout and run Docker.
+1. A self-hosted runner is registered for this repository on the server.
+2. Docker Compose is available to the runner user, and that user has permission
+   to run Docker.
 
-On each deploy, the workflow fetches the latest `main` through the runner's
-authenticated checkout, resets the server checkout to that commit, preserves
-ignored files such as `.env`, then runs `docker compose up -d --build
---remove-orphans`. No deployment secrets are stored in the repository.
+No pre-cloned server directory and no `.env` file are required. Each run checks
+out `main` into the runner's workspace, validates `docker-compose.yml`, then
+runs `docker compose up -d --build --remove-orphans` there. All non-sensitive
+defaults (ports, data path) live in `docker-compose.yml`; PocketBase data is
+stored on the host at `/var/lib/sundew/pb_data` unless `PB_DATA_DIR` is
+overridden. Sensitive credentials such as `PB_SUPERUSER_PASSWORD` are never
+committed and can be supplied as runtime environment overrides when needed.
 
 ## Data persistence & backups
 
@@ -397,7 +399,7 @@ PocketBase data lives on the host (never inside the container):
 
 ```bash
 docker volume ls                                  # named volumes (none used for pb data)
-ls -la /home/macadmin/data/sundew/pb_data   # where PB_DATA_DIR points
+ls -la /var/lib/sundew/pb_data              # default when PB_DATA_DIR is unset
 tar czf pb_data.tgz -C "$(dirname "$PB_DATA_DIR")/pb_data" .
 ```
 
@@ -412,5 +414,6 @@ tar czf pb_data.tgz -C "$(dirname "$PB_DATA_DIR")/pb_data" .
   `order`; the backend already sends `order`.
 - **Bootstrap says "could not authenticate"** — create the superuser first
   (CLI or Admin UI), then re-run the script.
-- **PB data gone after setup** — check `PB_DATA_DIR` is set in `.env` and the
-  directory exists; verify with `docker compose exec pocketbase ls /pb_data`.
+- **PB data gone after setup** — check the host `PB_DATA_DIR` (default
+  `/var/lib/sundew/pb_data`) and its permissions; verify with
+  `docker compose exec pocketbase ls /pb_data`.
