@@ -19,9 +19,9 @@ export function Field({
       <Label htmlFor={htmlFor}>{label}</Label>
       {children}
       {error ? (
-        <p className="text-xs text-red-600 dark:text-red-400">{error}</p>
+        <p className="text-xs font-medium text-down">{error}</p>
       ) : hint ? (
-        <p className="text-xs text-slate-500 dark:text-slate-400">{hint}</p>
+        <p className="text-xs leading-relaxed text-ink-muted">{hint}</p>
       ) : null}
     </div>
   );
@@ -30,7 +30,7 @@ export function Field({
 export function Label({ className, ...props }: LabelHTMLAttributes<HTMLLabelElement>): JSX.Element {
   return (
     <label
-      className={cn("block text-sm font-medium text-slate-700 dark:text-slate-300", className)}
+      className={cn("block text-[13px] font-medium text-ink-soft", className)}
       {...props}
     />
   );
@@ -40,9 +40,10 @@ export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElem
   return (
     <input
       className={cn(
-        "block w-full rounded-md border-0 px-3 py-2 text-sm text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300",
-        "placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600",
-        "dark:bg-slate-800 dark:text-slate-100 dark:ring-slate-600 dark:placeholder:text-slate-500 dark:focus:ring-indigo-500",
+        "block w-full rounded-xl border-0 bg-surface px-3.5 py-2.5 text-sm text-ink shadow-[inset_0_1px_2px_rgb(11_21_18/0.04)] ring-1 ring-inset ring-line-strong",
+        "transition placeholder:text-ink-muted/70 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brand",
+        "disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-ink-muted",
+        "dark:shadow-none",
         className,
       )}
       {...props}
@@ -54,9 +55,10 @@ export function Select({ className, children, ...props }: SelectHTMLAttributes<H
   return (
     <select
       className={cn(
-        "block w-full rounded-md border-0 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300",
-        "focus:ring-2 focus:ring-inset focus:ring-indigo-600",
-        "dark:bg-slate-800 dark:text-slate-100 dark:ring-slate-600 dark:focus:ring-indigo-500",
+        "block w-full rounded-xl border-0 bg-surface px-3.5 py-2.5 pr-9 text-sm text-ink shadow-[inset_0_1px_2px_rgb(11_21_18/0.04)] ring-1 ring-inset ring-line-strong",
+        "transition focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brand",
+        "disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-ink-muted",
+        "dark:shadow-none",
         className,
       )}
       {...props}
@@ -71,8 +73,7 @@ export function Checkbox({ className, ...props }: InputHTMLAttributes<HTMLInputE
     <input
       type="checkbox"
       className={cn(
-        "h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-2 focus:ring-indigo-500",
-        "dark:border-slate-600 dark:bg-slate-800 dark:focus:ring-indigo-400",
+        "h-4 w-4 rounded border-line-strong bg-surface accent-[rgb(var(--brand))] focus:ring-2 focus:ring-dew focus:ring-offset-2 focus:ring-offset-surface",
         className,
       )}
       {...props}
@@ -84,7 +85,7 @@ export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>): J
   return (
     <div
       className={cn(
-        "rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900",
+        "rounded-2xl border border-line/80 bg-surface p-5 shadow-bog sm:p-6",
         className,
       )}
       {...props}
@@ -101,9 +102,7 @@ export function CardHeader({
 }): JSX.Element {
   return (
     <div className="mb-4 flex items-center justify-between gap-3">
-      <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-        {title}
-      </h3>
+      <h3 className="font-display text-lg font-semibold text-ink">{title}</h3>
       {action}
     </div>
   );
@@ -112,7 +111,10 @@ export function CardHeader({
 export function ErrorBanner({ message }: { message: string | null }): JSX.Element | null {
   if (!message) return null;
   return (
-    <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 ring-1 ring-inset ring-red-200 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-500/30">
+    <div
+      role="alert"
+      className="rounded-xl bg-down-soft px-3.5 py-2.5 text-sm text-down ring-1 ring-inset ring-down/20"
+    >
       {message}
     </div>
   );
@@ -121,7 +123,10 @@ export function ErrorBanner({ message }: { message: string | null }): JSX.Elemen
 export function SuccessBanner({ message }: { message: string | null }): JSX.Element | null {
   if (!message) return null;
   return (
-    <div className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30">
+    <div
+      role="status"
+      className="rounded-xl bg-up-soft px-3.5 py-2.5 text-sm text-up ring-1 ring-inset ring-up/20"
+    >
       {message}
     </div>
   );

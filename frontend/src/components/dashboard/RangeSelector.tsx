@@ -12,7 +12,7 @@ export function RangeSelector({
     <div
       role="group"
       aria-label="Time range"
-      className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-800"
+      className="inline-flex items-center gap-0.5 rounded-full border border-line bg-surface p-1 shadow-bog"
     >
       {RANGE_OPTIONS.map((option) => {
         const active = option.id === value;
@@ -24,10 +24,10 @@ export function RangeSelector({
             aria-pressed={active}
             title={option.caption}
             className={cn(
-              "rounded-md px-2.5 py-1 text-xs font-medium transition",
+              "rounded-full px-3 py-1 text-xs font-medium transition-colors",
               active
-                ? "bg-indigo-600 text-white"
-                : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100",
+                ? "bg-brand text-white shadow-sm"
+                : "text-ink-muted hover:text-ink",
             )}
           >
             {option.label}

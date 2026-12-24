@@ -1,7 +1,7 @@
 [project]
-name = "finance-manager-backend"
+name = "sundew-backend"
 version = "0.1.0"
-description = "FastAPI gateway for the double-entry personal finance manager."
+description = "FastAPI gateway for Sundew, a double-entry personal finance app."
 requires-python = ">=3.12"
 dependencies = [
     "email-validator>=2.1",

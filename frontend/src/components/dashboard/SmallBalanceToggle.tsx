@@ -15,10 +15,10 @@ export function SmallBalanceToggle({
       onClick={onToggle}
       aria-pressed={shown}
       className={cn(
-        "shrink-0 rounded-md border px-2.5 py-1 text-xs font-medium transition",
+        "shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
         shown
-          ? "border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-500/40 dark:bg-indigo-500/10 dark:text-indigo-300"
-          : "border-slate-200 text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200",
+          ? "border-dew/50 bg-dew-soft text-dew-deep"
+          : "border-line-strong text-ink-muted hover:border-ink-muted/50 hover:text-ink",
       )}
     >
       {shown ? "Hide small balances" : "Show small balances"}

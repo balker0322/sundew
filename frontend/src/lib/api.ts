@@ -36,10 +36,10 @@ import type {
 } from "./types";
 
 export const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1"
+  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:42951/api/v1"
 ).replace(/\/+$/, "");
 
-const TOKEN_KEY = "finance_manager_token";
+const TOKEN_KEY = "sundew_token";
 
 export class ApiError extends Error {
   constructor(

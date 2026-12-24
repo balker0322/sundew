@@ -15,16 +15,16 @@ export function CatalogItem({
 }): JSX.Element {
   return (
     <section id={item.id} className="scroll-mt-24 space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <span className="rounded-full bg-brand-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brand">
           {item.code}
         </span>
-        <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+        <code className="rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
           {item.id}
         </code>
-        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{item.name}</h3>
+        <h3 className="font-display text-xl font-semibold text-ink">{item.name}</h3>
       </div>
-      <p className="text-xs text-slate-500 dark:text-slate-400">{item.description}</p>
+      <p className="max-w-2xl text-xs leading-relaxed text-ink-muted">{item.description}</p>
       <div>{children}</div>
     </section>
   );

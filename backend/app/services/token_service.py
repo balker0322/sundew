@@ -23,7 +23,7 @@ from pocketbase.errors import ClientResponseError
 from app.models.schemas import ApiTokenIssued, ApiTokenRead
 
 API_KEYS_COLLECTION = "api_keys"
-TOKEN_PREFIX = "fm_live_"
+TOKEN_PREFIX = "sd_live_"
 
 
 def _field(record: Any, name: str, default: Any = None) -> Any:

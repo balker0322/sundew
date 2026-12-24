@@ -9,7 +9,7 @@ Usage (from the backend directory, after PocketBase is up):
 
     export PB_SUPERUSER_EMAIL=admin@example.com
     export PB_SUPERUSER_PASSWORD='super-secret'
-    POCKETBASE_URL=http://127.0.0.1:8090 uv run python scripts/bootstrap_pb.py
+    POCKETBASE_URL=http://127.0.0.1:20062 uv run python scripts/bootstrap_pb.py
 
 PocketBase version compatibility:
     * PocketBase >= 0.23 stores superusers in the ``_superusers`` auth
@@ -31,7 +31,7 @@ from typing import Any
 
 import httpx
 
-POCKETBASE_URL = os.getenv("POCKETBASE_URL", "http://127.0.0.1:8090").rstrip("/")
+POCKETBASE_URL = os.getenv("POCKETBASE_URL", "http://127.0.0.1:20062").rstrip("/")
 SUPERUSER_EMAIL = os.getenv("PB_SUPERUSER_EMAIL", "admin@example.com")
 SUPERUSER_PASSWORD = os.getenv("PB_SUPERUSER_PASSWORD", "change-me-now")
 REQUEST_TIMEOUT = float(os.getenv("PB_BOOTSTRAP_TIMEOUT", "10"))
@@ -228,7 +228,7 @@ def _ensure_superuser(client: httpx.Client) -> str:
             "create one first, then re-run this script:\n"
             f"    docker compose exec pocketbase /usr/local/bin/pocketbase superuser upsert "
             f"{SUPERUSER_EMAIL} <your-password>\n"
-            "(or create it in the Admin UI at http://localhost:8090/_/ )"
+            "(or create it in the Admin UI at http://localhost:20062/_/ )"
         )
     return auth.json()["token"]
 

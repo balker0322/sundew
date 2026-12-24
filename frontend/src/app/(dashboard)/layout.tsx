@@ -18,7 +18,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }): 
 
   if (loading || !user) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-slate-400 dark:text-slate-500">
+      <div className="flex min-h-screen items-center justify-center text-ink-muted">
         <Spinner className="h-6 w-6" />
       </div>
     );

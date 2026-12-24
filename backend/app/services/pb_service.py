@@ -109,6 +109,10 @@ JOURNAL_COLLECTION = "journal"
 COMMODITIES_COLLECTION = "commodities"
 PRICES_COLLECTION = "prices"
 
+# Price-feed credentials that travel in the account backup, mapped from the
+# feed's name in the bundle to its ``users`` field. Add new feeds here.
+FEED_API_KEY_FIELDS: dict[str, str] = {"coingecko": "coingecko_api_key"}
+
 
 def _field(record: Any, name: str, default: Any = None) -> Any:
     """Read ``name`` from either a plain mapping or a PocketBase ``Record``."""
@@ -1940,6 +1944,10 @@ class LedgerService:
                 ),
                 reconcile_budget=budget_names.get(_field(profile_record, "reconcile_budget") or ""),
                 reconcile_date=_as_datetime(raw_reconcile_date) if raw_reconcile_date else None,
+                feed_api_keys={
+                    name: str(_field(profile_record, field) or "").strip()
+                    for name, field in FEED_API_KEY_FIELDS.items()
+                },
             ),
             locations=[
                 BackupLocation(
@@ -2000,6 +2008,9 @@ class LedgerService:
                 prices=len(self.load_prices()),
             ),
             base_currency=bundle.profile.base_currency,
+            feed_api_keys=[
+                name for name, key in bundle.profile.feed_api_keys.items() if key.strip()
+            ],
             missing_commodities=[],
         )
 
@@ -2034,6 +2045,11 @@ class LedgerService:
             data["reconcile_budget"] = budget_ids.get(profile.reconcile_budget) or None
         if profile.reconcile_date is not None:
             data["reconcile_date"] = _encode_pb_datetime(profile.reconcile_date)
+        # Feed credentials the bundle carries replace the account's own; a feed
+        # the bundle omits (e.g. an older backup) is left untouched.
+        for name, field in FEED_API_KEY_FIELDS.items():
+            if name in profile.feed_api_keys:
+                data[field] = profile.feed_api_keys[name].strip()
         return data
 
     def restore_backup(

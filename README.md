@@ -1,7 +1,7 @@
-# Finance Manager (Ledger)
+# Sundew
 
-A production-oriented, multi-tenant personal finance application built on
-**double-entry ledger** principles.
+Sundew is a production-oriented, multi-tenant personal finance application built
+on **double-entry ledger** principles.
 
 - **PocketBase** — database + auth + row-level security
 - **FastAPI** — API gateway / business-logic orchestrator (Pydantic v2, uv)
@@ -27,7 +27,7 @@ which locations are tracked, light/dark/system appearance, and
 
 ```
                         +---------------------------------------------+
-                        |         Browser (http://localhost:8080)     |
+                        |         Browser (http://localhost:41302)    |
                         +----------------------+----------------------+
                                                |
                                     HTTP / REST Requests
@@ -86,12 +86,19 @@ Services:
 
 | URL | Purpose |
 |---|---|
-| http://localhost:8080 | nginx — UI + API + PB admin (single entry point) |
-| http://localhost:8080/api/… | FastAPI through the proxy |
-| http://localhost:8080/_/ | PocketBase admin console |
-| http://localhost:3000 | Next.js (direct) |
-| http://localhost:8000 | FastAPI (direct, docs at `/docs`) |
-| http://localhost:8090 | PocketBase (direct) |
+| http://localhost:41302 | nginx — UI + API + PB admin (single entry point) |
+| http://localhost:41302/api/… | FastAPI through the proxy |
+| http://localhost:41302/_/ | PocketBase admin console |
+| http://localhost:34349 | Next.js (direct) |
+| http://localhost:42951 | FastAPI (direct, docs at `/docs`) |
+| http://localhost:20062 | PocketBase (direct) |
+
+Host ports are configured in `.env` (`NGINX_PORT`, `NEXTJS_PORT`, `API_PORT`,
+`POCKETBASE_PORT`) and deliberately use high, non-standard numbers to reduce
+collisions. The container-internal ports stay fixed (`nextjs:3000`,
+`fastapi:8000`, `pocketbase:8090`), so only the host mappings need editing.
+`NGINX_PORT` is baked into the UI's API URL at build time — rebuild the
+`nextjs` service after changing it.
 
 ## Initial setup (PocketBase)
 
@@ -121,17 +128,18 @@ PocketBase data is stored on the host via a bind mount at `$PB_DATA_DIR`
    Admin UI — that file uses the legacy `schema` format, while current
    PocketBase expects `fields`.
 
-3. **Use the app** — open http://localhost:8080, create an account, then add
+3. **Use the app** — open http://localhost:41302, create an account, then add
    locations (an `internal` account, an `income` source, an `expense` sink) →
    budgets → transactions. The dashboard shows net worth, income/expense and
    real-time balances.
 
 ## Backup & restore
 
-Settings → **Backup** exports a single portable file, `finance_backup_<date>.json.gz`
+Settings → **Backup** exports a single portable file, `sundew_backup_<date>.json.gz`
 (gzip-compressed JSON). It captures the **whole account**, not just the ledger:
 
-- profile settings — base currency and the reconciliation parameters;
+- profile settings — base currency, the reconciliation parameters, and your
+  per-feed **API keys** (e.g. CoinGecko), keyed by feed name;
 - locations with their type and liquidity flag, and budgets with their
   hierarchy;
 - your account's commodities (symbol, name, kind, precision, source and the
@@ -287,7 +295,7 @@ The **Settings** page (`/settings`) groups account maintenance:
   per browser; the sidebar has a quick light/dark toggle.
 - **API keys** — create named personal access tokens for scripted access.
 
-API keys are random strings prefixed `fm_live_`. Only a SHA-256 digest is
+API keys are random strings prefixed `sd_live_`. Only a SHA-256 digest is
 stored in PocketBase and the plaintext is shown exactly once. Data endpoints
 (`/locations`, `/budgets`, `/entries`, `/analytics`, import/backup)
 accept either `Authorization: Bearer <jwt>` or `X-API-Key: <key>`; auth and
@@ -300,7 +308,7 @@ the root `.env`.
 
 ```bash
 # Example: fetch your tracked balances with an API key
-curl -H "X-API-Key: fm_live_..." http://localhost:8080/api/v1/analytics/balances
+curl -H "X-API-Key: sd_live_..." http://localhost:41302/api/v1/analytics/balances
 ```
 
 ## Environment configuration
@@ -309,10 +317,14 @@ There is **one** `.env` at the repository root (see `.env.example`):
 
 | Variable | Used by | Example |
 |---|---|---|
-| `PB_DATA_DIR` | docker compose (bind mount) | `~/data/finance-manager/pb_data` |
-| `POCKETBASE_URL` | backend local dev | `http://127.0.0.1:8090` |
+| `PB_DATA_DIR` | docker compose (bind mount) | `~/data/sundew/pb_data` |
+| `NGINX_PORT` | docker compose (host port for nginx) | `41302` |
+| `NEXTJS_PORT` | docker compose (host port for Next.js) | `34349` |
+| `API_PORT` | docker compose (host port for FastAPI) | `42951` |
+| `POCKETBASE_PORT` | docker compose (host port for PocketBase) | `20062` |
+| `POCKETBASE_URL` | backend local dev | `http://127.0.0.1:20062` |
 | `ENVIRONMENT` | backend local dev | `development` |
-| `CORS_ORIGINS` | backend local dev (JSON array) | `["http://localhost:3000"]` |
+| `CORS_ORIGINS` | backend local dev (JSON array) | `["http://localhost:34349","http://localhost:41302"]` |
 | `PB_SUPERUSER_EMAIL` / `PB_SUPERUSER_PASSWORD` | bootstrap script + API-key validation at runtime | `admin@example.com` |
 
 Notes:
@@ -320,16 +332,20 @@ Notes:
 - **Docker** sets per-service env in `docker-compose.yml`
   (e.g. `POCKETBASE_URL=http://pocketbase:8090`); the backend reads
   `POCKETBASE_URL` from the root `.env` only when run locally.
+- **Host ports** are interpolated by docker compose from the four `*_PORT`
+  variables above. Change them if they collide; keep `POCKETBASE_URL` and
+  `CORS_ORIGINS` in `.env` in sync for local dev, and rebuild `nextjs` when
+  `NGINX_PORT` changes.
 - The **bootstrap script** reads real environment variables — export them or
   pass `-e` as shown above; it does not read `.env`.
 - Local **frontend** dev: create `frontend/.env.local` with
-  `NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1` (or `:8080` via proxy).
+  `NEXT_PUBLIC_API_URL=http://localhost:42951/api/v1` (or `:41302` via proxy).
 
 ## Local development
 
 ```bash
 # PocketBase schema (after creating the superuser)
-POCKETBASE_URL=http://127.0.0.1:8090 \
+POCKETBASE_URL=http://127.0.0.1:20062 \
 PB_SUPERUSER_EMAIL=admin@example.com \
 PB_SUPERUSER_PASSWORD='your-strong-password' \
 uv run python backend/scripts/bootstrap_pb.py
@@ -359,7 +375,7 @@ PocketBase data lives on the host (never inside the container):
 
 ```bash
 docker volume ls                                  # named volumes (none used for pb data)
-ls -la /home/macadmin/data/finance-manager/pb_data   # where PB_DATA_DIR points
+ls -la /home/macadmin/data/sundew/pb_data   # where PB_DATA_DIR points
 tar czf pb_data.tgz -C "$(dirname "$PB_DATA_DIR")/pb_data" .
 ```
 

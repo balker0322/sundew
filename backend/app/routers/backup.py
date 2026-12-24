@@ -27,7 +27,7 @@ def _service(user: AuthenticatedUser = Depends(resolve_current_user)) -> LedgerS
 @router.get("/export", summary="Download a full backup of the account as .json.gz")
 def export_backup(service: LedgerService = Depends(_service)) -> Response:
     content = service.export_backup()
-    filename = f"finance_backup_{datetime.now(UTC).date().isoformat()}.json.gz"
+    filename = f"sundew_backup_{datetime.now(UTC).date().isoformat()}.json.gz"
     return Response(
         content=content,
         media_type="application/gzip",

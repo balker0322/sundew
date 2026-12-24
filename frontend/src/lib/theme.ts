@@ -1,6 +1,6 @@
 export type ThemePreference = "light" | "dark" | "system";
 
-export const THEME_KEY = "ledger-theme";
+export const THEME_KEY = "sundew-theme";
 
 export const THEME_LABELS: Record<ThemePreference, string> = {
   light: "Light",

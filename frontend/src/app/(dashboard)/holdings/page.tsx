@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Button, Spinner } from "@/components/ui/button";
+import { MetricCard } from "@/components/dashboard/MetricCard";
 import { Card, CardHeader, ErrorBanner, Field, Input, Select } from "@/components/ui/field";
 import { api } from "@/lib/api";
 import type {
@@ -17,16 +18,6 @@ import { formatDate, formatMoney } from "@/lib/utils";
 
 function today(): string {
   return new Date().toISOString().slice(0, 10);
-}
-
-function SummaryCard({ label, value, hint }: { label: string; value: string; hint?: string }): JSX.Element {
-  return (
-    <Card>
-      <p className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</p>
-      <p className="mt-1 text-2xl font-semibold text-slate-900 dark:text-slate-100">{value}</p>
-      {hint ? <p className="mt-0.5 text-xs text-slate-400 dark:text-slate-500">{hint}</p> : null}
-    </Card>
-  );
 }
 
 export default function HoldingsPage(): JSX.Element {
@@ -125,7 +116,7 @@ export default function HoldingsPage(): JSX.Element {
 
   if (loading) {
     return (
-      <div className="flex justify-center py-24 text-slate-400">
+      <div className="flex justify-center py-24 text-ink-muted">
         <Spinner className="h-6 w-6" />
       </div>
     );
@@ -138,21 +129,22 @@ export default function HoldingsPage(): JSX.Element {
   }, {});
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Holdings</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
+    <div className="space-y-6">
+      <header>
+        <p className="text-[13px] font-medium text-dew-deep">What you hold</p>
+        <h1 className="mt-1 text-3xl font-semibold tracking-[-0.03em] text-ink sm:text-4xl">Holdings</h1>
+        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-ink-soft">
           Commodities held per account, valued in {base}. Unpriced holdings are shown but excluded from totals.
         </p>
-      </div>
+      </header>
 
       <ErrorBanner message={error} />
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <SummaryCard label="Net worth" value={formatMoney(holdings?.net_worth ?? "0")} />
-        <SummaryCard label="Available" value={formatMoney(holdings?.available ?? "0")} />
-        <SummaryCard label="Assets" value={formatMoney(holdings?.assets ?? "0")} />
-        <SummaryCard label="Liabilities" value={formatMoney(holdings?.liabilities ?? "0")} />
+        <MetricCard label="Net worth" value={formatMoney(holdings?.net_worth ?? "0")} />
+        <MetricCard label="Available" value={formatMoney(holdings?.available ?? "0")} tone="positive" />
+        <MetricCard label="Assets" value={formatMoney(holdings?.assets ?? "0")} />
+        <MetricCard label="Liabilities" value={formatMoney(holdings?.liabilities ?? "0")} tone="negative" />
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
@@ -231,38 +223,42 @@ export default function HoldingsPage(): JSX.Element {
         <Card className="lg:col-span-2">
           <CardHeader title="Holdings by account" />
           {Object.keys(grouped).length === 0 ? (
-            <p className="py-8 text-center text-sm text-slate-400">No holdings yet.</p>
+            <p className="py-10 text-center text-sm text-ink-muted">No holdings yet.</p>
           ) : (
-            <div className="space-y-5">
+            <div className="space-y-6">
               {Object.entries(grouped).map(([name, items]) => (
                 <div key={name}>
-                  <p className="mb-1 text-sm font-medium text-slate-700 dark:text-slate-300">{name}</p>
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="text-left text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
-                        <th className="py-1 font-medium">Commodity</th>
-                        <th className="py-1 text-right font-medium">Quantity</th>
-                        <th className="py-1 text-right font-medium">Price</th>
-                        <th className="py-1 text-right font-medium">Value ({base})</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {items.map((holding) => (
-                        <tr key={`${holding.location_id}-${holding.commodity_id ?? "base"}`} className="border-t border-slate-100 dark:border-slate-800">
-                          <td className="py-1.5 font-medium text-slate-800 dark:text-slate-200">{holding.symbol}</td>
-                          <td className="py-1.5 text-right tabular-nums text-slate-600 dark:text-slate-300">{holding.quantity}</td>
-                          <td className="py-1.5 text-right tabular-nums text-slate-500 dark:text-slate-400">
-                            {holding.price ?? "—"}
-                          </td>
-                          <td className="py-1.5 text-right tabular-nums text-slate-800 dark:text-slate-200">
-                            {holding.value !== null ? formatMoney(holding.value) : (
-                              <span className="text-xs text-amber-600 dark:text-amber-400">no price</span>
-                            )}
-                          </td>
+                  <p className="mb-2 text-sm font-medium text-ink-soft">{name}</p>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="text-left text-xs text-ink-muted">
+                          <th className="py-1.5 font-medium">Commodity</th>
+                          <th className="py-1.5 text-right font-medium">Quantity</th>
+                          <th className="py-1.5 text-right font-medium">Price</th>
+                          <th className="py-1.5 text-right font-medium">Value ({base})</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {items.map((holding) => (
+                          <tr key={`${holding.location_id}-${holding.commodity_id ?? "base"}`} className="border-t border-line">
+                            <td className="py-2 font-medium text-ink">{holding.symbol}</td>
+                            <td className="py-2 text-right tabular-nums text-ink-soft">{holding.quantity}</td>
+                            <td className="py-2 text-right tabular-nums text-ink-muted">
+                              {holding.price ?? "—"}
+                            </td>
+                            <td className="py-2 text-right tabular-nums text-ink">
+                              {holding.value !== null ? (
+                                formatMoney(holding.value)
+                              ) : (
+                                <span className="text-xs text-dew-deep">no price</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               ))}
             </div>
@@ -273,30 +269,30 @@ export default function HoldingsPage(): JSX.Element {
       <Card>
         <CardHeader title="Recent trades" />
         {trades.length === 0 ? (
-          <p className="py-6 text-center text-sm text-slate-400">No trades yet.</p>
+          <p className="py-6 text-center text-sm text-ink-muted">No trades yet.</p>
         ) : (
-          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+          <ul className="divide-y divide-line">
             {trades.slice(0, 20).map((trade) => (
-              <li key={trade.id} className="flex items-center justify-between gap-3 py-2.5">
-                <div className="flex items-center gap-3">
+              <li key={trade.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                   <span
                     className={
                       trade.side === "buy"
-                        ? "rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300"
-                        : "rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"
+                        ? "rounded-full bg-up-soft px-2.5 py-0.5 text-xs font-medium capitalize text-up"
+                        : "rounded-full bg-down-soft px-2.5 py-0.5 text-xs font-medium capitalize text-down"
                     }
                   >
                     {trade.side}
                   </span>
-                  <span className="font-medium text-slate-800 dark:text-slate-200">
+                  <span className="font-medium text-ink">
                     {trade.quantity} {trade.symbol}
                   </span>
-                  <span className="text-xs text-slate-400 dark:text-slate-500">
+                  <span className="text-xs text-ink-muted">
                     @ {trade.price} · {formatMoney(trade.base_amount)} · {formatDate(trade.date)}
                   </span>
                 </div>
                 <button
-                  className="text-xs font-medium text-slate-400 transition hover:text-red-600 dark:text-slate-500 dark:hover:text-red-400"
+                  className="text-xs font-medium text-ink-muted transition hover:text-down"
                   onClick={() => void removeTrade(trade)}
                 >
                   Delete

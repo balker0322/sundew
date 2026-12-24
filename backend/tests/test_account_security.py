@@ -266,7 +266,7 @@ def test_coingecko_connection_test_falls_back_to_the_stored_key(
 # --------------------------------------------------------------------------- #
 def test_generate_and_hash_api_key() -> None:
     key = generate_api_key()
-    assert key.startswith("fm_live_")
+    assert key.startswith("sd_live_")
     digest = hash_api_key(key)
     assert digest != key
     assert len(digest) == 64
@@ -276,7 +276,7 @@ def test_generate_and_hash_api_key() -> None:
 def test_token_service_create_list_revoke(pb: FakePBClient) -> None:
     service = TokenService(client=pb, user_id=USER_ID)
     issued = service.create_token("ci")
-    assert issued.token.startswith("fm_live_")
+    assert issued.token.startswith("sd_live_")
     assert hash_api_key(issued.token) == pb.collection("api_keys").store[0]["key_hash"]
 
     listed = service.list_tokens()
@@ -303,7 +303,7 @@ def test_token_lifecycle_via_api(jwt_client: TestClient, pb: FakePBClient) -> No
     created = jwt_client.post("/api/v1/tokens", json={"label": "laptop"})
     assert created.status_code == 201
     body = created.json()
-    assert body["token"].startswith("fm_live_")
+    assert body["token"].startswith("sd_live_")
     token_id = body["id"]
 
     listed = jwt_client.get("/api/v1/tokens")
@@ -359,7 +359,7 @@ def test_invalid_api_key_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.core.pb_client.settings.pb_superuser_password", "secret")
 
     with TestClient(app) as client:
-        response = client.get("/api/v1/analytics/overview", headers={"X-API-Key": "fm_live_not-a-real-key"})
+        response = client.get("/api/v1/analytics/overview", headers={"X-API-Key": "sd_live_not-a-real-key"})
     assert response.status_code == 401
 
 
@@ -368,7 +368,7 @@ def test_api_key_without_superuser_credentials_is_503(monkeypatch: pytest.Monkey
     monkeypatch.setattr("app.core.pb_client.settings.pb_superuser_password", None)
 
     with TestClient(app) as client:
-        response = client.get("/api/v1/entries", headers={"X-API-Key": "fm_live_something"})
+        response = client.get("/api/v1/entries", headers={"X-API-Key": "sd_live_something"})
     assert response.status_code == 503
 
 

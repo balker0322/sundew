@@ -5,6 +5,7 @@ import { BalanceSheetChart } from "@/components/charts/BalanceSheetChart";
 import { CashFlowChart } from "@/components/charts/CashFlowChart";
 import { CategoryDonut } from "@/components/charts/CategoryDonut";
 import { ChartCard } from "@/components/charts/ChartCard";
+import { CHART } from "@/components/charts/palette";
 import { ContributionCalendar, parseDateKey, toDateKey, type CalendarDay } from "@/components/charts/ContributionCalendar";
 import { ExpenseTrendChart } from "@/components/charts/ExpenseTrendChart";
 import { NetWorthChart } from "@/components/charts/NetWorthChart";
@@ -184,23 +185,23 @@ function DayTransactions({
 }): JSX.Element {
   if (!date) {
     return (
-      <p className="mt-4 text-xs text-slate-400 dark:text-slate-500">
+      <p className="mt-4 text-xs text-ink-muted">
         Select a day to see its transactions.
       </p>
     );
   }
   return (
-    <div className="mt-4 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
-      <div className="flex items-center justify-between bg-slate-50 px-3 py-2 dark:bg-slate-800/50">
-        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">{formatDayKey(date)}</span>
-        <span className="text-xs tabular-nums text-slate-400 dark:text-slate-500">
+    <div className="mt-4 overflow-hidden rounded-lg border border-line">
+      <div className="flex items-center justify-between bg-canvas px-3 py-2 dark:bg-surface-2/50">
+        <span className="text-xs font-semibold text-ink-soft">{formatDayKey(date)}</span>
+        <span className="text-xs tabular-nums text-ink-muted">
           {entries.length} {entries.length === 1 ? "transaction" : "transactions"}
         </span>
       </div>
       {entries.length === 0 ? (
-        <p className="px-3 py-4 text-sm text-slate-400 dark:text-slate-500">No transactions on this day.</p>
+        <p className="px-3 py-4 text-sm text-ink-muted">No transactions on this day.</p>
       ) : (
-        <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
+        <ul className="max-h-64 divide-y divide-line overflow-y-auto dark:divide-line">
           {entries.map((entry) => {
             const source = locationById.get(entry.source_location);
             const destination = locationById.get(entry.destination_location);
@@ -210,8 +211,8 @@ function DayTransactions({
             return (
               <li key={entry.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                 <div className="min-w-0">
-                  <p className="truncate text-slate-700 dark:text-slate-300">{entry.description || "Movement"}</p>
-                  <p className="truncate text-xs text-slate-400 dark:text-slate-500">
+                  <p className="truncate text-ink-soft">{entry.description || "Movement"}</p>
+                  <p className="truncate text-xs text-ink-muted">
                     {source?.name ?? "Unknown"}
                     {destination ? ` → ${destination.name}` : ""}
                   </p>
@@ -220,10 +221,10 @@ function DayTransactions({
                   className={cn(
                     "shrink-0 font-medium tabular-nums",
                     income
-                      ? "text-emerald-600 dark:text-emerald-400"
+                      ? "text-up"
                       : expense
-                        ? "text-rose-600 dark:text-rose-400"
-                        : "text-slate-600 dark:text-slate-300",
+                        ? "text-down"
+                        : "text-ink-soft",
                   )}
                 >
                   {income ? formatSignedMoney(amount) : expense ? formatSignedMoney(-amount) : formatMoney(amount)}
@@ -534,7 +535,7 @@ const C05: Renderer = ({ data }) => {
   }));
   return (
     <ChartCard title="Income trend" subtitle="Bars are monthly, dashed line is the 12-month average" action={<RangeSelector value={range} onChange={setRange} />}>
-      <RollingTrendChart points={points} color="#10b981" valueName="Income" averageName="12-mo avg" />
+      <RollingTrendChart points={points} color={CHART.income} valueName="Income" averageName="12-mo avg" />
     </ChartCard>
   );
 };
@@ -590,7 +591,7 @@ const C06: Renderer = ({ data }) => {
         </div>
       }
     >
-      <RollingTrendChart points={points} color="#f43f5e" valueName="Expenses" averageName="12-mo avg" />
+      <RollingTrendChart points={points} color={CHART.expense} valueName="Expenses" averageName="12-mo avg" />
     </ChartCard>
   );
 };
@@ -604,7 +605,7 @@ const C07: Renderer = ({ data }) => {
   }));
   return (
     <ChartCard title="Savings rate trend" subtitle="Monthly rate vs the 12-month average" action={<RangeSelector value={range} onChange={setRange} />}>
-      <RollingTrendChart points={points} color="#6366f1" valueName="Savings rate" averageName="12-mo avg" as="line" percent />
+      <RollingTrendChart points={points} color={CHART.net} valueName="Savings rate" averageName="12-mo avg" as="line" percent />
     </ChartCard>
   );
 };
@@ -624,7 +625,7 @@ const C08: Renderer = ({ data }) => {
   ).map((point) => ({ label: formatMonthLabel(point.period), value: point.value, average: point.average }));
   return (
     <ChartCard title="Runway" subtitle="How long available cash covers spending" action={<RangeSelector value={range} onChange={setRange} />}>
-      <RollingTrendChart points={rolling} color="#f59e0b" valueName="Runway (mo)" averageName="12-mo avg" as="line" />
+      <RollingTrendChart points={rolling} color={CHART.dew} valueName="Runway (mo)" averageName="12-mo avg" as="line" />
     </ChartCard>
   );
 };
@@ -838,9 +839,9 @@ const T01: Renderer = ({ data }) => {
     <Card>
       <CardHeader title="Recent movements" />
       {recent.length === 0 ? (
-        <p className="py-6 text-center text-sm text-slate-400 dark:text-slate-500">No movements yet.</p>
+        <p className="py-6 text-center text-sm text-ink-muted">No movements yet.</p>
       ) : (
-        <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+        <ul className="divide-y divide-line">
           {recent.map((entry) => {
             const source = data.locationById.get(entry.source_location);
             const destination = data.locationById.get(entry.destination_location);
@@ -850,16 +851,16 @@ const T01: Renderer = ({ data }) => {
             return (
               <li key={entry.id} className="flex items-center justify-between gap-3 py-2.5">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-slate-800 dark:text-slate-200">
+                  <p className="truncate text-sm font-medium text-ink">
                     {entry.description || "Movement"}
                   </p>
-                  <p className="truncate text-xs text-slate-400 dark:text-slate-500">
+                  <p className="truncate text-xs text-ink-muted">
                     {formatDate(entry.transaction_date)}
                     {source ? ` · ${source.name}` : ""}
                     {destination ? ` → ${destination.name}` : ""}
                   </p>
                 </div>
-                <span className="shrink-0 text-sm font-semibold tabular-nums text-slate-600 dark:text-slate-300">
+                <span className="shrink-0 text-sm font-semibold tabular-nums text-ink-soft">
                   {isIncome ? formatSignedMoney(amount) : isExpense ? formatSignedMoney(-amount) : formatMoney(amount)}
                 </span>
               </li>
@@ -878,18 +879,18 @@ const T02: Renderer = ({ data }) => {
     <Card>
       <CardHeader title="Largest expenses" action={<RangeSelector value={range} onChange={setRange} />} />
       {rows.length === 0 ? (
-        <p className="py-6 text-center text-sm text-slate-400 dark:text-slate-500">No expenses recorded.</p>
+        <p className="py-6 text-center text-sm text-ink-muted">No expenses recorded.</p>
       ) : (
-        <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+        <ul className="divide-y divide-line">
           {rows.map((entry) => (
             <li key={entry.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-              <span className="min-w-0 truncate text-slate-700 dark:text-slate-300">
+              <span className="min-w-0 truncate text-ink-soft">
                 {entry.description || "Expense"}
-                <span className="ml-2 text-xs text-slate-400 dark:text-slate-500">
+                <span className="ml-2 text-xs text-ink-muted">
                   {formatDate(entry.transaction_date)}
                 </span>
               </span>
-              <span className="shrink-0 font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+              <span className="shrink-0 font-semibold tabular-nums text-down">
                 {formatMoney(Math.abs(Number(entry.base_amount ?? entry.amount)) || 0)}
               </span>
             </li>
@@ -907,31 +908,31 @@ const T03: Renderer = ({ data }) => {
     <Card>
       <CardHeader title="Expense entries" action={<RangeSelector value={range} onChange={setRange} />} />
       {rows.length === 0 ? (
-        <p className="py-6 text-center text-sm text-slate-400 dark:text-slate-500">No expenses recorded.</p>
+        <p className="py-6 text-center text-sm text-ink-muted">No expenses recorded.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
+              <tr className="text-left text-xs text-ink-muted">
                 <th className="py-2 pr-4 font-medium">Date</th>
                 <th className="py-2 pr-4 font-medium">Budget</th>
                 <th className="py-2 pr-4 font-medium">Account</th>
                 <th className="py-2 text-right font-medium">Amount</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody className="divide-y divide-line">
               {rows.map((entry) => (
                 <tr key={entry.id}>
-                  <td className="whitespace-nowrap py-2 pr-4 text-slate-600 dark:text-slate-400">
+                  <td className="whitespace-nowrap py-2 pr-4 text-ink-muted">
                     {formatDate(entry.transaction_date)}
                   </td>
-                  <td className="py-2 pr-4 text-slate-700 dark:text-slate-300">
+                  <td className="py-2 pr-4 text-ink-soft">
                     {data.budgetById.get(entry.source_budget)?.name ?? "Unknown"}
                   </td>
-                  <td className="py-2 pr-4 text-slate-600 dark:text-slate-400">
+                  <td className="py-2 pr-4 text-ink-muted">
                     {data.locationById.get(entry.source_location)?.name ?? "Unknown"}
                   </td>
-                  <td className="py-2 text-right font-medium tabular-nums text-rose-600 dark:text-rose-400">
+                  <td className="py-2 text-right font-medium tabular-nums text-down">
                     {formatMoney(Math.abs(Number(entry.base_amount ?? entry.amount)) || 0)}
                   </td>
                 </tr>
@@ -950,11 +951,11 @@ function CategoryRows({ nodes, depth = 0 }: { nodes: CategoryNode[]; depth?: num
       {nodes.map((node) => (
         <Fragment key={node.budgetId}>
           <tr>
-            <td className="py-2 pr-4 text-slate-700 dark:text-slate-300" style={{ paddingLeft: `${depth * 16}px` }}>
+            <td className="py-2 pr-4 text-ink-soft" style={{ paddingLeft: `${depth * 16}px` }}>
               {node.name}
             </td>
-            <td className="py-2 pr-4 text-right tabular-nums text-slate-600 dark:text-slate-400">{node.count}</td>
-            <td className="py-2 text-right font-medium tabular-nums text-slate-800 dark:text-slate-100">
+            <td className="py-2 pr-4 text-right tabular-nums text-ink-muted">{node.count}</td>
+            <td className="py-2 text-right font-medium tabular-nums text-ink">
               {formatMoney(node.amount)}
             </td>
           </tr>
@@ -972,17 +973,17 @@ const T04: Renderer = ({ data }) => {
     <Card>
       <CardHeader title="Budget breakdown" action={<RangeSelector value={range} onChange={setRange} />} />
       {nodes.length === 0 ? (
-        <p className="py-6 text-center text-sm text-slate-400 dark:text-slate-500">No expenses recorded.</p>
+        <p className="py-6 text-center text-sm text-ink-muted">No expenses recorded.</p>
       ) : (
         <table className="w-full text-sm">
           <thead>
-            <tr className="text-left text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
+            <tr className="text-left text-xs text-ink-muted">
               <th className="py-2 pr-4 font-medium">Budget</th>
               <th className="py-2 pr-4 text-right font-medium">Entries</th>
               <th className="py-2 text-right font-medium">Amount</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+          <tbody className="divide-y divide-line">
             <CategoryRows nodes={nodes} />
           </tbody>
         </table>
@@ -997,12 +998,12 @@ const T05: Renderer = ({ data }) => {
     <Card>
       <CardHeader title="Holdings" />
       {rows.length === 0 ? (
-        <p className="py-6 text-center text-sm text-slate-400 dark:text-slate-500">No holdings yet.</p>
+        <p className="py-6 text-center text-sm text-ink-muted">No holdings yet.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
+              <tr className="text-left text-xs text-ink-muted">
                 <th className="py-2 pr-4 font-medium">Account</th>
                 <th className="py-2 pr-4 font-medium">Commodity</th>
                 <th className="py-2 pr-4 text-right font-medium">Quantity</th>
@@ -1010,18 +1011,18 @@ const T05: Renderer = ({ data }) => {
                 <th className="py-2 text-right font-medium">Value</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody className="divide-y divide-line">
               {rows.map((holding) => (
                 <tr key={`${holding.location_id}-${holding.commodity_id ?? "base"}`}>
-                  <td className="py-2 pr-4 text-slate-700 dark:text-slate-300">{holding.location_name}</td>
-                  <td className="py-2 pr-4 text-slate-600 dark:text-slate-400">{holding.symbol}</td>
-                  <td className="py-2 pr-4 text-right tabular-nums text-slate-600 dark:text-slate-400">
+                  <td className="py-2 pr-4 text-ink-soft">{holding.location_name}</td>
+                  <td className="py-2 pr-4 text-ink-muted">{holding.symbol}</td>
+                  <td className="py-2 pr-4 text-right tabular-nums text-ink-muted">
                     {holding.quantity}
                   </td>
-                  <td className="py-2 pr-4 text-right tabular-nums text-slate-600 dark:text-slate-400">
+                  <td className="py-2 pr-4 text-right tabular-nums text-ink-muted">
                     {holding.price ?? "—"}
                   </td>
-                  <td className="py-2 text-right font-medium tabular-nums text-slate-800 dark:text-slate-100">
+                  <td className="py-2 text-right font-medium tabular-nums text-ink">
                     {holding.value !== null ? formatMoney(holding.value) : "Unpriced"}
                   </td>
                 </tr>
@@ -1040,12 +1041,12 @@ const T06: Renderer = ({ data }) => {
     <Card>
       <CardHeader title="Trades" />
       {rows.length === 0 ? (
-        <p className="py-6 text-center text-sm text-slate-400 dark:text-slate-500">No trades yet.</p>
+        <p className="py-6 text-center text-sm text-ink-muted">No trades yet.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
+              <tr className="text-left text-xs text-ink-muted">
                 <th className="py-2 pr-4 font-medium">Date</th>
                 <th className="py-2 pr-4 font-medium">Commodity</th>
                 <th className="py-2 pr-4 font-medium">Side</th>
@@ -1053,16 +1054,16 @@ const T06: Renderer = ({ data }) => {
                 <th className="py-2 text-right font-medium">Value</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody className="divide-y divide-line">
               {rows.map((trade) => (
                 <tr key={trade.id}>
-                  <td className="whitespace-nowrap py-2 pr-4 text-slate-600 dark:text-slate-400">{trade.date}</td>
-                  <td className="py-2 pr-4 text-slate-700 dark:text-slate-300">{trade.symbol}</td>
-                  <td className="py-2 pr-4 capitalize text-slate-600 dark:text-slate-400">{trade.side}</td>
-                  <td className="py-2 pr-4 text-right tabular-nums text-slate-600 dark:text-slate-400">
+                  <td className="whitespace-nowrap py-2 pr-4 text-ink-muted">{trade.date}</td>
+                  <td className="py-2 pr-4 text-ink-soft">{trade.symbol}</td>
+                  <td className="py-2 pr-4 capitalize text-ink-muted">{trade.side}</td>
+                  <td className="py-2 pr-4 text-right tabular-nums text-ink-muted">
                     {trade.quantity}
                   </td>
-                  <td className="py-2 text-right font-medium tabular-nums text-slate-800 dark:text-slate-100">
+                  <td className="py-2 text-right font-medium tabular-nums text-ink">
                     {formatMoney(trade.base_amount)}
                   </td>
                 </tr>
@@ -1211,8 +1212,8 @@ const R05: Renderer = ({ data }) => {
         <MetricCard label="Available" value={formatMoney(available)} />
         <MetricCard label="Illiquid" value={formatMoney(illiquid)} />
       </div>
-      <RollingTrendChart points={incomePoints} color="#10b981" valueName="Income" averageName="12-mo avg" />
-      <RollingTrendChart points={expensePoints} color="#f43f5e" valueName="Expenses" averageName="12-mo avg" />
+      <RollingTrendChart points={incomePoints} color={CHART.income} valueName="Income" averageName="12-mo avg" />
+      <RollingTrendChart points={expensePoints} color={CHART.expense} valueName="Expenses" averageName="12-mo avg" />
     </div>
   );
 };
@@ -1269,7 +1270,7 @@ const U05: Renderer = () => (
         <option>BTC</option>
       </Select>
     </Field>
-    <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
+    <label className="flex items-center gap-2 text-sm text-ink-muted">
       <Checkbox defaultChecked />
       Include small balances
     </label>
@@ -1286,14 +1287,14 @@ const U06: Renderer = () => (
 const U07: Renderer = () => (
   <Card className="max-w-md">
     <CardHeader title="Card header" action={<Button size="sm" variant="secondary">Action</Button>} />
-    <p className="text-sm text-slate-600 dark:text-slate-400">
+    <p className="text-sm text-ink-muted">
       A card is the base surface for every panel, chart and table.
     </p>
   </Card>
 );
 
 const U08: Renderer = () => (
-  <div className="flex items-center gap-3 text-slate-400 dark:text-slate-500">
+  <div className="flex items-center gap-3 text-ink-muted">
     <Spinner className="h-6 w-6" />
     <span className="text-sm">Loading…</span>
   </div>

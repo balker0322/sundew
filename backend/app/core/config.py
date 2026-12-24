@@ -11,19 +11,19 @@ ROOT_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 class Settings(BaseSettings):
     """Application configuration loaded from environment variables / .env file."""
 
-    app_name: str = "Finance Manager API"
+    app_name: str = "Sundew API"
     environment: str = "development"
     api_v1_prefix: str = "/api/v1"
 
-    pocketbase_url: str = "http://127.0.0.1:8090"
+    pocketbase_url: str = "http://127.0.0.1:20062"
 
     # Optional superuser credentials used only by the PocketBase bootstrap script
     # (see backend/scripts/bootstrap_pb.py). Never exposed over the API.
     pb_superuser_email: str | None = None
     pb_superuser_password: str | None = None
 
-    # Comma separated list of allowed browser origins, e.g. http://localhost:3000
-    cors_origins: list[str] = ["http://localhost:3000"]
+    # Comma separated list of allowed browser origins, e.g. http://localhost:34349
+    cors_origins: list[str] = ["http://localhost:34349"]
 
     model_config = SettingsConfigDict(
         env_file=str(ROOT_ENV_FILE),

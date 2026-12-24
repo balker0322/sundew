@@ -13,12 +13,9 @@ import {
 } from "recharts";
 import { ChartEmpty } from "./ChartCard";
 import { ChartTooltip } from "./ChartTooltip";
+import { CHART } from "./palette";
 import type { CashFlowBucket } from "@/lib/types";
 import { formatMoneyCompact, formatMonthLabel } from "@/lib/utils";
-
-const INCOME_COLOR = "#10b981";
-const EXPENSE_COLOR = "#f43f5e";
-const NET_COLOR = "#6366f1";
 
 export function CashFlowChart({ buckets }: { buckets: CashFlowBucket[] }): JSX.Element {
   if (buckets.length === 0) return <ChartEmpty />;
@@ -34,26 +31,34 @@ export function CashFlowChart({ buckets }: { buckets: CashFlowBucket[] }): JSX.E
     <div className="h-72 w-full">
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-          <CartesianGrid stroke="#94a3b8" strokeOpacity={0.2} vertical={false} />
+          <CartesianGrid stroke={CHART.grid} strokeOpacity={0.16} vertical={false} />
           <XAxis
             dataKey="label"
-            tick={{ fontSize: 11, fill: "#94a3b8" }}
+            tick={{ fontSize: 11, fill: CHART.muted }}
             tickLine={false}
             axisLine={false}
             minTickGap={16}
           />
           <YAxis
             tickFormatter={(value: number) => formatMoneyCompact(value)}
-            tick={{ fontSize: 11, fill: "#94a3b8" }}
+            tick={{ fontSize: 11, fill: CHART.muted }}
             tickLine={false}
             axisLine={false}
             width={64}
           />
-          <Tooltip content={<ChartTooltip />} cursor={{ fill: "#94a3b8", fillOpacity: 0.08 }} />
+          <Tooltip content={<ChartTooltip />} cursor={{ fill: CHART.grid, fillOpacity: 0.07 }} />
           <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
-          <Bar dataKey="income" name="Income" fill={INCOME_COLOR} radius={[3, 3, 0, 0]} maxBarSize={28} />
-          <Bar dataKey="expense" name="Expenses" fill={EXPENSE_COLOR} radius={[3, 3, 0, 0]} maxBarSize={28} />
-          <Line dataKey="net" name="Net" type="monotone" stroke={NET_COLOR} strokeWidth={2} dot={false} />
+          <Bar dataKey="income" name="Income" fill={CHART.income} radius={[4, 4, 0, 0]} maxBarSize={22} />
+          <Bar dataKey="expense" name="Expenses" fill={CHART.expense} radius={[4, 4, 0, 0]} maxBarSize={22} />
+          <Line
+            dataKey="net"
+            name="Net"
+            type="monotone"
+            stroke={CHART.net}
+            strokeWidth={2.2}
+            dot={false}
+            activeDot={{ r: 4, strokeWidth: 0 }}
+          />
         </ComposedChart>
       </ResponsiveContainer>
     </div>

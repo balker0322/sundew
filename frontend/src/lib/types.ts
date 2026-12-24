@@ -342,6 +342,7 @@ export interface BackupPreview {
   backup: BackupCounts;
   current: BackupCounts;
   base_currency: string | null;
+  feed_api_keys: string[];
   missing_commodities: string[];
 }
 

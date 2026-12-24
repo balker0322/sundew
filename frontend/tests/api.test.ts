@@ -209,7 +209,7 @@ describe("api client", () => {
   });
 
   it("creates an API token and returns the one-time secret", async () => {
-    const issued = { id: "t1", label: "ci", token: "fm_live_secret" };
+    const issued = { id: "t1", label: "ci", token: "sd_live_secret" };
     fetchMock.mockResolvedValue(jsonResponse(201, issued));
 
     await expect(api.createApiToken("ci")).resolves.toEqual(issued);

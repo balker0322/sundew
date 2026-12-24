@@ -22,7 +22,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.models.domain import CommodityKind, LocationType, PriceSource
 
-FORMAT = "finance-manager-backup"
+FORMAT = "sundew-backup"
+LEGACY_FORMATS = {"finance-manager-backup"}
 FORMAT_VERSION = 1
 APP_VERSION = "0.1.0"
 
@@ -74,12 +75,18 @@ class BackupPrice(BaseModel):
 
 
 class BackupProfile(BaseModel):
-    """Account settings, with location/budget references as names."""
+    """Account settings, with location/budget references as names.
+
+    ``feed_api_keys`` carries the account's own price-feed credentials keyed by
+    feed name (e.g. ``{"coingecko": "CG-…"}``); they travel with the backup so
+    a restore reconnects the same feeds.
+    """
 
     base_currency: str | None = None
     reconcile_location: str | None = None
     reconcile_budget: str | None = None
     reconcile_date: datetime | None = None
+    feed_api_keys: dict[str, str] = Field(default_factory=dict)
 
 
 class BackupBundle(BaseModel):
@@ -118,8 +125,8 @@ def decode(content: bytes) -> BackupBundle:
         payload: Any = json.loads(raw)
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise BackupError("The backup file does not contain valid JSON") from exc
-    if not isinstance(payload, dict) or payload.get("format") != FORMAT:
-        raise BackupError("This file is not a finance-manager backup")
+    if not isinstance(payload, dict) or payload.get("format") not in {FORMAT, *LEGACY_FORMATS}:
+        raise BackupError("This file is not a Sundew backup")
     version = payload.get("format_version")
     if not isinstance(version, int) or version > FORMAT_VERSION:
         raise BackupError(

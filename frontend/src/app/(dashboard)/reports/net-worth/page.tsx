@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BalanceSheetChart } from "@/components/charts/BalanceSheetChart";
 import { ChartCard } from "@/components/charts/ChartCard";
+import { CHART } from "@/components/charts/palette";
 import { RollingTrendChart } from "@/components/charts/RollingTrendChart";
 import { MetricCard } from "@/components/dashboard/MetricCard";
 import { RangeSelector } from "@/components/dashboard/RangeSelector";
@@ -154,7 +155,7 @@ export default function NetWorthReportPage(): JSX.Element {
 
   if (loading && !overview) {
     return (
-      <div className="flex justify-center py-24 text-slate-400 dark:text-slate-500">
+      <div className="flex justify-center py-24 text-ink-muted">
         <Spinner className="h-6 w-6" />
       </div>
     );
@@ -209,18 +210,19 @@ export default function NetWorthReportPage(): JSX.Element {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Net worth</h1>
+          <p className="text-[13px] font-medium text-dew-deep">Position and runway</p>
+          <div className="mt-1 flex flex-wrap items-baseline gap-3">
+            <h1 className="text-3xl font-semibold tracking-[-0.03em] text-ink sm:text-4xl">Net worth</h1>
             <Link
               href="/"
-              className="text-xs font-medium text-indigo-600 hover:text-indigo-500 dark:text-indigo-400"
+              className="text-xs font-medium text-brand hover:text-brand-hover"
             >
               Back to overview
             </Link>
           </div>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="mt-2 text-sm text-ink-soft">
             Position, cash-flow trends and how long your money lasts
           </p>
         </div>
@@ -230,13 +232,13 @@ export default function NetWorthReportPage(): JSX.Element {
             Refresh
           </Button>
         </div>
-      </div>
+      </header>
 
       <ErrorBanner message={error} />
 
       {empty ? (
         <Card>
-          <p className="py-10 text-center text-sm text-slate-400 dark:text-slate-500">
+          <p className="py-10 text-center text-sm text-ink-muted">
             No data yet. Record some movements to build your balance sheet.
           </p>
         </Card>
@@ -244,8 +246,8 @@ export default function NetWorthReportPage(): JSX.Element {
         <>
           <section className="space-y-3">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Position</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <h2 className="text-sm font-semibold text-ink">Position</h2>
+              <p className="text-xs text-ink-muted">
                 Assets are positive internal balances, liabilities negative ones; available is the liquid
                 subset.
               </p>
@@ -292,8 +294,8 @@ export default function NetWorthReportPage(): JSX.Element {
 
           <section className="space-y-3">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Cash flow</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <h2 className="text-sm font-semibold text-ink">Cash flow</h2>
+              <p className="text-xs text-ink-muted">
                 {rangeCaption(range)} · income, spending, what you keep and how long it lasts
               </p>
             </div>
@@ -353,7 +355,7 @@ export default function NetWorthReportPage(): JSX.Element {
             <ChartCard title="Income trend" subtitle={`Bars are monthly, dashed line is the 12-month average`}>
               <RollingTrendChart
                 points={incomePoints}
-                color="#10b981"
+                color={CHART.income}
                 valueName="Income"
                 averageName="12-mo avg"
               />
@@ -389,7 +391,7 @@ export default function NetWorthReportPage(): JSX.Element {
             >
               <RollingTrendChart
                 points={expensePoints}
-                color="#f43f5e"
+                color={CHART.expense}
                 valueName="Expenses"
                 averageName="12-mo avg"
               />
@@ -400,7 +402,7 @@ export default function NetWorthReportPage(): JSX.Element {
             <ChartCard title="Savings rate trend" subtitle="Monthly rate vs the 12-month average">
               <RollingTrendChart
                 points={savingsRatePoints}
-                color="#6366f1"
+                color={CHART.net}
                 valueName="Savings rate"
                 averageName="12-mo avg"
                 as="line"
@@ -410,25 +412,25 @@ export default function NetWorthReportPage(): JSX.Element {
             <ChartCard title="Runway" subtitle="How long available cash covers spending">
               <div className="space-y-4 py-2">
                 <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  <p className="text-[11px] font-semibold text-ink-muted">
                     At average spending
                   </p>
-                  <p className="mt-1 text-3xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                  <p className="mt-1 font-display text-3xl font-semibold tabular-nums tracking-[-0.02em] text-ink">
                     {formatRunway(runway)}
                   </p>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  <p className="mt-1 text-xs text-ink-muted">
                     {formatMoney(available)} available ÷ {formatMoney(monthlyExpense12)}/mo ·{" "}
                     {formatMoney(monthlyIncome12)}/mo income
                   </p>
                 </div>
-                <div className="border-t border-slate-100 pt-4 dark:border-slate-800">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                <div className="border-t border-line pt-4 dark:border-line">
+                  <p className="text-[11px] font-semibold text-ink-muted">
                     Net burn runway
                   </p>
-                  <p className="mt-1 text-3xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                  <p className="mt-1 font-display text-3xl font-semibold tabular-nums tracking-[-0.02em] text-ink">
                     {monthlyBurn > 0 ? formatRunway(burnRunway) : "Surplus"}
                   </p>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  <p className="mt-1 text-xs text-ink-muted">
                     {monthlyBurn > 0
                       ? `If income stops: ${formatMoney(monthlyBurn)}/mo net burn`
                       : `Income covers spending by ${formatMoney(-monthlyBurn)}/mo`}
@@ -439,16 +441,16 @@ export default function NetWorthReportPage(): JSX.Element {
           </div>
 
           <Card className="p-0">
-            <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Spending by budget</h3>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            <div className="border-b border-line px-5 py-4 dark:border-line">
+              <h3 className="font-display text-xl font-semibold text-ink">Spending by budget</h3>
+              <p className="mt-0.5 text-xs text-ink-muted">
                 {rangeCaption(range)} · per-month average and change vs the previous period
               </p>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-400 dark:border-slate-800 dark:text-slate-500">
+                  <tr className="border-b border-line text-xs text-ink-muted dark:border-line dark:text-ink-muted">
                     <th className="px-5 py-3 font-medium">Budget</th>
                     <th className="px-5 py-3 text-right font-medium">Amount</th>
                     <th className="px-5 py-3 text-right font-medium">Share</th>
@@ -458,33 +460,33 @@ export default function NetWorthReportPage(): JSX.Element {
                     <th className="px-5 py-3 text-right font-medium">Change</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody className="divide-y divide-line">
                   {budgetRows.map((row) => (
-                    <tr key={row.budgetId} className="hover:bg-slate-50 dark:hover:bg-slate-800/60">
-                      <td className="px-5 py-3 font-medium text-slate-800 dark:text-slate-200">{row.name}</td>
-                      <td className="whitespace-nowrap px-5 py-3 text-right font-medium tabular-nums text-slate-800 dark:text-slate-100">
+                    <tr key={row.budgetId} className="hover:bg-canvas dark:hover:bg-surface-2/60">
+                      <td className="px-5 py-3 font-medium text-ink">{row.name}</td>
+                      <td className="whitespace-nowrap px-5 py-3 text-right font-medium tabular-nums text-ink">
                         {formatMoney(row.amount)}
                       </td>
-                      <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-slate-500 dark:text-slate-400">
+                      <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-ink-muted">
                         {formatPercent(row.share)}
                       </td>
-                      <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-slate-500 dark:text-slate-400">
+                      <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-ink-muted">
                         {row.count}
                       </td>
-                      <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-slate-500 dark:text-slate-400">
+                      <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-ink-muted">
                         {formatMoney(row.avgPerMonth)}
                       </td>
-                      <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-slate-500 dark:text-slate-400">
+                      <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-ink-muted">
                         {row.previousAvgPerMonth !== null ? formatMoney(row.previousAvgPerMonth) : "—"}
                       </td>
                       <td
                         className={cn(
                           "whitespace-nowrap px-5 py-3 text-right font-medium tabular-nums",
                           row.delta === null
-                            ? "text-slate-400 dark:text-slate-500"
+                            ? "text-ink-muted"
                             : row.delta <= 0
-                              ? "text-emerald-600 dark:text-emerald-400"
-                              : "text-rose-600 dark:text-rose-400",
+                              ? "text-up"
+                              : "text-down",
                         )}
                       >
                         {row.delta !== null ? signedPercent(row.delta) : "—"}
@@ -493,7 +495,7 @@ export default function NetWorthReportPage(): JSX.Element {
                   ))}
                   {budgetRows.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-5 py-8 text-center text-sm text-slate-400 dark:text-slate-500">
+                      <td colSpan={7} className="px-5 py-8 text-center text-sm text-ink-muted">
                         No spending recorded in this period.
                       </td>
                     </tr>

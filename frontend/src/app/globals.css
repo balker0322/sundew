@@ -2,12 +2,219 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Sundew — "Bog at first light"
+ * A cool lichen canvas, deep peat-green surfaces, sundew crimson brand,
+ * dew-gold highlights, chlorophyll gains and copper-ember costs.
+ */
 :root {
   color-scheme: light;
+
+  --canvas: 238 242 236;
+  --surface: 250 251 247;
+  --surface-2: 228 235 226;
+  --ink: 19 35 29;
+  --ink-soft: 63 83 73;
+  --ink-muted: 101 122 111;
+  --line: 213 222 213;
+  --line-strong: 190 204 194;
+  --brand: 162 30 58;
+  --brand-hover: 132 22 47;
+  --brand-soft: 247 228 232;
+  --dew: 217 164 65;
+  --dew-deep: 138 97 18;
+  --dew-soft: 251 244 228;
+  --up: 31 110 80;
+  --up-soft: 234 244 238;
+  --down: 184 68 42;
+  --down-soft: 251 238 233;
+  --side: 15 31 26;
+  --side-2: 21 41 34;
+  --side-line: 38 61 52;
+  --side-ink: 232 240 234;
+  --side-soft: 172 190 181;
+  --side-faint: 122 144 133;
+  --chart-1: 90 91 154;
+  --chart-2: 62 135 150;
+  --chart-3: 140 106 79;
+  --chart-4: 126 154 92;
+
+  --c-slate-50: 238 242 236;
+  --c-slate-100: 228 235 226;
+  --c-slate-200: 213 222 213;
+  --c-slate-300: 190 204 194;
+  --c-slate-400: 101 122 111;
+  --c-slate-500: 83 104 93;
+  --c-slate-600: 63 83 73;
+  --c-slate-700: 43 64 54;
+  --c-slate-800: 30 50 41;
+  --c-slate-900: 19 35 29;
+  --c-slate-950: 11 21 18;
+
+  --c-indigo-50: 249 236 238;
+  --c-indigo-100: 243 217 222;
+  --c-indigo-200: 231 179 189;
+  --c-indigo-300: 210 124 141;
+  --c-indigo-400: 188 76 98;
+  --c-indigo-500: 162 30 58;
+  --c-indigo-600: 142 25 50;
+  --c-indigo-700: 118 21 42;
+  --c-indigo-800: 93 17 34;
+  --c-indigo-900: 67 12 24;
+  --c-indigo-950: 44 7 16;
+
+  --c-emerald-50: 234 244 238;
+  --c-emerald-100: 213 233 221;
+  --c-emerald-200: 175 213 191;
+  --c-emerald-300: 127 185 154;
+  --c-emerald-400: 78 157 119;
+  --c-emerald-500: 46 133 94;
+  --c-emerald-600: 31 110 80;
+  --c-emerald-700: 24 89 64;
+  --c-emerald-800: 18 69 51;
+  --c-emerald-900: 13 50 38;
+  --c-emerald-950: 8 34 24;
+
+  --c-rose-50: 251 238 233;
+  --c-rose-100: 247 221 212;
+  --c-rose-200: 238 190 173;
+  --c-rose-300: 224 154 130;
+  --c-rose-400: 204 113 85;
+  --c-rose-500: 191 86 56;
+  --c-rose-600: 184 68 42;
+  --c-rose-700: 153 54 31;
+  --c-rose-800: 124 43 25;
+  --c-rose-900: 97 33 21;
+  --c-rose-950: 69 23 16;
+
+  --c-amber-50: 251 244 228;
+  --c-amber-100: 247 232 199;
+  --c-amber-200: 239 211 146;
+  --c-amber-300: 228 188 92;
+  --c-amber-400: 217 164 65;
+  --c-amber-500: 196 141 40;
+  --c-amber-600: 166 117 24;
+  --c-amber-700: 138 97 18;
+  --c-amber-800: 108 75 15;
+  --c-amber-900: 80 55 12;
+  --c-amber-950: 55 37 9;
+
+  --c-red-50: 251 237 234;
+  --c-red-100: 246 217 212;
+  --c-red-200: 235 180 170;
+  --c-red-300: 219 135 121;
+  --c-red-400: 200 93 76;
+  --c-red-500: 184 62 46;
+  --c-red-600: 163 43 32;
+  --c-red-700: 135 35 27;
+  --c-red-800: 109 29 23;
+  --c-red-900: 86 23 18;
+  --c-red-950: 59 16 12;
 }
 
 :root.dark {
   color-scheme: dark;
+
+  --canvas: 11 21 18;
+  --surface: 18 32 27;
+  --surface-2: 26 44 38;
+  --ink: 232 239 234;
+  --ink-soft: 180 196 186;
+  --ink-muted: 129 151 140;
+  --line: 35 54 47;
+  --line-strong: 52 80 70;
+  --brand: 228 98 119;
+  --brand-hover: 240 123 141;
+  --brand-soft: 43 16 23;
+  --dew: 232 184 92;
+  --dew-deep: 243 208 138;
+  --dew-soft: 42 32 16;
+  --up: 95 196 155;
+  --up-soft: 13 38 28;
+  --down: 240 139 110;
+  --down-soft: 43 22 16;
+  --side: 8 17 14;
+  --side-2: 15 31 26;
+  --side-line: 38 61 52;
+  --side-ink: 234 242 236;
+  --side-soft: 168 188 177;
+  --side-faint: 112 136 124;
+  --chart-1: 148 149 214;
+  --chart-2: 109 183 198;
+  --chart-3: 190 152 118;
+  --chart-4: 163 194 124;
+
+  --c-slate-50: 244 248 245;
+  --c-slate-100: 232 239 234;
+  --c-slate-200: 201 216 206;
+  --c-slate-300: 180 196 186;
+  --c-slate-400: 147 169 157;
+  --c-slate-500: 129 151 140;
+  --c-slate-600: 62 90 78;
+  --c-slate-700: 43 70 60;
+  --c-slate-800: 26 44 38;
+  --c-slate-900: 18 32 27;
+  --c-slate-950: 11 21 18;
+
+  --c-indigo-50: 43 16 23;
+  --c-indigo-100: 59 20 29;
+  --c-indigo-200: 90 29 42;
+  --c-indigo-300: 240 166 179;
+  --c-indigo-400: 228 98 119;
+  --c-indigo-500: 201 72 95;
+  --c-indigo-600: 162 30 58;
+  --c-indigo-700: 132 22 47;
+  --c-indigo-800: 99 18 35;
+  --c-indigo-900: 71 15 26;
+  --c-indigo-950: 46 10 18;
+
+  --c-emerald-50: 13 38 28;
+  --c-emerald-100: 18 52 37;
+  --c-emerald-200: 23 75 54;
+  --c-emerald-300: 143 222 192;
+  --c-emerald-400: 95 196 155;
+  --c-emerald-500: 63 170 130;
+  --c-emerald-600: 44 138 104;
+  --c-emerald-700: 34 107 82;
+  --c-emerald-800: 26 82 64;
+  --c-emerald-900: 19 61 49;
+  --c-emerald-950: 11 41 31;
+
+  --c-rose-50: 43 22 16;
+  --c-rose-100: 58 27 19;
+  --c-rose-200: 85 38 26;
+  --c-rose-300: 247 183 162;
+  --c-rose-400: 240 139 110;
+  --c-rose-500: 219 109 81;
+  --c-rose-600: 190 83 56;
+  --c-rose-700: 156 65 43;
+  --c-rose-800: 122 51 34;
+  --c-rose-900: 91 39 26;
+  --c-rose-950: 61 26 17;
+
+  --c-amber-50: 42 32 16;
+  --c-amber-100: 56 42 20;
+  --c-amber-200: 81 59 25;
+  --c-amber-300: 243 208 138;
+  --c-amber-400: 232 184 92;
+  --c-amber-500: 211 158 63;
+  --c-amber-600: 181 128 42;
+  --c-amber-700: 147 101 31;
+  --c-amber-800: 114 78 25;
+  --c-amber-900: 84 57 19;
+  --c-amber-950: 57 38 13;
+
+  --c-red-50: 44 19 16;
+  --c-red-100: 59 23 18;
+  --c-red-200: 87 32 26;
+  --c-red-300: 244 180 166;
+  --c-red-400: 238 142 124;
+  --c-red-500: 218 106 86;
+  --c-red-600: 189 79 62;
+  --c-red-700: 155 62 48;
+  --c-red-800: 123 50 39;
+  --c-red-900: 92 38 30;
+  --c-red-950: 62 26 20;
 }
 
 html {
@@ -16,7 +223,37 @@ html {
 }
 
 body {
-  @apply bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100;
+  @apply min-h-screen bg-canvas font-sans text-ink antialiased;
+  background-image:
+    radial-gradient(1100px 520px at 88% -8%, rgb(var(--dew) / 0.1), transparent 62%),
+    radial-gradient(820px 460px at -5% 105%, rgb(var(--brand) / 0.055), transparent 60%);
+  background-attachment: fixed;
+}
+
+h1,
+h2 {
+  font-family: var(--font-fraunces), "Iowan Old Style", Georgia, serif;
+  font-optical-sizing: auto;
+  letter-spacing: -0.02em;
+}
+
+::selection {
+  background: rgb(var(--dew) / 0.38);
+  color: rgb(var(--ink));
+}
+
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid rgb(var(--dew));
+  outline-offset: 2px;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  opacity: 0.55;
+}
+
+* {
+  scrollbar-color: rgb(var(--line-strong)) transparent;
+  scrollbar-width: thin;
 }
 
 @media (prefers-reduced-motion: reduce) {

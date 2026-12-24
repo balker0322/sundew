@@ -131,7 +131,7 @@ export default function ExpensesReportPage(): JSX.Element {
 
   if (loading) {
     return (
-      <div className="flex justify-center py-24 text-slate-400 dark:text-slate-500">
+      <div className="flex justify-center py-24 text-ink-muted">
         <Spinner className="h-6 w-6" />
       </div>
     );
@@ -153,19 +153,20 @@ export default function ExpensesReportPage(): JSX.Element {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Expenses report</h1>
+          <p className="text-[13px] font-medium text-dew-deep">Where the money went</p>
+          <div className="mt-1 flex flex-wrap items-baseline gap-3">
+            <h1 className="text-3xl font-semibold tracking-[-0.03em] text-ink sm:text-4xl">Expenses</h1>
             <Link
               href="/"
-              className="text-xs font-medium text-indigo-600 hover:text-indigo-500 dark:text-indigo-400"
+              className="text-xs font-medium text-brand hover:text-brand-hover"
             >
               Back to overview
             </Link>
           </div>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            {rangeCaption(range)} · where the money went, by category and account
+          <p className="mt-2 text-sm text-ink-soft">
+            {rangeCaption(range)} · by category and account
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -174,13 +175,13 @@ export default function ExpensesReportPage(): JSX.Element {
             Refresh
           </Button>
         </div>
-      </div>
+      </header>
 
       <ErrorBanner message={error} />
 
       {!hasExpenses ? (
         <Card>
-          <p className="py-10 text-center text-sm text-slate-400 dark:text-slate-500">
+          <p className="py-10 text-center text-sm text-ink-muted">
             No expenses recorded in this period.
           </p>
         </Card>
@@ -235,16 +236,16 @@ export default function ExpensesReportPage(): JSX.Element {
           </ChartCard>
 
           <Card className="p-0">
-            <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Spending by budget</h3>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            <div className="border-b border-line px-5 py-4 dark:border-line">
+              <h3 className="text-sm font-semibold text-ink">Spending by budget</h3>
+              <p className="mt-0.5 text-xs text-ink-muted">
                 Expand a budget to see its sub-budgets.
               </p>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-400 dark:border-slate-800 dark:text-slate-500">
+                  <tr className="border-b border-line text-xs text-ink-muted dark:border-line dark:text-ink-muted">
                     <th className="px-5 py-3 font-medium">Budget</th>
                     <th className="px-5 py-3 text-right font-medium">Amount</th>
                     <th className="px-5 py-3 text-right font-medium">Share</th>
@@ -254,12 +255,12 @@ export default function ExpensesReportPage(): JSX.Element {
                     <th className="px-5 py-3 text-right font-medium">Avg / month</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody className="divide-y divide-line">
                   {categoryRows.map(({ node, depth, hasChildren }) => {
                     const share = summary.expense > 0 ? (node.amount / summary.expense) * 100 : 0;
                     const isOpen = expanded.has(node.budgetId);
                     return (
-                      <tr key={node.budgetId} className="hover:bg-slate-50 dark:hover:bg-slate-800/60">
+                      <tr key={node.budgetId} className="hover:bg-canvas dark:hover:bg-surface-2/60">
                         <td className="px-5 py-3">
                           <div className="flex items-center gap-2" style={{ paddingLeft: depth * 20 }}>
                             {hasChildren ? (
@@ -268,7 +269,7 @@ export default function ExpensesReportPage(): JSX.Element {
                                 onClick={() => toggleExpanded(node.budgetId)}
                                 aria-label={isOpen ? `Collapse ${node.name}` : `Expand ${node.name}`}
                                 aria-expanded={isOpen}
-                                className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                                className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-ink-muted transition hover:bg-surface-2 hover:text-ink-soft dark:hover:bg-surface-2 dark:hover:text-ink"
                               >
                                 <svg
                                   viewBox="0 0 24 24"
@@ -288,30 +289,30 @@ export default function ExpensesReportPage(): JSX.Element {
                               className={cn(
                                 "truncate",
                                 depth === 0
-                                  ? "font-medium text-slate-800 dark:text-slate-200"
-                                  : "text-slate-600 dark:text-slate-400",
+                                  ? "font-medium text-ink"
+                                  : "text-ink-muted",
                               )}
                             >
                               {node.name}
                             </span>
                           </div>
                         </td>
-                        <td className="whitespace-nowrap px-5 py-3 text-right font-medium tabular-nums text-slate-800 dark:text-slate-100">
+                        <td className="whitespace-nowrap px-5 py-3 text-right font-medium tabular-nums text-ink">
                           {formatMoney(node.amount)}
                         </td>
-                        <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-slate-500 dark:text-slate-400">
+                        <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-ink-muted">
                           {formatPercent(share)}
                         </td>
-                        <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-slate-500 dark:text-slate-400">
+                        <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-ink-muted">
                           {node.count}
                         </td>
-                        <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-slate-500 dark:text-slate-400">
+                        <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-ink-muted">
                           {formatMoney(node.count > 0 ? node.amount / node.count : 0)}
                         </td>
-                        <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-slate-500 dark:text-slate-400">
+                        <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-ink-muted">
                           {formatMoney(node.amount / weeks)}
                         </td>
-                        <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-slate-500 dark:text-slate-400">
+                        <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-ink-muted">
                           {formatMoney(node.amount / months)}
                         </td>
                       </tr>
@@ -319,24 +320,24 @@ export default function ExpensesReportPage(): JSX.Element {
                   })}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t border-slate-200 dark:border-slate-800">
-                    <td className="px-5 py-3 font-semibold text-slate-800 dark:text-slate-100">Total</td>
-                    <td className="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums text-slate-800 dark:text-slate-100">
+                  <tr className="border-t border-line">
+                    <td className="px-5 py-3 font-semibold text-ink">Total</td>
+                    <td className="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums text-ink">
                       {formatMoney(summary.expense)}
                     </td>
-                    <td className="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums text-slate-800 dark:text-slate-100">
+                    <td className="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums text-ink">
                       {formatPercent(100)}
                     </td>
-                    <td className="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums text-slate-800 dark:text-slate-100">
+                    <td className="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums text-ink">
                       {summary.count}
                     </td>
-                    <td className="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums text-slate-800 dark:text-slate-100">
+                    <td className="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums text-ink">
                       {formatMoney(summary.average)}
                     </td>
-                    <td className="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums text-slate-800 dark:text-slate-100">
+                    <td className="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums text-ink">
                       {formatMoney(summary.expense / weeks)}
                     </td>
-                    <td className="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums text-slate-800 dark:text-slate-100">
+                    <td className="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums text-ink">
                       {formatMoney(summary.expense / months)}
                     </td>
                   </tr>
@@ -349,27 +350,27 @@ export default function ExpensesReportPage(): JSX.Element {
             <ChartCard title="Spending by account" subtitle={rangeCaption(range)}>
               <RankedBars
                 data={byLocation.map((entry) => ({ id: entry.id, name: entry.name, amount: entry.amount }))}
-                color="rose"
+                color="down"
                 emptyLabel="No expenses recorded."
               />
             </ChartCard>
             <ChartCard title="Largest expenses" subtitle={rangeCaption(range)}>
               {top.length === 0 ? (
-                <p className="py-6 text-center text-sm text-slate-400 dark:text-slate-500">No expenses recorded.</p>
+                <p className="py-6 text-center text-sm text-ink-muted">No expenses recorded.</p>
               ) : (
-                <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                <ul className="divide-y divide-line">
                   {top.map((entry) => (
                     <li key={entry.id} className="flex items-center justify-between gap-3 py-2.5">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-slate-800 dark:text-slate-200">
+                        <p className="truncate text-sm font-medium text-ink">
                           {entry.description || budgetById.get(entry.source_budget)?.name || "Expense"}
                         </p>
-                        <p className="truncate text-xs text-slate-400 dark:text-slate-500">
+                        <p className="truncate text-xs text-ink-muted">
                           {formatDate(entry.transaction_date)} ·{" "}
                           {locationById.get(entry.source_location)?.name ?? "Unknown"}
                         </p>
                       </div>
-                      <span className="shrink-0 text-sm font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+                      <span className="shrink-0 text-sm font-semibold tabular-nums text-down">
                         {formatSignedMoney(-(Math.abs(Number(entry.base_amount ?? entry.amount)) || 0))}
                       </span>
                     </li>
@@ -381,13 +382,13 @@ export default function ExpensesReportPage(): JSX.Element {
 
           <Card className="p-0">
             <CardHeader title="Expense entries" />
-            <div className="border-b border-slate-200 px-5 py-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+            <div className="border-b border-line px-5 py-3 text-xs text-ink-muted dark:border-line dark:text-ink-muted">
               Showing {pageInfo.pageStart + 1}–{pageInfo.pageEnd} of {pageInfo.total}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-400 dark:border-slate-800 dark:text-slate-500">
+                  <tr className="border-b border-line text-xs text-ink-muted dark:border-line dark:text-ink-muted">
                     <th className="px-5 py-3 font-medium">Date</th>
                     <th className="px-5 py-3 font-medium">Budget</th>
                     <th className="px-5 py-3 font-medium">Account</th>
@@ -395,22 +396,22 @@ export default function ExpensesReportPage(): JSX.Element {
                     <th className="px-5 py-3 text-right font-medium">Amount</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody className="divide-y divide-line">
                   {pageInfo.rows.map((entry) => (
-                    <tr key={entry.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60">
-                      <td className="whitespace-nowrap px-5 py-3 text-slate-600 dark:text-slate-400">
+                    <tr key={entry.id} className="hover:bg-canvas dark:hover:bg-surface-2/60">
+                      <td className="whitespace-nowrap px-5 py-3 text-ink-muted">
                         {formatDate(entry.transaction_date)}
                       </td>
-                      <td className="px-5 py-3 text-slate-600 dark:text-slate-400">
+                      <td className="px-5 py-3 text-ink-muted">
                         {budgetById.get(entry.source_budget)?.name ?? "Unknown"}
                       </td>
-                      <td className="px-5 py-3 text-slate-600 dark:text-slate-400">
+                      <td className="px-5 py-3 text-ink-muted">
                         {locationById.get(entry.source_location)?.name ?? "Unknown"}
                       </td>
-                      <td className="max-w-[240px] truncate px-5 py-3 text-slate-500 dark:text-slate-400">
+                      <td className="max-w-[240px] truncate px-5 py-3 text-ink-muted">
                         {entry.description || "—"}
                       </td>
-                      <td className="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+                      <td className="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums text-down">
                         {formatSignedMoney(-(Math.abs(Number(entry.base_amount ?? entry.amount)) || 0))}
                       </td>
                     </tr>
@@ -418,7 +419,7 @@ export default function ExpensesReportPage(): JSX.Element {
                 </tbody>
               </table>
             </div>
-            <div className="flex items-center justify-center gap-1 border-t border-slate-200 px-5 py-3 dark:border-slate-800 sm:justify-end">
+            <div className="flex items-center justify-center gap-1 border-t border-line px-5 py-3 dark:border-line sm:justify-end">
               <Button
                 variant="secondary"
                 size="sm"
@@ -427,7 +428,7 @@ export default function ExpensesReportPage(): JSX.Element {
               >
                 Previous
               </Button>
-              <span className="px-2 text-xs text-slate-500 dark:text-slate-400">
+              <span className="px-2 text-xs text-ink-muted">
                 Page {pageInfo.page} of {pageInfo.pageCount}
               </span>
               <Button

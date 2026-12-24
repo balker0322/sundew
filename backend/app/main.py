@@ -26,7 +26,7 @@ from app.routers import (
     trades,
 )
 
-logger = logging.getLogger("finance_manager.api")
+logger = logging.getLogger("sundew.api")
 
 app = FastAPI(
     title=settings.app_name,

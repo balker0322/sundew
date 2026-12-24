@@ -27,53 +27,31 @@ export interface CalendarWeek {
 const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const WEEKDAY_LABELS = ["", "Mon", "", "Wed", "", "Fri", ""];
 
+const RAMP = ["bg-surface-2", "bg-up/20", "bg-up/40", "bg-up/65", "bg-up"] as const;
+
 const PALETTES = {
-  emerald: [
-    "bg-slate-100 dark:bg-slate-800",
-    "bg-emerald-200 dark:bg-emerald-900",
-    "bg-emerald-300 dark:bg-emerald-700",
-    "bg-emerald-500 dark:bg-emerald-500",
-    "bg-emerald-700 dark:bg-emerald-300",
-  ],
-  rose: [
-    "bg-slate-100 dark:bg-slate-800",
-    "bg-rose-200 dark:bg-rose-900",
-    "bg-rose-300 dark:bg-rose-700",
-    "bg-rose-500 dark:bg-rose-500",
-    "bg-rose-700 dark:bg-rose-300",
-  ],
-  indigo: [
-    "bg-slate-100 dark:bg-slate-800",
-    "bg-indigo-200 dark:bg-indigo-900",
-    "bg-indigo-300 dark:bg-indigo-700",
-    "bg-indigo-500 dark:bg-indigo-500",
-    "bg-indigo-700 dark:bg-indigo-300",
-  ],
-  amber: [
-    "bg-slate-100 dark:bg-slate-800",
-    "bg-amber-200 dark:bg-amber-900",
-    "bg-amber-300 dark:bg-amber-700",
-    "bg-amber-500 dark:bg-amber-500",
-    "bg-amber-700 dark:bg-amber-300",
-  ],
+  emerald: RAMP,
+  rose: ["bg-surface-2", "bg-down/20", "bg-down/40", "bg-down/65", "bg-down"],
+  indigo: ["bg-surface-2", "bg-brand/20", "bg-brand/40", "bg-brand/65", "bg-brand"],
+  amber: ["bg-surface-2", "bg-dew/25", "bg-dew/45", "bg-dew/70", "bg-dew"],
 } as const;
 
 export type CalendarColor = keyof typeof PALETTES;
 
 /**
- * Diverging ramp for signed series (net cash flow): rose for a loss, slate for
- * no change, emerald for a gain, with intensity by magnitude on both sides.
+ * Diverging ramp for signed series (net cash flow): copper ember for a loss,
+ * neutral surface for no change, chlorophyll for a gain.
  */
 const SIGNED_PALETTE: Record<number, string> = {
-  [-4]: "bg-rose-700 dark:bg-rose-300",
-  [-3]: "bg-rose-500 dark:bg-rose-500",
-  [-2]: "bg-rose-300 dark:bg-rose-700",
-  [-1]: "bg-rose-200 dark:bg-rose-900",
-  0: "bg-slate-100 dark:bg-slate-800",
-  1: "bg-emerald-200 dark:bg-emerald-900",
-  2: "bg-emerald-300 dark:bg-emerald-700",
-  3: "bg-emerald-500 dark:bg-emerald-500",
-  4: "bg-emerald-700 dark:bg-emerald-300",
+  [-4]: "bg-down",
+  [-3]: "bg-down/80",
+  [-2]: "bg-down/55",
+  [-1]: "bg-down/30",
+  0: "bg-surface-2",
+  1: "bg-up/30",
+  2: "bg-up/55",
+  3: "bg-up/80",
+  4: "bg-up",
 };
 
 export const SIGNED_LEGEND_LEVELS = [-4, -3, -2, -1, 0, 1, 2, 3, 4] as const;
@@ -220,7 +198,7 @@ export function ContributionCalendar({
 }): JSX.Element {
   const weeks = buildCalendarWeeks(days, start, end, { signed });
   if (weeks.length === 0) {
-    return <p className="py-6 text-center text-sm text-slate-400 dark:text-slate-500">No days to show.</p>;
+    return <p className="py-6 text-center text-sm text-ink-muted">No days to show.</p>;
   }
   const palette = PALETTES[color];
 
@@ -235,7 +213,7 @@ export function ContributionCalendar({
             {weeks.map((week, index) => (
               <div
                 key={`label-${index}`}
-                className="w-[11px] shrink-0 whitespace-nowrap text-[10px] leading-[11px] text-slate-400 dark:text-slate-500"
+                className="w-[11px] shrink-0 whitespace-nowrap text-[10px] leading-[11px] text-ink-muted"
               >
                 {week.monthLabel ?? ""}
               </div>
@@ -246,7 +224,7 @@ export function ContributionCalendar({
               {WEEKDAY_LABELS.map((label, index) => (
                 <div
                   key={`weekday-${index}`}
-                  className="h-[11px] w-8 text-[10px] leading-[11px] text-slate-400 dark:text-slate-500"
+                  className="h-[11px] w-8 text-[10px] leading-[11px] text-ink-muted"
                 >
                   {label}
                 </div>
@@ -265,10 +243,12 @@ export function ContributionCalendar({
                         : palette[cell.level],
                     cell.inRange &&
                       cell.key === selectedDate &&
-                      "ring-2 ring-indigo-500 dark:ring-indigo-400",
+                      "ring-2 ring-dew",
                   );
                   if (!onSelectDay || !cell.inRange) {
-                    return <div key={cell.key} title={label} aria-label={label} className={cellClass} />;
+                    return (
+                      <div key={cell.key} title={label} aria-label={label} className={cellClass} />
+                    );
                   }
                   return (
                     <button
@@ -280,7 +260,7 @@ export function ContributionCalendar({
                       onClick={() => onSelectDay(cell.key)}
                       className={cn(
                         cellClass,
-                        "cursor-pointer border-0 p-0 transition hover:ring-2 hover:ring-indigo-300 dark:hover:ring-indigo-600",
+                        "cursor-pointer border-0 p-0 transition hover:ring-2 hover:ring-dew/60",
                       )}
                     />
                   );
@@ -290,7 +270,7 @@ export function ContributionCalendar({
           </div>
         </div>
       </div>
-      <div className="mt-3 flex items-center gap-1.5 text-[11px] text-slate-400 dark:text-slate-500">
+      <div className="mt-3 flex items-center gap-1.5 text-[11px] text-ink-muted">
         <span className="mr-1">{metricLabel}</span>
         {signed ? (
           <>

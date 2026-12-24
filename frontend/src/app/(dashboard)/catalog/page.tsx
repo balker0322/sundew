@@ -127,57 +127,57 @@ export default function CatalogPage(): JSX.Element {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+      <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">
+            <span className="rounded-full bg-brand-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brand">
               CAT
             </span>
-            <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+            <code className="rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
               catalog
             </code>
-            <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Dashboard catalog</h1>
           </div>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          <h1 className="mt-2 text-3xl font-semibold tracking-[-0.03em] text-ink sm:text-4xl">Dashboard catalog</h1>
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-soft">
             Every widget, chart, table and control, rendered live. Quote a widget by its{" "}
-            <code className="rounded bg-slate-100 px-1 py-0.5 text-xs dark:bg-slate-800">id</code> or its code badge
+            <code className="rounded-md bg-surface-2 px-1.5 py-0.5 text-xs text-ink-soft">id</code> or its code badge
             when building a dashboard.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Filter by id, code or name…"
             aria-label="Filter widgets"
-            className="w-64"
+            className="w-full sm:w-64"
           />
-          <Button variant="secondary" size="sm" onClick={() => void load()}>
+          <Button variant="secondary" size="sm" loading={loading} onClick={() => void load()}>
             Refresh
           </Button>
         </div>
-      </div>
+      </header>
 
       {error ? <ErrorBanner message={error} /> : null}
 
       {loading && !catalogData ? (
-        <div className="flex justify-center py-24 text-slate-400 dark:text-slate-500">
+        <div className="flex justify-center py-24 text-ink-muted">
           <Spinner className="h-6 w-6" />
         </div>
       ) : null}
 
       {!loading && !catalogData && !error ? (
         <Card>
-          <p className="text-sm text-slate-500 dark:text-slate-400">Nothing to show yet.</p>
+          <p className="text-sm text-ink-muted">Nothing to show yet.</p>
         </Card>
       ) : null}
 
       {catalogData
         ? groups.map(({ group, items }) => (
             <section key={group.id} id={`group-${group.id}`} className="scroll-mt-24 space-y-6">
-              <div className="border-b border-slate-200 pb-2 dark:border-slate-800">
-                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{group.label}</h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">{group.description}</p>
+              <div className="border-b border-line pb-3">
+                <h2 className="text-2xl font-semibold tracking-[-0.02em] text-ink">{group.label}</h2>
+                <p className="mt-1 text-xs text-ink-muted">{group.description}</p>
               </div>
               <div className="space-y-10">
                 {items.map((item) => {
@@ -195,7 +195,7 @@ export default function CatalogPage(): JSX.Element {
 
       {catalogData && groups.length === 0 ? (
         <Card>
-          <p className="text-sm text-slate-500 dark:text-slate-400">No widgets match “{query}”.</p>
+          <p className="text-sm text-ink-muted">No widgets match “{query}”.</p>
         </Card>
       ) : null}
     </div>

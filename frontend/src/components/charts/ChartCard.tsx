@@ -17,10 +17,10 @@ export function ChartCard({
 }): JSX.Element {
   return (
     <Card className={cn("flex flex-col", className)}>
-      <div className="mb-4 flex items-start justify-between gap-3">
+      <div className="mb-5 flex items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</h3>
-          {subtitle ? <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{subtitle}</p> : null}
+          <h3 className="font-display text-[1.15rem] font-semibold leading-tight text-ink">{title}</h3>
+          {subtitle ? <p className="mt-1 text-xs text-ink-muted">{subtitle}</p> : null}
         </div>
         {action}
       </div>
@@ -32,7 +32,7 @@ export function ChartCard({
 export function ChartEmpty({ label = "No activity in this period." }: { label?: string }): JSX.Element {
   return (
     <div className="flex h-full items-center justify-center py-16">
-      <p className="text-sm text-slate-400 dark:text-slate-500">{label}</p>
+      <p className="text-sm text-ink-muted">{label}</p>
     </div>
   );
 }

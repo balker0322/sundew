@@ -31,13 +31,13 @@ const FLOW_OPTIONS: Array<{ value: FlowFilter; label: string }> = [
 ];
 
 const KIND_STYLES: Record<EntryKind, string> = {
-  income: "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-  expense: "bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300",
-  transfer: "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400",
+  income: "bg-up-soft text-up",
+  expense: "bg-down-soft text-down",
+  transfer: "bg-surface-2 text-ink-soft",
 };
 
 const CHECKBOX_CLASSES =
-  "h-4 w-4 cursor-pointer rounded border-slate-300 text-indigo-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-600 dark:text-indigo-400";
+  "h-4 w-4 cursor-pointer rounded border-line-strong bg-surface accent-[rgb(var(--brand))] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dew disabled:cursor-not-allowed disabled:opacity-60";
 
 function IndeterminateCheckbox({
   indeterminate,
@@ -284,7 +284,7 @@ export default function EntriesPage(): JSX.Element {
 
   if (loading) {
     return (
-      <div className="flex justify-center py-24 text-slate-400 dark:text-slate-500">
+      <div className="flex justify-center py-24 text-ink-muted">
         <Spinner className="h-6 w-6" />
       </div>
     );
@@ -292,10 +292,11 @@ export default function EntriesPage(): JSX.Element {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Entries</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">Double-entry ledger entries</p>
+          <p className="text-[13px] font-medium text-dew-deep">Every movement, accounted for</p>
+          <h1 className="mt-1 text-3xl font-semibold tracking-[-0.03em] text-ink sm:text-4xl">Entries</h1>
+          <p className="mt-2 text-sm text-ink-soft">Double-entry movements across your accounts and budgets.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -309,20 +310,20 @@ export default function EntriesPage(): JSX.Element {
             Add entry
           </Button>
         </div>
-      </div>
+      </header>
 
       {!canOpenForm ? (
         <Card>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-sm text-ink-soft">
             Entries require at least one internal location and one budget.{" "}
             {locations.length === 0 ? (
-              <a href="/locations" className="font-medium text-indigo-600 dark:text-indigo-400">
+              <a href="/locations" className="font-medium text-brand hover:underline">
                 Create a location
               </a>
             ) : null}
             {locations.length === 0 && budgets.length === 0 ? " and " : null}
             {budgets.length === 0 ? (
-              <a href="/budgets" className="font-medium text-indigo-600 dark:text-indigo-400">
+              <a href="/budgets" className="font-medium text-brand hover:underline">
                 create a budget
               </a>
             ) : null}
@@ -335,19 +336,19 @@ export default function EntriesPage(): JSX.Element {
 
       {entries.length === 0 ? (
         <Card>
-          <p className="py-12 text-center text-sm text-slate-400 dark:text-slate-500">No entries recorded yet.</p>
+          <p className="py-12 text-center text-sm text-ink-muted">No entries recorded yet.</p>
         </Card>
       ) : (
         <>
           <Card>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">Filters</h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">Narrow the list to the entries you care about.</p>
+                <h2 className="font-display text-xl font-semibold text-ink">Filters</h2>
+                <p className="mt-0.5 text-xs text-ink-muted">Narrow the list to the entries you care about.</p>
               </div>
               <div className="flex items-center gap-3">
                 {pageInfo.total !== entries.length ? (
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                  <span className="text-xs text-ink-muted">
                     Showing {pageInfo.total} of {entries.length} entries
                   </span>
                 ) : null}
@@ -432,10 +433,10 @@ export default function EntriesPage(): JSX.Element {
             </div>
           </Card>
 
-          <Card className="p-0">
+          <Card className="overflow-hidden p-0 sm:p-0">
             {pageInfo.rows.length === 0 ? (
               <div className="px-5 py-16 text-center">
-                <p className="text-sm font-medium text-slate-600 dark:text-slate-400">No entries match your filters.</p>
+                <p className="text-sm font-medium text-ink-soft">No entries match your filters.</p>
                 {hasActiveFilters ? (
                   <Button variant="secondary" size="sm" className="mt-4" onClick={clearFilters}>
                     Clear filters
@@ -444,11 +445,11 @@ export default function EntriesPage(): JSX.Element {
               </div>
             ) : (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 px-5 py-3">
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+                  <span className="text-xs text-ink-muted">
                     Showing {shownFrom}–{pageInfo.pageEnd} of {pageInfo.total}
                   </span>
-                  <label className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <label className="flex items-center gap-2 text-xs text-ink-muted">
                     Rows per page
                     <Select
                       value={pageSize}
@@ -465,8 +466,8 @@ export default function EntriesPage(): JSX.Element {
                   </label>
                 </div>
                 {selectedIds.size > 0 ? (
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-indigo-50/60 px-5 py-3 dark:border-slate-800 dark:bg-indigo-500/10">
-                    <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-brand-soft/70 px-5 py-3.5">
+                    <span className="text-xs font-medium text-ink">
                       {selectedIds.size} selected
                     </span>
                     <div className="flex flex-wrap items-center gap-2">
@@ -492,8 +493,8 @@ export default function EntriesPage(): JSX.Element {
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
                     <thead>
-                      <tr className="border-b border-slate-200 dark:border-slate-800 text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
-                        <th className="w-12 px-5 py-3">
+                      <tr className="border-b border-line text-xs text-ink-muted">
+                        <th className="w-12 px-5 py-3.5">
                           <IndeterminateCheckbox
                             checked={allOnPageSelected}
                             indeterminate={selectedOnPageCount > 0 && !allOnPageSelected}
@@ -501,14 +502,14 @@ export default function EntriesPage(): JSX.Element {
                             aria-label="Select all entries on this page"
                           />
                         </th>
-                        <th className="px-5 py-3 font-medium">Date</th>
-                        <th className="px-5 py-3 font-medium">Flow</th>
-                        <th className="px-5 py-3 font-medium">Description</th>
-                        <th className="px-5 py-3 text-right font-medium">Amount</th>
-                        <th className="px-5 py-3 text-right font-medium">Actions</th>
+                        <th className="px-5 py-3.5 font-medium">Date</th>
+                        <th className="px-5 py-3.5 font-medium">Flow</th>
+                        <th className="px-5 py-3.5 font-medium">Description</th>
+                        <th className="px-5 py-3.5 text-right font-medium">Amount</th>
+                        <th className="px-5 py-3.5 text-right font-medium">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    <tbody className="divide-y divide-line">
                       {pageInfo.rows.map((entry) => {
                         const sourceLocation = nameByLocationId.get(entry.source_location);
                         const destinationLocation = nameByLocationId.get(entry.destination_location);
@@ -521,8 +522,8 @@ export default function EntriesPage(): JSX.Element {
                           <tr
                             key={entry.id}
                             className={cn(
-                              "hover:bg-slate-50 dark:hover:bg-slate-800/60",
-                              selected && "bg-indigo-50/60 dark:bg-indigo-500/10",
+                              "transition-colors hover:bg-surface-2/60",
+                              selected && "bg-brand-soft/60 hover:bg-brand-soft",
                             )}
                           >
                             <td className="px-5 py-3">
@@ -532,7 +533,7 @@ export default function EntriesPage(): JSX.Element {
                                 aria-label={`Select entry on ${formatDate(entry.transaction_date)}`}
                               />
                             </td>
-                            <td className="whitespace-nowrap px-5 py-3 text-slate-600 dark:text-slate-400">
+                            <td className="whitespace-nowrap px-5 py-3.5 text-ink-soft">
                               {formatDate(entry.transaction_date)}
                             </td>
                             <td className="px-5 py-3">
@@ -540,27 +541,27 @@ export default function EntriesPage(): JSX.Element {
                                 <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium capitalize", KIND_STYLES[kind])}>
                                   {kind}
                                 </span>
-                                <span className="text-slate-700 dark:text-slate-300">
+                                <span className="text-ink-soft">
                                   {sourceLocation?.name ?? "?"}
-                                  <span className="mx-1 text-slate-400 dark:text-slate-500">→</span>
+                                  <span className="mx-1 text-ink-muted">→</span>
                                   {destinationLocation?.name ?? "?"}
                                 </span>
                               </div>
-                              <span className="mt-0.5 block text-xs text-slate-400 dark:text-slate-500">
+                              <span className="mt-0.5 block text-xs text-ink-muted">
                                 {sourceBudget?.name ?? "?"} / {destinationBudget?.name ?? "?"}
                               </span>
                             </td>
-                            <td className="max-w-[220px] truncate px-5 py-3 text-slate-500 dark:text-slate-400">
+                            <td className="max-w-[220px] truncate px-5 py-3.5 text-ink-muted">
                               {entry.description || "—"}
                             </td>
                             <td
                               className={cn(
-                                "whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums",
+                                "whitespace-nowrap px-5 py-3.5 text-right font-semibold tabular-nums",
                                 kind === "income"
-                                  ? "text-emerald-600 dark:text-emerald-400"
+                                  ? "text-up"
                                   : kind === "expense"
-                                    ? "text-rose-600 dark:text-rose-400"
-                                    : "text-slate-700 dark:text-slate-300",
+                                    ? "text-down"
+                                    : "text-ink-soft",
                               )}
                             >
                               {(() => {
@@ -579,17 +580,17 @@ export default function EntriesPage(): JSX.Element {
                                 return `${entry.source_amount} ${sourceSymbol ?? ""} → ${entry.destination_amount} ${destinationSymbol ?? ""}`.trim();
                               })()}
                             </td>
-                            <td className="whitespace-nowrap px-5 py-3 text-right">
+                            <td className="whitespace-nowrap px-5 py-3.5 text-right">
                               <div className="inline-flex items-center justify-end gap-3">
                                 <button
-                                  className="text-xs font-medium text-slate-500 dark:text-slate-400 transition hover:text-indigo-600 dark:hover:text-indigo-400"
+                                  className="text-xs font-medium text-ink-muted transition hover:text-brand"
                                   onClick={() => setEditingEntry(entry)}
                                   title="Edit this entry"
                                 >
                                   Edit
                                 </button>
                                 <button
-                                  className="text-xs font-medium text-rose-500 transition hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300"
+                                  className="text-xs font-medium text-down transition hover:brightness-90"
                                   onClick={() => void removeEntry(entry)}
                                   title="Delete this entry"
                                 >
@@ -604,7 +605,7 @@ export default function EntriesPage(): JSX.Element {
                   </table>
                 </div>
 
-                <div className="flex items-center justify-center gap-1 border-t border-slate-200 dark:border-slate-800 px-5 py-3 sm:justify-end">
+                <div className="flex items-center justify-center gap-1 border-t border-line px-5 py-3.5 sm:justify-end">
                   <Button
                     variant="secondary"
                     size="sm"
@@ -613,7 +614,7 @@ export default function EntriesPage(): JSX.Element {
                   >
                     Previous
                   </Button>
-                  <span className="px-2 text-xs text-slate-500 dark:text-slate-400">
+                  <span className="px-2 text-xs text-ink-muted">
                     Page {pageInfo.page} of {pageInfo.pageCount}
                   </span>
                   <Button

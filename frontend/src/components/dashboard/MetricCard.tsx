@@ -5,15 +5,15 @@ export type MetricTone = "default" | "positive" | "negative";
 export type DeltaTone = "positive" | "negative" | "neutral";
 
 const valueToneClass: Record<MetricTone, string> = {
-  default: "text-slate-900 dark:text-slate-100",
-  positive: "text-emerald-600 dark:text-emerald-400",
-  negative: "text-rose-600 dark:text-rose-400",
+  default: "text-ink",
+  positive: "text-up",
+  negative: "text-down",
 };
 
 const deltaToneClass: Record<DeltaTone, string> = {
-  positive: "text-emerald-600 dark:text-emerald-400",
-  negative: "text-rose-600 dark:text-rose-400",
-  neutral: "text-slate-500 dark:text-slate-400",
+  positive: "bg-up-soft text-up",
+  negative: "bg-down-soft text-down",
+  neutral: "bg-surface-2 text-ink-muted",
 };
 
 export function MetricCard({
@@ -32,14 +32,23 @@ export function MetricCard({
   hint?: string | null;
 }): JSX.Element {
   return (
-    <Card className="py-4">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-        {label}
+    <Card className="relative overflow-hidden p-4 sm:p-5">
+      <p className="text-[13px] font-medium text-ink-muted">{label}</p>
+      <p
+        className={cn(
+          "mt-1.5 font-display text-[1.65rem] font-semibold leading-tight tracking-[-0.025em] tabular-nums",
+          valueToneClass[tone],
+        )}
+      >
+        {value}
       </p>
-      <p className={cn("mt-2 text-2xl font-bold tabular-nums", valueToneClass[tone])}>{value}</p>
-      <div className="mt-1 flex min-h-[16px] flex-wrap items-center gap-x-1.5 text-xs">
-        {delta ? <span className={cn("font-medium tabular-nums", deltaToneClass[deltaTone])}>{delta}</span> : null}
-        {hint ? <span className="text-slate-400 dark:text-slate-500">{hint}</span> : null}
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+        {delta ? (
+          <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 font-medium", deltaToneClass[deltaTone])}>
+            {delta}
+          </span>
+        ) : null}
+        {hint ? <span className="text-ink-muted">{hint}</span> : null}
       </div>
     </Card>
   );

@@ -58,7 +58,7 @@ def _data_dir() -> Path:
     configured = os.getenv("PB_DATA_DIR")
     if configured:
         return Path(os.path.expanduser(configured))
-    return Path.home() / "data" / "finance-manager" / "pb_data"
+    return Path.home() / "data" / "sundew" / "pb_data"
 
 
 def main() -> int:

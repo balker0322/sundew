@@ -6,16 +6,17 @@ type ButtonSize = "sm" | "md";
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary:
-    "bg-indigo-600 text-white hover:bg-indigo-700 focus-visible:outline-indigo-600",
+    "bg-brand text-white shadow-[0_8px_18px_-10px_rgb(var(--brand)/0.9)] hover:bg-brand-hover active:translate-y-px",
   secondary:
-    "bg-white text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-slate-50 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-700",
-  danger: "bg-red-600 text-white hover:bg-red-700 dark:bg-red-700 dark:hover:bg-red-800",
-  ghost: "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
+    "bg-surface text-ink-soft ring-1 ring-inset ring-line-strong hover:bg-surface-2 hover:text-ink",
+  danger:
+    "bg-down text-white hover:brightness-95 dark:text-[#2B1710] shadow-[0_8px_18px_-12px_rgb(var(--down)/0.8)]",
+  ghost: "text-ink-soft hover:bg-surface-2 hover:text-ink",
 };
 
 const sizeClasses: Record<ButtonSize, string> = {
-  sm: "px-2.5 py-1.5 text-xs",
-  md: "px-3.5 py-2 text-sm",
+  sm: "px-3 py-1.5 text-xs",
+  md: "px-4 py-2 text-sm",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -33,9 +34,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={ref}
       disabled={disabled || loading}
       className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-md font-medium transition",
-        "disabled:cursor-not-allowed disabled:opacity-60",
-        "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2",
+        "inline-flex items-center justify-center gap-2 rounded-full font-medium transition",
+        "disabled:cursor-not-allowed disabled:opacity-55 disabled:shadow-none",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dew focus-visible:ring-offset-2 focus-visible:ring-offset-canvas",
         variantClasses[variant],
         sizeClasses[size],
         className,

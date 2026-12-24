@@ -127,11 +127,11 @@ export function ImportMoneyManagerModal({
     progress && progressTotal > 0 ? Math.min(100, Math.round((progress.done / progressTotal) * 100)) : 0;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 dark:bg-slate-950/80 p-4" role="dialog" aria-modal="true">
-      <div className="w-full max-w-3xl overflow-y-auto rounded-xl bg-white dark:bg-slate-900 p-6 shadow-xl">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Import Money Manager data</h2>
-          <button className="text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300" onClick={close} aria-label="Close">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-side/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">
+      <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-line bg-surface p-6 shadow-xl">
+        <div className="mb-5 flex items-center justify-between">
+          <h2 className="font-display text-2xl font-semibold text-ink">Import Money Manager data</h2>
+          <button className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition hover:bg-surface-2 hover:text-ink" onClick={close} aria-label="Close">
             ✕
           </button>
         </div>
@@ -142,7 +142,7 @@ export function ImportMoneyManagerModal({
           <div className="mb-4 max-w-xs space-y-1.5">
             <label
               htmlFor="import_commodity"
-              className="block text-sm font-medium text-slate-700 dark:text-slate-300"
+              className="block text-sm font-medium text-ink-soft"
             >
               Source commodity
             </label>
@@ -159,7 +159,7 @@ export function ImportMoneyManagerModal({
                 </option>
               ))}
             </Select>
-            <p className="text-xs text-slate-400 dark:text-slate-500">
+            <p className="text-xs text-ink-muted">
               Amounts are kept in this commodity and valued later. Nothing is converted.
             </p>
           </div>
@@ -167,21 +167,21 @@ export function ImportMoneyManagerModal({
 
         {!preview && !result ? (
           <div className="space-y-4">
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              Upload an <span className="font-medium text-slate-700 dark:text-slate-300">.xlsx</span> workbook exported from the Money
+            <p className="text-sm text-ink-muted">
+              Upload an <span className="font-medium text-ink-soft">.xlsx</span> workbook exported from the Money
               Manager app (Period, Accounts, Category, Subcategory, Note, PHP, Income/Expense). Expenses and income
-              become movements to the <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 text-xs text-slate-700 dark:text-slate-300">Expense</code> /{" "}
-              <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 text-xs text-slate-700 dark:text-slate-300">Income</code> sinks,
+              become movements to the <code className="rounded bg-surface-2 px-1 py-0.5 text-xs text-ink-soft">Expense</code> /{" "}
+              <code className="rounded bg-surface-2 px-1 py-0.5 text-xs text-ink-soft">Income</code> sinks,
               transfers move money between accounts, and the Transfer-In mirror rows are skipped automatically.
               Missing locations and budgets are created for you.
             </p>
-            <label className="flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-300 dark:border-slate-600 px-6 py-10 text-center hover:border-indigo-400">
+            <label className="flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-line-strong px-6 py-10 text-center hover:border-brand">
               <input type="file" accept={ACCEPT} className="sr-only" onChange={(event) => void handleFileChange(event)} />
-              <Spinner className={cn("mb-3 h-6 w-6", busy ? "text-indigo-600 dark:text-indigo-400" : "text-slate-300")} />
-              <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
+              <Spinner className={cn("mb-3 h-6 w-6", busy ? "text-brand" : "text-ink-muted")} />
+              <span className="text-sm font-medium text-ink-soft">
                 {busy ? "Reading file…" : file ? "Choose a different file" : "Choose a Money Manager export"}
               </span>
-              <span className="mt-1 text-xs text-slate-400 dark:text-slate-500">
+              <span className="mt-1 text-xs text-ink-muted">
                 {busy ? "Preparing preview" : "Money Manager export workbooks only"}
               </span>
             </label>
@@ -189,17 +189,17 @@ export function ImportMoneyManagerModal({
         ) : null}
 
         {!result ? (
-          <label className="mt-2 flex items-start gap-2 text-sm text-slate-600 dark:text-slate-400">
+          <label className="mt-2 flex items-start gap-2 text-sm text-ink-muted">
             <input
               type="checkbox"
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-indigo-600 dark:text-indigo-400"
+              className="mt-0.5 h-4 w-4 rounded border-line-strong text-brand"
               checked={onlyAfterLast}
               disabled={busy}
               onChange={(event) => void toggleOnlyAfterLast(event.target.checked)}
             />
             <span>
               Only import movements after my last recorded one
-              <span className="block text-xs text-slate-400 dark:text-slate-500">
+              <span className="block text-xs text-ink-muted">
                 Rows on or before your latest entry are skipped so old history is never re-imported.
               </span>
             </span>
@@ -208,12 +208,12 @@ export function ImportMoneyManagerModal({
 
         {preview && !result ? (
           <div className="space-y-5">
-            <p className="text-sm text-slate-600 dark:text-slate-400">
+            <p className="text-sm text-ink-muted">
               <span className="font-medium">{preview.file_name}</span> — {countSummary(preview)}.
             </p>
 
             {preview.rows_to_skip_before_last > 0 ? (
-              <div className="rounded-md bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300 ring-1 ring-inset ring-amber-200 dark:ring-amber-500/30">
+              <div className="rounded-md bg-dew-soft px-3 py-2 text-sm text-dew-deep ring-1 ring-inset ring-dew/30">
                 {preview.rows_to_skip_before_last} row{preview.rows_to_skip_before_last === 1 ? " is" : "s are"} on or
                 before {formatCutoffDate(preview.last_transaction_date) || "your last entry"} and will be skipped
                 to keep the import from duplicating old history. Turn the toggle off to import everything.
@@ -222,8 +222,8 @@ export function ImportMoneyManagerModal({
 
             {preview.invalid_rows.length > 0 ? (
               <div className="space-y-1">
-                <p className="text-sm font-medium text-red-700 dark:text-red-300">Rows that will be skipped:</p>
-                <ul className="max-h-28 space-y-1 overflow-y-auto text-xs text-red-600 dark:text-red-400">
+                <p className="text-sm font-medium text-down">Rows that will be skipped:</p>
+                <ul className="max-h-28 space-y-1 overflow-y-auto text-xs text-down">
                   {preview.invalid_rows.map((issue) => (
                     <li key={`${issue.row_number}-${issue.reason}`}>
                       Row {issue.row_number}: {issue.reason}
@@ -235,8 +235,8 @@ export function ImportMoneyManagerModal({
 
             {preview.existing_locations.length > 0 ? (
               <div className="space-y-1">
-                <p className="text-sm font-medium text-slate-700 dark:text-slate-300">Reused locations:</p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-sm font-medium text-ink-soft">Reused locations:</p>
+                <p className="text-xs text-ink-muted">
                   {preview.existing_locations
                     .map((location) => `${location.name} (${location.type})`)
                     .join(", ")}
@@ -246,11 +246,11 @@ export function ImportMoneyManagerModal({
 
             {preview.new_locations.length > 0 ? (
               <div className="space-y-2">
-                <p className="text-sm font-medium text-slate-700 dark:text-slate-300">Locations to create — choose their type:</p>
+                <p className="text-sm font-medium text-ink-soft">Locations to create — choose their type:</p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {preview.new_locations.map((location) => (
                     <label key={location.name} className="flex items-center gap-2">
-                      <span className="w-1/2 truncate text-sm text-slate-700 dark:text-slate-300">{location.name}</span>
+                      <span className="w-1/2 truncate text-sm text-ink-soft">{location.name}</span>
                       <Select
                         className="w-1/2"
                         aria-label={`Type for ${location.name}`}
@@ -271,23 +271,23 @@ export function ImportMoneyManagerModal({
 
             {preview.budgets_to_create.length > 0 ? (
               <div className="space-y-1">
-                <p className="text-sm font-medium text-slate-700 dark:text-slate-300">Budgets to create:</p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">{preview.budgets_to_create.join(", ")}</p>
+                <p className="text-sm font-medium text-ink-soft">Budgets to create:</p>
+                <p className="text-xs text-ink-muted">{preview.budgets_to_create.join(", ")}</p>
               </div>
             ) : null}
 
             {busy && progress ? (
               <div className="space-y-1.5" aria-live="polite">
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <div className="flex items-center justify-between text-xs text-ink-muted">
                   <span>Importing movements…</span>
                   <span className="tabular-nums">
                     {progress.done.toLocaleString()} / {progressTotal.toLocaleString()}
                     {progressTotal > 0 ? ` (${progressPercent}%)` : ""}
                   </span>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-surface-2">
                   <div
-                    className="h-full rounded-full bg-indigo-600 transition-all duration-200"
+                    className="h-full rounded-full bg-brand transition-all duration-200"
                     style={{ width: progressTotal > 0 ? `${Math.max(progressPercent, 2)}%` : "30%" }}
                   />
                 </div>
@@ -307,12 +307,12 @@ export function ImportMoneyManagerModal({
 
         {result ? (
           <div className="space-y-4">
-            <div className="rounded-md bg-emerald-50 dark:bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-300 ring-1 ring-inset ring-emerald-200 dark:ring-emerald-500/30">
+            <div className="rounded-md bg-up-soft px-3 py-2 text-sm text-up ring-1 ring-inset ring-up/20">
               Created {result.created} movement{result.created === 1 ? "" : "s"}.
               {result.created_locations.length > 0 ? ` Locations created: ${result.created_locations.join(", ")}.` : ""}
               {result.created_budgets.length > 0 ? ` Budgets created: ${result.created_budgets.join(", ")}.` : ""}
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-ink-muted">
               {result.skipped_duplicates > 0 ? `${result.skipped_duplicates} duplicate(s) skipped. ` : ""}
               {result.skipped_before_last > 0
                 ? `${result.skipped_before_last} row(s) skipped as on/before ${formatCutoffDate(result.last_transaction_date) || "your last entry"}. `
@@ -321,7 +321,7 @@ export function ImportMoneyManagerModal({
               {result.failed.length > 0 ? `${result.failed.length} row(s) failed.` : ""}
             </p>
             {result.failed.length > 0 ? (
-              <ul className="max-h-40 space-y-1 overflow-y-auto text-xs text-red-600 dark:text-red-400">
+              <ul className="max-h-40 space-y-1 overflow-y-auto text-xs text-down">
                 {result.failed.map((issue) => (
                   <li key={`${issue.row_number}-${issue.reason}`}>
                     Row {issue.row_number}: {issue.reason}

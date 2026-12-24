@@ -208,8 +208,8 @@ export function EntryForm({
   ) => {
     const prefix = label.toLowerCase();
     return (
-      <div className="space-y-4 rounded-lg border border-slate-200 dark:border-slate-700 p-4">
-        <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">{title}</p>
+      <div className="space-y-4 rounded-lg border border-line p-4">
+        <p className="text-sm font-semibold text-ink-soft">{title}</p>
         <Field label={`${label} location`} htmlFor={`${prefix}_location`}>
           <Select id={`${prefix}_location`} value={locationId} onChange={(event) => setLocation(event.target.value)}>
             {locationOptions("Internal accounts", locationsByType.internal)}
@@ -251,13 +251,13 @@ export function EntryForm({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 dark:bg-slate-950/80 p-4" role="dialog" aria-modal="true">
-      <div className="w-full max-w-3xl overflow-y-auto rounded-xl bg-white dark:bg-slate-900 p-6 shadow-xl">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-side/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">
+      <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-line bg-surface p-6 shadow-xl">
+        <div className="mb-5 flex items-center justify-between">
+          <h2 className="font-display text-2xl font-semibold text-ink">
             {isEditing ? "Edit entry" : "Add entry"}
           </h2>
-          <button className="text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300" onClick={onClose} aria-label="Close">
+          <button className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition hover:bg-surface-2 hover:text-ink" onClick={onClose} aria-label="Close">
             ✕
           </button>
         </div>

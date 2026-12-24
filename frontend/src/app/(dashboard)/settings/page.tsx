@@ -22,18 +22,18 @@ import { cn } from "@/lib/utils";
 
 function SectionTitle({ title, hint }: { title: string; hint?: string }): JSX.Element {
   return (
-    <div className="mb-4">
-      <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
-      {hint ? <p className="text-sm text-slate-500 dark:text-slate-400">{hint}</p> : null}
+    <div className="mb-5">
+      <h2 className="font-display text-2xl font-semibold tracking-[-0.02em] text-ink">{title}</h2>
+      {hint ? <p className="mt-1 text-sm leading-relaxed text-ink-muted">{hint}</p> : null}
     </div>
   );
 }
 
 const locationTypeStyles: Record<LocationType, string> = {
-  internal: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
-  income: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300",
-  expense: "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300",
-  system: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
+  internal: "bg-surface-2 text-ink-soft",
+  income: "bg-up-soft text-up",
+  expense: "bg-down-soft text-down",
+  system: "bg-dew-soft text-dew-deep",
 };
 
 function formatDate(value: string | null): string {
@@ -368,7 +368,7 @@ export default function SettingsPage(): JSX.Element {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `finance_backup_${new Date().toISOString().slice(0, 10)}.json.gz`;
+      anchor.download = `sundew_backup_${new Date().toISOString().slice(0, 10)}.json.gz`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -440,12 +440,13 @@ export default function SettingsPage(): JSX.Element {
 
   return (
     <div className="mx-auto max-w-3xl space-y-8">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Settings</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
+      <header>
+        <p className="text-[13px] font-medium text-dew-deep">Tend the ground you stand on</p>
+        <h1 className="mt-1 text-3xl font-semibold tracking-[-0.03em] text-ink sm:text-4xl">Settings</h1>
+        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-soft">
           Your profile, preferences and account security.
         </p>
-      </div>
+      </header>
 
       {/* Profile */}
       <Card>
@@ -501,9 +502,9 @@ export default function SettingsPage(): JSX.Element {
             </Button>
           </div>
         </form>
-        <p className="mt-4 text-xs text-slate-400 dark:text-slate-500">
+        <p className="mt-4 text-xs text-ink-muted">
           Your base currency is one of your{" "}
-          <Link href="/settings/commodities" className="font-medium text-indigo-600 hover:underline dark:text-indigo-400">
+          <Link href="/settings/commodities" className="font-medium text-brand hover:underline dark:text-brand">
             commodities
           </Link>
           . Add or remove the commodities this account uses there.
@@ -535,7 +536,7 @@ export default function SettingsPage(): JSX.Element {
             />
           </Field>
           <div className="flex items-center justify-between gap-3">
-            <p className="text-xs text-slate-400 dark:text-slate-500">
+            <p className="text-xs text-ink-muted">
               {user?.coingecko_api_key_set
                 ? "A key is currently saved."
                 : "No key saved — using the shared keyless pool."}
@@ -576,19 +577,19 @@ export default function SettingsPage(): JSX.Element {
         </div>
         {trackingError ? <ErrorBanner message={trackingError} /> : null}
         {loadingNodes ? (
-          <div className="flex justify-center py-10 text-slate-400">
+          <div className="flex justify-center py-10 text-ink-muted">
             <Spinner className="h-5 w-5" />
           </div>
         ) : (
           <div>
             {locations.length === 0 ? (
-              <p className="text-sm text-slate-400">No locations yet.</p>
+              <p className="text-sm text-ink-muted">No locations yet.</p>
             ) : (
-              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+              <ul className="divide-y divide-line">
                 {locations.map((location) => (
                   <li key={location.id} className="flex items-center justify-between gap-3 py-2.5">
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+                      <span className="truncate font-medium text-ink">
                         {location.name}
                       </span>
                       <span
@@ -600,14 +601,14 @@ export default function SettingsPage(): JSX.Element {
                         {location.type}
                       </span>
                       {location.type === "internal" && !location.liquid ? (
-                        <span className="hidden rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400 sm:inline-block">
+                        <span className="hidden rounded-full bg-surface-2 px-2 py-0.5 text-xs font-medium text-ink-muted dark:bg-surface-2 dark:text-ink-muted sm:inline-block">
                           illiquid
                         </span>
                       ) : null}
                     </div>
                     <div className="flex shrink-0 items-center gap-3">
                       {location.type === "internal" ? (
-                        <label className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+                        <label className="flex items-center gap-1.5 text-xs font-medium text-ink-muted">
                           <Checkbox
                             checked={location.liquid}
                             aria-label={`Available cash for ${location.name}`}
@@ -622,7 +623,7 @@ export default function SettingsPage(): JSX.Element {
                         aria-label={`Type for ${location.name}`}
                         onChange={(event) => void changeLocationType(location, event.target.value as LocationType)}
                         disabled={busyId !== null}
-                        className="shrink-0 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium capitalize text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        className="shrink-0 rounded-md border border-line bg-surface px-2 py-1 text-xs font-medium capitalize text-ink-soft focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand disabled:opacity-50 dark:border-line dark:bg-surface-2 dark:text-ink"
                       >
                         <option value="internal">internal</option>
                         <option value="income">income</option>
@@ -634,7 +635,7 @@ export default function SettingsPage(): JSX.Element {
                 ))}
               </ul>
             )}
-            <p className="mt-4 text-xs text-slate-400 dark:text-slate-500">
+            <p className="mt-4 text-xs text-ink-muted">
               Marking a location as system moves its money off your tracked books — movements
               into and out of it are never shown as income or expenses. Illiquid internal accounts
               stay in your net worth but are left out of available cash.
@@ -702,7 +703,7 @@ export default function SettingsPage(): JSX.Element {
           </div>
         </form>
 
-        <hr className="my-6 border-slate-100 dark:border-slate-800" />
+        <hr className="my-6 border-line" />
 
         <form className="space-y-4" onSubmit={runAdjust}>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -764,11 +765,11 @@ export default function SettingsPage(): JSX.Element {
       <Card>
         <SectionTitle
           title="Backup"
-          hint="Download a portable copy of your whole account — settings, locations, budgets, entries and prices — as a single .json.gz file. Restoring replaces everything currently in your account with the file's contents."
+          hint="Download a portable copy of your whole account — settings, feed API keys, locations, budgets, entries and prices — as a single .json.gz file. Restoring replaces everything currently in your account with the file's contents."
         />
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-slate-500 dark:text-slate-400">
+            <p className="text-sm text-ink-muted">
               Export the full account to one file you can keep anywhere.
             </p>
             <Button type="button" variant="secondary" loading={exportingBackup} onClick={() => void downloadBackup()}>
@@ -776,7 +777,7 @@ export default function SettingsPage(): JSX.Element {
             </Button>
           </div>
 
-          <hr className="border-slate-100 dark:border-slate-800" />
+          <hr className="border-line" />
 
           <div className="space-y-3">
             <div>
@@ -787,27 +788,32 @@ export default function SettingsPage(): JSX.Element {
                 accept=".gz,application/gzip"
                 disabled={restoringBackup}
                 onChange={(event) => void chooseBackupFile(event)}
-                className="mt-1 block w-full text-sm text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-slate-700 hover:file:bg-slate-200 dark:text-slate-300 dark:file:bg-slate-800 dark:file:text-slate-200"
+                className="mt-1 block w-full text-sm text-ink-soft file:mr-3 file:rounded-md file:border-0 file:bg-surface-2 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-ink-soft hover:file:bg-surface-2/80 dark:text-ink-muted"
               />
-              <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">
-                A finance-manager backup (.json.gz). Restoring replaces your current data and cannot be undone.
+              <p className="mt-1 text-xs text-ink-muted">
+                A Sundew backup (.json.gz). Restoring replaces your current data and cannot be undone.
               </p>
             </div>
 
             {backupPreview ? (
-              <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-3 text-sm">
-                <p className="font-medium text-slate-700 dark:text-slate-200">
+              <div className="rounded-lg border border-line p-3 text-sm">
+                <p className="font-medium text-ink">
                   This backup holds {backupPreview.backup.entries.toLocaleString()} entries,{" "}
                   {backupPreview.backup.locations} locations, {backupPreview.backup.budgets} budgets and{" "}
                   {backupPreview.backup.prices} prices.
                 </p>
-                <p className="mt-1 text-slate-500 dark:text-slate-400">
+                <p className="mt-1 text-ink-muted">
                   Restoring replaces your current {backupPreview.current.entries.toLocaleString()} entries,{" "}
                   {backupPreview.current.locations} locations and {backupPreview.current.budgets} budgets.
                   {backupPreview.base_currency ? ` Base currency: ${backupPreview.base_currency}.` : ""}
                 </p>
+                {backupPreview.feed_api_keys.length > 0 ? (
+                  <p className="mt-1 text-ink-muted">
+                    Includes API keys for: {backupPreview.feed_api_keys.join(", ")}.
+                  </p>
+                ) : null}
                 {backupPreview.missing_commodities.length > 0 ? (
-                  <p className="mt-1 text-red-600 dark:text-red-400">
+                  <p className="mt-1 text-down">
                     Missing commodities: {backupPreview.missing_commodities.join(", ")}. Restore will be refused.
                   </p>
                 ) : null}
@@ -816,16 +822,16 @@ export default function SettingsPage(): JSX.Element {
 
             {restoringBackup && backupProgress ? (
               <div className="space-y-1.5" aria-live="polite">
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <div className="flex items-center justify-between text-xs text-ink-muted">
                   <span>Restoring backup…</span>
                   <span className="tabular-nums">
                     {backupProgress.done.toLocaleString()} / {backupProgress.total.toLocaleString()}
                     {backupProgress.total > 0 ? ` (${backupPercent}%)` : ""}
                   </span>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-surface-2">
                   <div
-                    className="h-full rounded-full bg-indigo-600 transition-all duration-200"
+                    className="h-full rounded-full bg-brand transition-all duration-200"
                     style={{ width: backupProgress.total > 0 ? `${Math.max(backupPercent, 2)}%` : "30%" }}
                   />
                 </div>
@@ -903,7 +909,7 @@ export default function SettingsPage(): JSX.Element {
 
       {/* Appearance */}
       <Card>
-        <SectionTitle title="Appearance" hint="Choose how Ledger looks. System follows your device setting." />
+        <SectionTitle title="Appearance" hint="Choose how Sundew looks. System follows your device setting." />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {(["light", "dark", "system"] as const).map((option) => (
             <button
@@ -911,23 +917,23 @@ export default function SettingsPage(): JSX.Element {
               type="button"
               onClick={toggleTheme(option)}
               className={cn(
-                "rounded-lg border p-4 text-left transition",
+                "rounded-xl border p-4 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dew",
                 theme === option
-                  ? "border-indigo-500 bg-indigo-50 ring-1 ring-indigo-500 dark:bg-indigo-500/10"
-                  : "border-slate-200 bg-white hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:hover:border-slate-600",
+                  ? "border-brand bg-brand-soft ring-1 ring-brand"
+                  : "border-line bg-surface hover:border-ink-muted/50 hover:bg-surface-2/60",
               )}
             >
               <p
                 className={cn(
                   "text-sm font-medium",
                   theme === option
-                    ? "text-indigo-700 dark:text-indigo-300"
-                    : "text-slate-800 dark:text-slate-200",
+                    ? "text-brand"
+                    : "text-ink",
                 )}
               >
                 {THEME_LABELS[option]}
               </p>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-0.5 text-xs text-ink-muted">
                 {option === "light" ? "Bright surfaces" : option === "dark" ? "Low-light surfaces" : "Match your OS"}
               </p>
             </button>
@@ -939,29 +945,29 @@ export default function SettingsPage(): JSX.Element {
       <Card>
         <SectionTitle
           title="API keys"
-          hint="Personal access tokens let scripts and tools read and write your ledger over the API. Store them somewhere safe."
+          hint="Personal access tokens let scripts and tools read and write your data over the API. Store them somewhere safe."
         />
         {tokensError ? <ErrorBanner message={tokensError} /> : null}
 
         {issuedToken ? (
-          <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-500/30 dark:bg-emerald-500/10">
-            <p className="text-sm font-medium text-emerald-800 dark:text-emerald-300">
+          <div className="mb-4 rounded-xl border border-up/20 bg-up-soft p-3">
+            <p className="text-sm font-medium text-up">
               Your new API key — shown once.
             </p>
             <div className="mt-2 flex items-center gap-2">
-              <code className="min-w-0 flex-1 truncate rounded bg-white px-2 py-1.5 text-xs text-slate-800 ring-1 ring-inset ring-emerald-200 dark:bg-slate-900 dark:text-slate-100 dark:ring-emerald-500/30">
+              <code className="min-w-0 flex-1 truncate rounded bg-surface-2 px-2 py-1.5 text-xs text-ink ring-1 ring-inset ring-up/20">
                 {issuedToken.token}
               </code>
               <Button variant="secondary" size="sm" onClick={() => void copyToken()}>
                 Copy
               </Button>
             </div>
-            <p className="mt-2 text-xs text-emerald-700 dark:text-emerald-400">
+            <p className="mt-2 text-xs text-up dark:text-up">
               You won&apos;t be able to see it again. If you lose it, revoke it and create a new one.
             </p>
             <button
               onClick={() => setIssuedToken(null)}
-              className="mt-1 text-xs font-medium text-emerald-700 underline dark:text-emerald-400"
+              className="mt-1 text-xs font-medium text-up underline dark:text-up"
             >
               Done
             </button>
@@ -984,23 +990,23 @@ export default function SettingsPage(): JSX.Element {
         </form>
 
         {loadingTokens ? (
-          <div className="flex justify-center py-6 text-slate-400">
+          <div className="flex justify-center py-6 text-ink-muted">
             <Spinner className="h-5 w-5" />
           </div>
         ) : tokens.length === 0 ? (
-          <p className="text-sm text-slate-400">No API keys yet.</p>
+          <p className="text-sm text-ink-muted">No API keys yet.</p>
         ) : (
-          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+          <ul className="divide-y divide-line">
             {tokens.map((token) => (
               <li key={token.id} className="flex items-center justify-between gap-3 py-2.5">
                 <div className="min-w-0">
-                  <p className="truncate font-medium text-slate-800 dark:text-slate-200">{token.label}</p>
-                  <p className="text-xs text-slate-400 dark:text-slate-500">
+                  <p className="truncate font-medium text-ink">{token.label}</p>
+                  <p className="text-xs text-ink-muted">
                     Created {formatDate(token.created)} · last used {formatDate(token.last_used_at)}
                   </p>
                 </div>
                 <button
-                  className="shrink-0 text-xs font-medium text-slate-400 transition hover:text-red-600 dark:text-slate-500 dark:hover:text-red-400"
+                  className="shrink-0 text-xs font-medium text-ink-muted transition hover:text-down dark:text-ink-muted dark:hover:text-down"
                   onClick={() => void revokeToken(token)}
                 >
                   Revoke

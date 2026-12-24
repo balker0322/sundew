@@ -10,7 +10,7 @@ currency and anything used by entries untouched.
 Runs against the live PocketBase via its superuser API (no downtime):
 
     export PB_SUPERUSER_EMAIL=... PB_SUPERUSER_PASSWORD=...
-    POCKETBASE_URL=http://127.0.0.1:8090 uv run python scripts/cleanup_price_only_commodities.py --email me@example.com
+    POCKETBASE_URL=http://127.0.0.1:20062 uv run python scripts/cleanup_price_only_commodities.py --email me@example.com
 
 Safety: an email (or an explicit ``--all``) is required, and commodities the
 base currency points at are always kept. Idempotent.
@@ -22,7 +22,7 @@ import os
 
 import httpx
 
-POCKETBASE_URL = os.getenv("POCKETBASE_URL", "http://127.0.0.1:8090").rstrip("/")
+POCKETBASE_URL = os.getenv("POCKETBASE_URL", "http://127.0.0.1:20062").rstrip("/")
 SUPERUSER_EMAIL = os.getenv("PB_SUPERUSER_EMAIL", "admin@example.com")
 SUPERUSER_PASSWORD = os.getenv("PB_SUPERUSER_PASSWORD", "change-me-now")
 REQUEST_TIMEOUT = float(os.getenv("PB_BOOTSTRAP_TIMEOUT", "10"))

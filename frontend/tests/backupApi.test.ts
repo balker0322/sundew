@@ -39,13 +39,14 @@ function sseResponse(chunks: string[]): Response {
 }
 
 const PREVIEW: BackupPreview = {
-  format: "finance-manager-backup",
+  format: "sundew-backup",
   format_version: 1,
   app_version: "0.1.0",
   exported_at: "2026-01-01T00:00:00Z",
   backup: { entries: 3, locations: 2, budgets: 1, commodities: 5, prices: 0 },
   current: { entries: 9, locations: 4, budgets: 2, commodities: 5, prices: 1 },
   base_currency: "USD",
+  feed_api_keys: ["coingecko"],
   missing_commodities: [],
 };
 

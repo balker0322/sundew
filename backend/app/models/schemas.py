@@ -685,6 +685,8 @@ class BackupPreviewResponse(BaseModel):
     backup: BackupCounts
     current: BackupCounts
     base_currency: str | None = None
+    # Feeds whose API key the backup would restore (names only, never the key).
+    feed_api_keys: list[str] = Field(default_factory=list)
     missing_commodities: list[str] = Field(default_factory=list)
 
 

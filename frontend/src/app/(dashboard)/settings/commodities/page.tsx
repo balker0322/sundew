@@ -174,35 +174,30 @@ export default function CommoditiesPage(): JSX.Element {
   const priced = rows.filter((row) => row.price !== null).length;
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Commodities</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
+    <div className="space-y-6">
+      <header>
+        <p className="text-[13px] font-medium text-dew-deep">Currencies, assets and prices</p>
+        <h1 className="mt-1 text-3xl font-semibold tracking-[-0.03em] text-ink sm:text-4xl">Commodities</h1>
+        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-ink-soft">
           The commodities this account uses. Add one from a live source and its price is fetched
           from that source in {base}.
         </p>
-      </div>
+      </header>
 
       <ErrorBanner message={error} />
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
         <Card>
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            Commodities
-          </p>
-          <p className="mt-1 text-2xl font-semibold text-slate-900 dark:text-slate-100">{rows.length}</p>
+          <p className="text-[13px] font-medium text-ink-muted">Commodities</p>
+          <p className="mt-1 font-display text-3xl font-semibold tabular-nums tracking-[-0.02em] text-ink">{rows.length}</p>
         </Card>
         <Card>
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            With a price
-          </p>
-          <p className="mt-1 text-2xl font-semibold text-slate-900 dark:text-slate-100">{priced}</p>
+          <p className="text-[13px] font-medium text-ink-muted">With a price</p>
+          <p className="mt-1 font-display text-3xl font-semibold tabular-nums tracking-[-0.02em] text-up">{priced}</p>
         </Card>
         <Card>
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            Base currency
-          </p>
-          <p className="mt-1 text-2xl font-semibold text-slate-900 dark:text-slate-100">{base}</p>
+          <p className="text-[13px] font-medium text-ink-muted">Base currency</p>
+          <p className="mt-1 font-display text-3xl font-semibold tracking-[-0.02em] text-ink">{base}</p>
         </Card>
       </div>
 
@@ -252,26 +247,26 @@ export default function CommoditiesPage(): JSX.Element {
         ) : null}
 
         {loading ? (
-          <div className="flex justify-center py-16 text-slate-400">
+          <div className="flex justify-center py-16 text-ink-muted">
             <Spinner className="h-6 w-6" />
           </div>
         ) : filtered.length === 0 ? (
-          <p className="py-10 text-center text-sm text-slate-400">
+          <p className="py-10 text-center text-sm text-ink-muted">
             No commodities yet. Add one below.
           </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-left text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
-                  <th className="py-2 font-medium">Symbol</th>
-                  <th className="py-2 font-medium">Name</th>
-                  <th className="py-2 font-medium">Kind</th>
-                  <th className="py-2 font-medium">Source</th>
-                  <th className="py-2 text-right font-medium">Price ({base})</th>
-                  <th className="py-2 font-medium">Via</th>
-                  <th className="py-2 font-medium">Updated</th>
-                  <th className="py-2 text-right font-medium">Actions</th>
+                <tr className="text-left text-xs text-ink-muted">
+                  <th className="pb-2 pt-1 font-medium">Symbol</th>
+                  <th className="pb-2 pt-1 font-medium">Name</th>
+                  <th className="pb-2 pt-1 font-medium">Kind</th>
+                  <th className="pb-2 pt-1 font-medium">Source</th>
+                  <th className="pb-2 pt-1 text-right font-medium">Price ({base})</th>
+                  <th className="pb-2 pt-1 font-medium">Via</th>
+                  <th className="pb-2 pt-1 font-medium">Updated</th>
+                  <th className="pb-2 pt-1 text-right font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -280,28 +275,28 @@ export default function CommoditiesPage(): JSX.Element {
                   return (
                     <tr
                       key={row.id}
-                      className="border-t border-slate-100 align-top dark:border-slate-800"
+                      className="border-t border-line align-top"
                     >
-                      <td className="py-2 font-medium text-slate-800 dark:text-slate-200">{row.symbol}</td>
-                      <td className="py-2 text-slate-600 dark:text-slate-300">{row.name}</td>
-                      <td className="py-2">
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium capitalize text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                      <td className="py-2.5 font-medium text-ink">{row.symbol}</td>
+                      <td className="py-2.5 text-ink-soft">{row.name}</td>
+                      <td className="py-2.5">
+                        <span className="rounded-full bg-surface-2 px-2.5 py-0.5 text-xs font-medium capitalize text-ink-soft">
                           {row.kind}
                         </span>
                       </td>
-                      <td className="py-2 text-slate-500 dark:text-slate-400">
+                      <td className="py-2.5 text-ink-muted">
                         {row.source ? SOURCE_LABELS[row.source] : "—"}
                       </td>
-                      <td className="py-2 text-right tabular-nums text-slate-800 dark:text-slate-200">
-                        {row.price ?? <span className="text-slate-400 dark:text-slate-500">—</span>}
+                      <td className="py-2.5 text-right tabular-nums text-ink">
+                        {row.price ?? <span className="text-ink-muted">—</span>}
                       </td>
-                      <td className="py-2 text-slate-500 dark:text-slate-400">
+                      <td className="py-2.5 text-ink-muted">
                         {row.price_source ? SOURCE_LABELS[row.price_source] : "—"}
                       </td>
-                      <td className="py-2 text-slate-500 dark:text-slate-400">
+                      <td className="py-2.5 text-ink-muted">
                         {row.as_of ? formatDate(row.as_of) : "—"}
                       </td>
-                      <td className="py-2 text-right">
+                      <td className="py-2.5 text-right">
                         <div className="flex flex-col items-end gap-1">
                           <div className="flex gap-2">
                             <Button
@@ -324,7 +319,7 @@ export default function CommoditiesPage(): JSX.Element {
                             </Button>
                           </div>
                           {rowErrors[row.id] ? (
-                            <span className="max-w-[16rem] text-right text-xs text-red-600 dark:text-red-400">
+                            <span className="max-w-[16rem] text-right text-xs text-down">
                               {rowErrors[row.id]}
                             </span>
                           ) : null}
@@ -340,8 +335,8 @@ export default function CommoditiesPage(): JSX.Element {
       </Card>
 
       <Card>
-        <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Add a commodity</h2>
-        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+        <h2 className="font-display text-xl font-semibold text-ink">Add a commodity</h2>
+        <p className="mt-1 text-xs leading-relaxed text-ink-muted">
           Search every source at once — currencies, crypto and stocks. Results show their kind and
           source; exact symbol matches come first.
         </p>
@@ -364,21 +359,21 @@ export default function CommoditiesPage(): JSX.Element {
         </div>
 
         {searchError ? (
-          <p className="mt-3 text-sm text-red-600 dark:text-red-400">{searchError}</p>
+          <p className="mt-3 text-sm text-down">{searchError}</p>
         ) : null}
 
         {results.length > 0 ? (
-          <ul className="mt-4 divide-y divide-slate-100 dark:divide-slate-800">
+          <ul className="mt-4 divide-y divide-line">
             {results.map((candidate) => (
               <li
                 key={`${candidate.source}-${candidate.ref ?? candidate.symbol}`}
-                className="flex items-center justify-between gap-3 py-2"
+                className="flex items-center justify-between gap-3 py-3"
               >
                 <div>
-                  <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                  <p className="text-sm font-medium text-ink">
                     {candidate.symbol} — {candidate.name}
                   </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-ink-muted">
                     {candidate.kind} · {SOURCE_LABELS[candidate.source ?? "manual"]} ·
                     precision {candidate.precision}
                     {candidate.ref ? ` · ${candidate.ref}` : ""}
@@ -398,7 +393,7 @@ export default function CommoditiesPage(): JSX.Element {
           </ul>
         ) : null}
 
-        <p className="mt-4 text-xs text-slate-400 dark:text-slate-500">
+        <p className="mt-4 text-xs leading-relaxed text-ink-muted">
           Adding a commodity only links it to your account; use Fetch to store a price. Removing is
           blocked while a commodity is your base currency or is used by entries — its stored prices
           are deleted with it.

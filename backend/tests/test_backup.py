@@ -176,6 +176,50 @@ def test_restore_remaps_reconciliation_settings_by_name(pb) -> None:
     assert when.date().isoformat() == "2026-02-01"
 
 
+def test_backup_carries_and_restores_feed_api_keys(pb) -> None:
+    _catalogue(pb)
+    _user(pb, coingecko_api_key="CG-original")
+    service = _service(pb)
+    _build_account(service)
+
+    bundle = service.export_backup()
+    decoded = backup_io.decode(bundle)
+    assert decoded.profile.feed_api_keys == {"coingecko": "CG-original"}
+
+    # Change the key, then restore the snapshot over it.
+    pb.collection("users").update(USER_ID, {"coingecko_api_key": "CG-changed"})
+    service.restore_backup(bundle)
+    assert pb.collection("users").get_one(USER_ID)["coingecko_api_key"] == "CG-original"
+
+
+def test_restore_clears_feed_api_keys_when_the_backup_has_none(pb) -> None:
+    _catalogue(pb)
+    _user(pb, coingecko_api_key="")
+    service = _service(pb)
+    _build_account(service)
+    bundle = service.export_backup()
+    assert backup_io.decode(bundle).profile.feed_api_keys == {"coingecko": ""}
+
+    # The account gains a key after the backup was taken; restoring wipes it.
+    pb.collection("users").update(USER_ID, {"coingecko_api_key": "CG-later"})
+    service.restore_backup(bundle)
+    assert pb.collection("users").get_one(USER_ID)["coingecko_api_key"] == ""
+
+
+def test_restore_preview_lists_feed_api_keys(pb) -> None:
+    _catalogue(pb)
+    _user(pb, coingecko_api_key="CG-original")
+    service = _service(pb)
+    _build_account(service)
+
+    preview = service.restore_preview(service.export_backup())
+    assert preview.feed_api_keys == ["coingecko"]
+
+    pb.collection("users").update(USER_ID, {"coingecko_api_key": ""})
+    preview = _service(pb).restore_preview(service.export_backup())
+    assert preview.feed_api_keys == []
+
+
 def test_restore_aborts_on_undefined_commodity_reference(pb) -> None:
     _catalogue(pb)
     _user(pb)
@@ -249,7 +293,7 @@ def test_backup_export_and_restore_through_api(api_client, pb) -> None:
     exported = api_client.get("/api/v1/backup/export")
     assert exported.status_code == 200
     assert exported.headers["content-type"] == "application/gzip"
-    assert "finance_backup_" in exported.headers["content-disposition"]
+    assert "sundew_backup_" in exported.headers["content-disposition"]
 
     preview = api_client.post(
         "/api/v1/backup/restore/preview",

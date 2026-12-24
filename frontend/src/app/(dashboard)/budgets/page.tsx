@@ -63,21 +63,22 @@ export default function BudgetsPage(): JSX.Element {
 
   if (loading) {
     return (
-      <div className="flex justify-center py-24 text-slate-400">
+      <div className="flex justify-center py-24 text-ink-muted">
         <Spinner className="h-6 w-6" />
       </div>
     );
   }
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Budgets</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
+    <div className="space-y-6">
+      <header>
+        <p className="text-[13px] font-medium text-dew-deep">Tidy categories</p>
+        <h1 className="mt-1 text-3xl font-semibold tracking-[-0.03em] text-ink sm:text-4xl">Budgets</h1>
+        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-ink-soft">
           Virtual allocations and categorisation nodes. Every budget is always included in your
           balances — there is no per-budget exclude setting.
         </p>
-      </div>
+      </header>
 
       <ErrorBanner message={error} />
 
@@ -113,26 +114,22 @@ export default function BudgetsPage(): JSX.Element {
         <Card className="lg:col-span-2">
           <CardHeader
             title="Your budgets"
-            action={
-              <span className="text-xs text-slate-400 dark:text-slate-500">
-                All budgets are always included
-              </span>
-            }
+            action={<span className="text-xs text-ink-muted">All budgets are always included</span>}
           />
           {budgets.length === 0 ? (
-            <p className="py-8 text-center text-sm text-slate-400">No budgets yet.</p>
+            <p className="py-10 text-center text-sm text-ink-muted">No budgets yet.</p>
           ) : (
-            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+            <ul className="divide-y divide-line">
               {budgets.map((budget) => {
                 const parentName = budget.parent ? budgets.find((entry) => entry.id === budget.parent)?.name : null;
                 return (
-                  <li key={budget.id} className="flex items-center justify-between gap-3 py-3">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-slate-800 dark:text-slate-200">{budget.name}</span>
-                      {parentName ? <span className="ml-1 text-xs text-slate-400 dark:text-slate-500">under {parentName}</span> : null}
+                  <li key={budget.id} className="flex items-center justify-between gap-3 py-3.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-ink">{budget.name}</span>
+                      {parentName ? <span className="text-xs text-ink-muted">under {parentName}</span> : null}
                     </div>
                     <button
-                      className="text-xs font-medium text-slate-400 transition hover:text-red-600 dark:text-slate-500 dark:hover:text-red-400"
+                      className="text-xs font-medium text-ink-muted transition hover:text-down"
                       onClick={() => void remove(budget)}
                     >
                       Delete
