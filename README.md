@@ -471,3 +471,8 @@ tar czf pb_data.tgz -C "$(dirname "$PB_DATA_DIR")/pb_data" .
 - **PB data gone after setup** — check the host `PB_DATA_DIR` (default
   `/var/lib/sundew/pb_data`) and its permissions; verify with
   `docker compose exec pocketbase ls /pb_data`.
+- **404 after updating `nginx/default.conf`** — the config is bind-mounted, and
+  `docker compose up -d --build` does not restart nginx when only file contents
+  change. Run `docker compose restart nginx` (the GitHub deploy workflow does
+  this automatically). Both `http://localhost:41302/` and
+  `http://localhost:41302/sundew` then serve the UI.
