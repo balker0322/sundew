@@ -517,3 +517,10 @@ def test_adjust_slot_rejects_the_reconciler_as_the_target(
     with pytest.raises(HTTPException) as exc:
         service.adjust_slot(ledger["checking"], None, Decimal("1.00"))
     assert exc.value.status_code == 400
+
+
+def test_missing_collections_yield_actionable_503() -> None:
+    """A bare PocketBase (schema not bootstrapped) must be readable, not 404."""
+    error = LedgerService._translate_error(pb_error(404, "Missing collection context."))
+    assert error.status_code == 503
+    assert "bootstrap" in error.detail.lower()

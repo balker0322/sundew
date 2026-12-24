@@ -359,6 +359,17 @@ class LedgerService:
     @staticmethod
     def _translate_error(exc: ClientResponseError) -> HTTPException:
         if exc.status == 404:
+            message = ""
+            if isinstance(exc.data, dict):
+                message = str(exc.data.get("message") or "")
+            if "collection" in message.lower():
+                return HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=(
+                        "PocketBase collections are not initialised yet. Run "
+                        "backend/scripts/bootstrap_pb.py to create them."
+                    ),
+                )
             return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found")
         if exc.status == 400:
             return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc.data))

@@ -42,3 +42,19 @@ jobs:
           # every deployment loads the current config.
           docker compose restart nginx
           docker compose ps
+
+      - name: Sync PocketBase schema
+        shell: bash
+        env:
+          PB_SUPERUSER_EMAIL: ${{ secrets.PB_SUPERUSER_EMAIL }}
+          PB_SUPERUSER_PASSWORD: ${{ secrets.PB_SUPERUSER_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PB_SUPERUSER_EMAIL:-}" ] || [ -z "${PB_SUPERUSER_PASSWORD:-}" ]; then
+            echo "::warning::Skipping PocketBase schema sync: add PB_SUPERUSER_EMAIL and PB_SUPERUSER_PASSWORD repository secrets."
+            exit 0
+          fi
+          docker compose exec -T \
+            -e PB_SUPERUSER_EMAIL="$PB_SUPERUSER_EMAIL" \
+            -e PB_SUPERUSER_PASSWORD="$PB_SUPERUSER_PASSWORD" \
+            fastapi python scripts/bootstrap_pb.py
