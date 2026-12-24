@@ -438,13 +438,19 @@ Server prerequisites:
 1. A self-hosted runner is registered for this repository on the server.
 2. Docker Compose is available to the runner user, and that user has permission
    to run Docker.
-3. Create the PocketBase superuser once (`docker compose exec pocketbase
-   /usr/local/bin/pocketbase superuser upsert <email> <password>`), then add
-   `PB_SUPERUSER_EMAIL` and `PB_SUPERUSER_PASSWORD` as GitHub repository
-   secrets so every deploy runs `scripts/bootstrap_pb.py` to create/sync the
-   collections and API rules. Without the secrets the schema sync step is
-   skipped, and a fresh server will return `Resource not found` on data
-   endpoints until the bootstrap script is run manually (see Initial setup).
+3. PocketBase schema bootstrap runs automatically on every deploy. If you
+   configure the optional `PB_SUPERUSER_EMAIL` / `PB_SUPERUSER_PASSWORD`
+   repository secrets, that superuser is used; otherwise the workflow creates
+   or rotates a dedicated `automation@sundew.local` superuser with an
+   ephemeral random password (never printed) and runs
+   `scripts/bootstrap_pb.py` with it. On an already-running server, the new
+   collections are created on the next deploy.
+
+   To create the first human superuser for the PocketBase admin UI, run once:
+
+   ```bash
+   docker compose exec pocketbase /usr/local/bin/pocketbase superuser upsert admin@example.com 'your-strong-password'
+   ```
 
 No pre-cloned server directory and no `.env` file are required. Each run checks
 out `main` into the runner's workspace, validates `docker-compose.yml`, then
@@ -478,12 +484,10 @@ tar czf pb_data.tgz -C "$(dirname "$PB_DATA_DIR")/pb_data" .
 - **PB data gone after setup** — check the host `PB_DATA_DIR` (default
   `/var/lib/sundew/pb_data`) and its permissions; verify with
   `docker compose exec pocketbase ls /pb_data`.
-- **`Resource not found` when uploading a backup or opening any data page** —
-  PocketBase has no app collections yet (fresh server / bootstrap not run).
-  Create the superuser and run `backend/scripts/bootstrap_pb.py` against the
-  deployed stack (or configure the `PB_SUPERUSER_*` GitHub secrets so the
-  deploy workflow syncs the schema automatically). The API now reports this as
-  an actionable `503` instead of a generic `404`.
+- **`Resource not found` / `PocketBase collections are not initialised yet`
+  when uploading a backup or opening any data page** — PocketBase has no app
+  collections yet. The deploy workflow now syncs them automatically on every
+  deploy; re-run the workflow (or push a commit) after pulling this change.
 - **404 after updating `nginx/default.conf`** — the config is bind-mounted, and
   `docker compose up -d --build` does not restart nginx when only file contents
   change. Run `docker compose restart nginx` (the GitHub deploy workflow does

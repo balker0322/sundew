@@ -51,8 +51,14 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${PB_SUPERUSER_EMAIL:-}" ] || [ -z "${PB_SUPERUSER_PASSWORD:-}" ]; then
-            echo "::warning::Skipping PocketBase schema sync: add PB_SUPERUSER_EMAIL and PB_SUPERUSER_PASSWORD repository secrets."
-            exit 0
+            # No stored superuser secrets: create/rotate a dedicated automation
+            # superuser with an ephemeral random password (never printed) so
+            # the schema can still be created and kept in sync on every deploy.
+            PB_SUPERUSER_EMAIL="automation@sundew.local"
+            PB_SUPERUSER_PASSWORD="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+            docker compose exec -T pocketbase \
+              /usr/local/bin/pocketbase superuser upsert \
+              "$PB_SUPERUSER_EMAIL" "$PB_SUPERUSER_PASSWORD"
           fi
           docker compose exec -T \
             -e PB_SUPERUSER_EMAIL="$PB_SUPERUSER_EMAIL" \
