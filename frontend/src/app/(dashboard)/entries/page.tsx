@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type InputHTMLAttributes } from "react";
 import { Button, Spinner } from "@/components/ui/button";
 import { Card, ErrorBanner, Field, Input, Select } from "@/components/ui/field";
@@ -317,15 +318,15 @@ export default function EntriesPage(): JSX.Element {
           <p className="text-sm text-ink-soft">
             Entries require at least one internal location and one budget.{" "}
             {locations.length === 0 ? (
-              <a href="/locations" className="font-medium text-brand hover:underline">
+              <Link href="/locations" className="font-medium text-brand hover:underline">
                 Create a location
-              </a>
+              </Link>
             ) : null}
             {locations.length === 0 && budgets.length === 0 ? " and " : null}
             {budgets.length === 0 ? (
-              <a href="/budgets" className="font-medium text-brand hover:underline">
+              <Link href="/budgets" className="font-medium text-brand hover:underline">
                 create a budget
-              </a>
+              </Link>
             ) : null}
             .
           </p>

@@ -36,8 +36,18 @@ import type {
   EntryRecord,
 } from "./types";
 
+const API_BASE_PATH = (() => {
+  const raw = (process.env.NEXT_PUBLIC_BASE_PATH ?? "").trim().replace(/\/+$/, "");
+  if (!raw || raw === "/") return "";
+  return `/${raw.replace(/^\/+/, "")}`;
+})();
+
+const DEFAULT_API_URL = API_BASE_PATH
+  ? `${API_BASE_PATH}/api/v1`
+  : "http://localhost:42951/api/v1";
+
 export const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:42951/api/v1"
+  process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL
 ).replace(/\/+$/, "");
 
 const TOKEN_KEY = "sundew_token";

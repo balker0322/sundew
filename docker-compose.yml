@@ -51,13 +51,12 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        - NEXT_PUBLIC_API_URL=http://localhost:${NGINX_PORT:-41302}/api/v1
+        - NEXT_PUBLIC_BASE_PATH=${NEXT_PUBLIC_BASE_PATH:-/sundew}
+        - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-}
     container_name: pb_finance_ui
     restart: unless-stopped
     ports:
       - "${NEXTJS_PORT:-34349}:3000"
-    environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:${NGINX_PORT:-41302}/api/v1
     depends_on:
       - fastapi
 

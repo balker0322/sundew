@@ -89,9 +89,9 @@ Services:
 
 | URL | Purpose |
 |---|---|
-| http://localhost:41302 | nginx — UI + API + PB admin (single entry point) |
-| http://localhost:41302/api/… | FastAPI through the proxy |
-| http://localhost:41302/_/ | PocketBase admin console |
+| http://localhost:41302/sundew | nginx — UI + API + PB admin (single entry point) |
+| http://localhost:41302/sundew/api/… | FastAPI through the proxy |
+| http://localhost:41302/sundew/_/ | PocketBase admin console |
 | http://localhost:34349 | Next.js (direct) |
 | http://localhost:42951 | FastAPI (direct, docs at `/docs`) |
 | http://localhost:20062 | PocketBase (direct) |
@@ -100,8 +100,27 @@ Host ports are configured in `docker-compose.yml` with optional `.env`
 overrides (`NGINX_PORT`, `NEXTJS_PORT`, `API_PORT`, `POCKETBASE_PORT`) and
 deliberately use high, non-standard numbers to reduce collisions. The container-internal ports stay fixed (`nextjs:3000`,
 `fastapi:8000`, `pocketbase:8090`), so only the host mappings need editing.
-`NGINX_PORT` is baked into the UI's API URL at build time — rebuild the
-`nextjs` service after changing it.
+The UI is built with `NEXT_PUBLIC_BASE_PATH=/sundew` and calls the API
+same-origin under `<basePath>/api/v1`, so no host/port is baked into the
+browser bundle. nginx forwards both prefixed (`/sundew/...`) and prefix-stripped
+(`/`, `/api/...`) requests correctly.
+
+### Mounting under a subpath (Tailscale Serve)
+
+The production URL is `https://<tailscale-host>/sundew`. Configure
+Tailscale Serve so `/sundew` proxies to the nginx host port (`41302` by
+default); either target form works:
+
+```bash
+# Tailscale strips /sundew before forwarding to nginx
+tailscale serve --bg --set-path /sundew http://localhost:41302
+
+# ...or preserve it (nginx accepts both)
+tailscale serve --bg --set-path /sundew http://localhost:41302/sundew
+```
+
+A different slug or host only requires rebuilding `nextjs` with
+`NEXT_PUBLIC_BASE_PATH=/your-slug` (and using that mount path at the proxy).
 
 ## Initial setup (PocketBase)
 
@@ -132,7 +151,7 @@ PocketBase data is stored on the host via a bind mount at `$PB_DATA_DIR`
    Admin UI — that file uses the legacy `schema` format, while current
    PocketBase expects `fields`.
 
-3. **Use the app** — open http://localhost:41302, create an account, then add
+3. **Use the app** — open http://localhost:41302/sundew, create an account, then add
    locations (an `internal` account, an `income` source, an `expense` sink) →
    budgets → transactions. The dashboard shows net worth, income/expense and
    real-time balances.
@@ -357,6 +376,8 @@ is an **optional** override file (template: `.env.example`).
 | `NEXTJS_PORT` | docker compose (host port for Next.js) | `34349` |
 | `API_PORT` | docker compose (host port for FastAPI) | `42951` |
 | `POCKETBASE_PORT` | docker compose (host port for PocketBase) | `20062` |
+| `NEXT_PUBLIC_BASE_PATH` | docker compose (UI build arg; path prefix) | `/sundew` |
+| `NEXT_PUBLIC_API_URL` | docker compose (optional UI build arg; defaults to same-origin `<basePath>/api/v1`) | unset |
 | `POCKETBASE_URL` | backend local dev | `http://127.0.0.1:20062` |
 | `ENVIRONMENT` | backend local dev | `development` |
 | `CORS_ORIGINS` | backend local dev (JSON array) | `["http://localhost:34349","http://localhost:41302"]` |
@@ -369,12 +390,14 @@ Notes:
   `POCKETBASE_URL` from the root `.env` only when run locally.
 - **Host ports** are interpolated by docker compose from the four `*_PORT`
   variables above. Change them if they collide; keep `POCKETBASE_URL` and
-  `CORS_ORIGINS` in `.env` in sync for local dev, and rebuild `nextjs` when
-  `NGINX_PORT` changes.
+  `CORS_ORIGINS` in `.env` in sync for local dev. Changing
+  `NEXT_PUBLIC_BASE_PATH` or `NEXT_PUBLIC_API_URL` requires rebuilding
+  `nextjs` (they are build-time args).
 - The **bootstrap script** reads real environment variables — export them or
   pass `-e` as shown above; it does not read `.env`.
 - Local **frontend** dev: create `frontend/.env.local` with
   `NEXT_PUBLIC_API_URL=http://localhost:42951/api/v1` (or `:41302` via proxy).
+  Leave `NEXT_PUBLIC_BASE_PATH` unset for local dev so the UI stays at `/`.
 
 ## Local development
 
