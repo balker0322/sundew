@@ -1,0 +1,61 @@
+name: Deploy Sundew
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  # Non-secret server configuration. Change this if the server checkout lives
+  # somewhere else. The real `.env` (ports, PocketBase path, superuser
+  # credentials) stays on the server and is never committed or overwritten.
+  DEPLOY_DIR: /opt/sundew
+  COMPOSE_PROJECT_NAME: sundew
+
+jobs:
+  deploy:
+    name: Sync server checkout and rebuild
+    runs-on: self-hosted
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Sync server checkout to main
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -e "$DEPLOY_DIR/.git" ]; then
+            echo "::error::DEPLOY_DIR ($DEPLOY_DIR) is not a git checkout. Clone the repository there and create .env first."
+            exit 1
+          fi
+
+          # Fetch from the runner's authenticated checkout so the server clone
+          # does not need its own GitHub credentials.
+          git -C "$DEPLOY_DIR" fetch --force "$GITHUB_WORKSPACE" HEAD
+          git -C "$DEPLOY_DIR" reset --hard FETCH_HEAD
+          git -C "$DEPLOY_DIR" clean -fd
+          git -C "$DEPLOY_DIR" log -1 --oneline
+
+      - name: Build and start containers
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$DEPLOY_DIR"
+          if [ ! -f .env ]; then
+            echo "::error::Missing $DEPLOY_DIR/.env on the server. Create it from .env.example first."
+            exit 1
+          fi
+
+          docker compose config --quiet
+          docker compose up -d --build --remove-orphans
+          docker compose ps

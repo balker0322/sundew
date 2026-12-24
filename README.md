@@ -369,6 +369,28 @@ cd backend && uv run pytest
 cd frontend && npm test        # or: npx vitest run
 ```
 
+## Deployment
+
+`.github/workflows/deploy.yaml` deploys automatically on every push to `main`
+(and can be run manually from the Actions tab) using a **self-hosted GitHub
+Actions runner** installed on the server.
+
+Server prerequisites:
+
+1. The repository is cloned at the path in the workflow's `DEPLOY_DIR`
+   (default: `/opt/sundew`). Change `DEPLOY_DIR` at the top of the workflow if
+   your checkout lives elsewhere.
+2. `.env` exists in that directory (copy from `.env.example` and set the
+   PocketBase data path, ports, and superuser credentials). It is gitignored,
+   stays on the server, and is never committed or removed by the workflow.
+3. Docker Compose is available to the runner user, and that user has permission
+   to update the checkout and run Docker.
+
+On each deploy, the workflow fetches the latest `main` through the runner's
+authenticated checkout, resets the server checkout to that commit, preserves
+ignored files such as `.env`, then runs `docker compose up -d --build
+--remove-orphans`. No deployment secrets are stored in the repository.
+
 ## Data persistence & backups
 
 PocketBase data lives on the host (never inside the container):
