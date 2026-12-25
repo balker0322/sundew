@@ -8,13 +8,17 @@ RUN npm config set fund false \
   && npm config set fetch-retries 5 \
   && npm config set fetch-retry-mintimeout 20000 \
   && npm config set fetch-retry-maxtimeout 120000 \
-  && npm install --no-audit --no-fund
+  && npm install --no-audit --no-fund \
+  && npm cache clean --force
 
 FROM node:20-alpine AS builder
 ARG NEXT_PUBLIC_BASE_PATH=/sundew
 ARG NEXT_PUBLIC_API_URL=
 ENV NEXT_PUBLIC_BASE_PATH=$NEXT_PUBLIC_BASE_PATH
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ENV NEXT_TELEMETRY_DISABLED=1
+# Keep the production build within the self-hosted VM's memory budget.
+ENV NODE_OPTIONS=--max-old-space-size=1536
 WORKDIR /app
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .

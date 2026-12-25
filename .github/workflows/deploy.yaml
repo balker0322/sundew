@@ -54,12 +54,28 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker compose up -d --build --remove-orphans
+          # Build one image at a time: parallel Python + Next.js builds can
+          # exhaust memory on the small self-hosted VM and kill the runner.
+          docker compose build fastapi
+          docker compose build nextjs
+          docker compose up -d --remove-orphans
           # nginx's config is a bind-mounted file, so compose keeps the old
           # container running even when default.conf changes. Restart it so
           # every deployment loads the current config.
           docker compose restart nginx
           docker compose ps
+
+      - name: Clean up build artifacts
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Release the BuildKit cache and dangling images even after a failed
+          # build so the runner never starts a job with a full disk again.
+          docker builder prune -af || true
+          docker image prune -af || true
+          docker container prune -f || true
+          df -h / 2>/dev/null || true
 
       - name: Sync PocketBase schema
         shell: bash
