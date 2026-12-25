@@ -32,6 +32,24 @@ jobs:
           set -euo pipefail
           docker compose config --quiet
 
+      - name: Free runner disk space
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h / /var/lib/docker /var/lib/containerd 2>/dev/null || df -h / || true
+          docker system df || true
+          # Previous builds and failed exports can fill the self-hosted runner's
+          # disk, especially with the containerd image store. Reclaim dangling
+          # images, stopped containers and build cache before rebuilding.
+          docker container prune -f || true
+          docker image prune -af || true
+          docker builder prune -af || true
+          # Docker's containerd image store keeps its own ingest/content data.
+          if command -v ctr >/dev/null 2>&1; then
+            sudo -n ctr -n moby content prune 2>/dev/null || true
+          fi
+          df -h / 2>/dev/null || true
+
       - name: Build and start containers
         shell: bash
         run: |
