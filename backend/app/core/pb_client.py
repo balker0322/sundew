@@ -79,8 +79,9 @@ def _require_superuser_credentials() -> tuple[str, str]:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(
-                "Personal access tokens require PB_SUPERUSER_EMAIL and "
-                "PB_SUPERUSER_PASSWORD to be configured on the API gateway."
+                "Personal access tokens and MCP endpoints require "
+                "PB_SUPERUSER_EMAIL and PB_SUPERUSER_PASSWORD to be configured "
+                "on the API gateway."
             ),
         )
     return email, password

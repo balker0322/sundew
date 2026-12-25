@@ -138,8 +138,8 @@ PocketBase data is stored on the host via a bind mount at `$PB_DATA_DIR`
    > `docker-compose.yml`; the image creates the superuser on boot.
 
 2. **Create the collections + API rules** (`locations`, `budgets`,
-   `entries`, `journal`, `commodities`, `prices`, `api_keys`, `app_config`),
-   all scoped to `@request.auth.id`:
+   `entries`, `journal`, `commodities`, `prices`, `api_keys`, `mcp_endpoints`,
+   `app_config`), all scoped to `@request.auth.id`:
 
    ```bash
    docker compose exec -e PB_SUPERUSER_EMAIL=admin@example.com \
@@ -317,6 +317,8 @@ The **Settings** page (`/settings`) groups account maintenance:
 - **Appearance** — light, dark or system theme. The preference is remembered
   per browser; the sidebar has a quick light/dark toggle.
 - **API keys** — create named personal access tokens for scripted access.
+- **MCP** — create remote Model Context Protocol endpoints with a random-slug
+  URL, read-only by default with an optional write-access toggle.
 
 API keys are random strings prefixed `sd_live_`. Only a SHA-256 digest is
 stored in PocketBase and the plaintext is shown exactly once. Data endpoints
@@ -332,6 +334,37 @@ the root `.env`.
 ```bash
 # Example: fetch your tracked balances with an API key
 curl -H "X-API-Key: sd_live_..." http://localhost:41302/api/v1/analytics/balances
+```
+
+## MCP endpoints
+
+**Settings → MCP** lets an account create remote
+[Model Context Protocol](https://modelcontextprotocol.io) endpoints so AI
+clients can read — and optionally change — the ledger over Streamable HTTP.
+
+- Creating an endpoint gives it a random, unguessable **slug** and shows the
+  full URL, e.g. `<public_url>/api/v1/mcp/<slug>`. The URL itself is the
+  credential: anyone with it can use the endpoint until it is revoked.
+- Endpoints are **read-only by default**. They advertise `get_overview`,
+  `get_balances`, `get_holdings`, `get_cashflow`, the series helpers and the
+  `list_*` tools. Enabling **Allow write access** (per endpoint, with a
+  confirmation) additionally exposes `create_entry`, `update_entry`,
+  `delete_entry`, location/budget CRUD and `adjust_slot`.
+- The transport speaks JSON-RPC 2.0 over HTTP (`initialize`, `ping`,
+  `tools/list`, `tools/call`; notifications return `202`). Read-only endpoints
+  both hide and reject write tools server-side.
+- The full URL uses the admin-configured **Public URL** when set, otherwise the
+  origin of the request that created the endpoint.
+- The gateway resolves slugs with the same superuser credentials used for API
+  keys, so `PB_SUPERUSER_EMAIL` / `PB_SUPERUSER_PASSWORD` must be set. Re-run
+  the bootstrap script after upgrading so the `mcp_endpoints` collection is
+  created.
+
+```bash
+# Example: list tools on a read-only endpoint
+curl -X POST https://finance.example.com/sundew/api/v1/mcp/<slug> \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
 ## Admin account & configuration
@@ -381,7 +414,7 @@ is an **optional** override file (template: `.env.example`).
 | `POCKETBASE_URL` | backend local dev | `http://127.0.0.1:20062` |
 | `ENVIRONMENT` | backend local dev | `development` |
 | `CORS_ORIGINS` | backend local dev (JSON array) | `["http://localhost:34349","http://localhost:41302"]` |
-| `PB_SUPERUSER_EMAIL` / `PB_SUPERUSER_PASSWORD` | bootstrap script + API-key validation at runtime (optional, not committed) | `admin@example.com` |
+| `PB_SUPERUSER_EMAIL` / `PB_SUPERUSER_PASSWORD` | bootstrap script + API-key and MCP-slug validation at runtime (required for those features, not committed) | `admin@example.com` |
 
 Notes:
 

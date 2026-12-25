@@ -26,6 +26,9 @@ import type {
   LocationPayload,
   LocationRecord,
   LocationType,
+  McpEndpointCreatePayload,
+  McpEndpointRecord,
+  McpEndpointUpdatePayload,
   NetWorthSeries,
   PasswordChangePayload,
   ProfilePayload,
@@ -396,6 +399,20 @@ export const api = {
   },
   revokeApiToken(id: string): Promise<void> {
     return request(`/tokens/${id}`, { method: "DELETE" });
+  },
+
+  // ---- MCP endpoints -------------------------------------------------------
+  listMcpEndpoints(): Promise<McpEndpointRecord[]> {
+    return request("/mcp-endpoints");
+  },
+  createMcpEndpoint(payload: McpEndpointCreatePayload): Promise<McpEndpointRecord> {
+    return request("/mcp-endpoints", json("POST", payload));
+  },
+  updateMcpEndpoint(id: string, payload: McpEndpointUpdatePayload): Promise<McpEndpointRecord> {
+    return request(`/mcp-endpoints/${id}`, json("PATCH", payload));
+  },
+  deleteMcpEndpoint(id: string): Promise<void> {
+    return request(`/mcp-endpoints/${id}`, { method: "DELETE" });
   },
 
   // ---- Analytics -----------------------------------------------------------

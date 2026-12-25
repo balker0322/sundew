@@ -16,6 +16,7 @@ import type {
   ImportProgress,
   LocationRecord,
   LocationType,
+  McpEndpointRecord,
 } from "@/lib/types";
 import { THEME_LABELS, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -101,6 +102,16 @@ export default function SettingsPage(): JSX.Element {
   const [issuedToken, setIssuedToken] = useState<ApiTokenIssued | null>(null);
   const [tokensError, setTokensError] = useState<string | null>(null);
 
+  const [mcpEndpoints, setMcpEndpoints] = useState<McpEndpointRecord[]>([]);
+  const [loadingMcp, setLoadingMcp] = useState(true);
+  const [mcpLabel, setMcpLabel] = useState("");
+  const [mcpAllowWrite, setMcpAllowWrite] = useState(false);
+  const [creatingMcp, setCreatingMcp] = useState(false);
+  const [mcpBusyId, setMcpBusyId] = useState<string | null>(null);
+  const [mcpError, setMcpError] = useState<string | null>(null);
+  const [mcpMsg, setMcpMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [copiedMcpId, setCopiedMcpId] = useState<string | null>(null);
+
   const loadNodes = useCallback(async () => {
     setLoadingNodes(true);
     try {
@@ -144,12 +155,24 @@ export default function SettingsPage(): JSX.Element {
     }
   }, []);
 
+  const loadMcp = useCallback(async () => {
+    setLoadingMcp(true);
+    try {
+      setMcpEndpoints(await api.listMcpEndpoints());
+    } catch (err) {
+      setMcpError(err instanceof Error ? err.message : "Failed to load MCP endpoints");
+    } finally {
+      setLoadingMcp(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadNodes();
     void loadBudgets();
     void loadTokens();
     void loadCommodities();
-  }, [loadNodes, loadBudgets, loadTokens, loadCommodities]);
+    void loadMcp();
+  }, [loadNodes, loadBudgets, loadTokens, loadCommodities, loadMcp]);
 
   useEffect(() => {
     setUsername(user?.username ?? "");
@@ -357,6 +380,90 @@ export default function SettingsPage(): JSX.Element {
       await navigator.clipboard.writeText(issuedToken.token);
     } catch {
       // clipboard unavailable; the key is visible to copy manually
+    }
+  };
+
+  const createMcp = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!mcpLabel.trim()) return;
+    setCreatingMcp(true);
+    setMcpError(null);
+    setMcpMsg(null);
+    try {
+      const created = await api.createMcpEndpoint({
+        label: mcpLabel.trim(),
+        allow_write: mcpAllowWrite,
+      });
+      setMcpEndpoints((current) => [created, ...current]);
+      setMcpLabel("");
+      setMcpAllowWrite(false);
+      setMcpMsg({
+        type: "ok",
+        text: created.allow_write
+          ? "MCP endpoint created with write access. Copy its URL into your MCP client."
+          : "MCP endpoint created (read-only). Copy its URL into your MCP client.",
+      });
+    } catch (err) {
+      setMcpError(err instanceof Error ? err.message : "Failed to create MCP endpoint");
+    } finally {
+      setCreatingMcp(false);
+    }
+  };
+
+  const toggleMcpWrite = async (endpoint: McpEndpointRecord, allowWrite: boolean) => {
+    if (allowWrite === endpoint.allow_write) return;
+    if (
+      allowWrite &&
+      !window.confirm(
+        `Allow MCP endpoint "${endpoint.label}" to modify your ledger? It will be able to create, update and delete data.`,
+      )
+    ) {
+      return;
+    }
+    setMcpBusyId(endpoint.id);
+    setMcpError(null);
+    setMcpMsg(null);
+    try {
+      const updated = await api.updateMcpEndpoint(endpoint.id, { allow_write: allowWrite });
+      setMcpEndpoints((current) =>
+        current.map((entry) => (entry.id === updated.id ? updated : entry)),
+      );
+      setMcpMsg({
+        type: "ok",
+        text: allowWrite
+          ? "Write access enabled for this MCP endpoint."
+          : "This MCP endpoint is read-only again.",
+      });
+    } catch (err) {
+      setMcpError(err instanceof Error ? err.message : "Failed to update MCP endpoint");
+    } finally {
+      setMcpBusyId(null);
+    }
+  };
+
+  const revokeMcp = async (endpoint: McpEndpointRecord) => {
+    if (!window.confirm(`Revoke MCP endpoint "${endpoint.label}"? Its URL will stop working immediately.`)) {
+      return;
+    }
+    setMcpBusyId(endpoint.id);
+    setMcpError(null);
+    setMcpMsg(null);
+    try {
+      await api.deleteMcpEndpoint(endpoint.id);
+      setMcpEndpoints((current) => current.filter((entry) => entry.id !== endpoint.id));
+    } catch (err) {
+      setMcpError(err instanceof Error ? err.message : "Failed to revoke MCP endpoint");
+    } finally {
+      setMcpBusyId(null);
+    }
+  };
+
+  const copyMcpUrl = async (endpoint: McpEndpointRecord) => {
+    try {
+      await navigator.clipboard.writeText(endpoint.url);
+      setCopiedMcpId(endpoint.id);
+    } catch {
+      // clipboard unavailable; the URL stays visible to copy manually
     }
   };
 
@@ -1011,6 +1118,108 @@ export default function SettingsPage(): JSX.Element {
                 >
                   Revoke
                 </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      {/* MCP endpoints */}
+      <Card>
+        <SectionTitle
+          title="MCP"
+          hint="Connect AI clients to your ledger over the Model Context Protocol. Each endpoint gets its own full URL with an unguessable slug. Endpoints are read-only by default; enable write access only when an assistant should be able to modify your ledger."
+        />
+        {mcpError ? <ErrorBanner message={mcpError} /> : null}
+        {mcpMsg ? <SuccessBanner message={mcpMsg.type === "ok" ? mcpMsg.text : null} /> : null}
+        {mcpMsg?.type === "err" ? <ErrorBanner message={mcpMsg.text} /> : null}
+
+        <form onSubmit={createMcp} className="mb-4 space-y-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-[12rem] flex-1">
+              <Label htmlFor="mcp_label">Label</Label>
+              <Input
+                id="mcp_label"
+                placeholder="e.g. Claude Desktop"
+                value={mcpLabel}
+                onChange={(event) => setMcpLabel(event.target.value)}
+              />
+            </div>
+            <Button type="submit" loading={creatingMcp} disabled={!mcpLabel.trim()}>
+              Create MCP endpoint
+            </Button>
+          </div>
+          <label className="flex items-start gap-2 text-sm text-ink-soft">
+            <Checkbox
+              checked={mcpAllowWrite}
+              onChange={(event) => setMcpAllowWrite(event.target.checked)}
+            />
+            <span>
+              Allow write access
+              <span className="block text-xs text-ink-muted">
+                Off by default. When enabled, clients can also create, update and delete ledger data.
+              </span>
+            </span>
+          </label>
+        </form>
+
+        {loadingMcp ? (
+          <div className="flex justify-center py-6 text-ink-muted">
+            <Spinner className="h-5 w-5" />
+          </div>
+        ) : mcpEndpoints.length === 0 ? (
+          <p className="text-sm text-ink-muted">No MCP endpoints yet.</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {mcpEndpoints.map((endpoint) => (
+              <li key={endpoint.id} className="space-y-2 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <p className="truncate font-medium text-ink">{endpoint.label}</p>
+                    <span
+                      className={cn(
+                        "rounded-full px-2 py-0.5 text-xs font-medium",
+                        endpoint.allow_write
+                          ? "bg-down-soft text-down"
+                          : "bg-up-soft text-up",
+                      )}
+                    >
+                      {endpoint.allow_write ? "Write access" : "Read-only"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <label className="flex items-center gap-1.5 text-xs font-medium text-ink-muted">
+                      <Checkbox
+                        checked={endpoint.allow_write}
+                        aria-label={`Allow write access for ${endpoint.label}`}
+                        disabled={mcpBusyId !== null}
+                        onChange={(event) => void toggleMcpWrite(endpoint, event.target.checked)}
+                      />
+                      allow writes
+                    </label>
+                    <button
+                      type="button"
+                      className="shrink-0 text-xs font-medium text-ink-muted transition hover:text-ink"
+                      onClick={() => void copyMcpUrl(endpoint)}
+                    >
+                      {copiedMcpId === endpoint.id ? "Copied" : "Copy URL"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={mcpBusyId === endpoint.id}
+                      className="shrink-0 text-xs font-medium text-ink-muted transition hover:text-down disabled:opacity-50 dark:text-ink-muted dark:hover:text-down"
+                      onClick={() => void revokeMcp(endpoint)}
+                    >
+                      Revoke
+                    </button>
+                  </div>
+                </div>
+                <code className="block break-all rounded bg-surface-2 px-2 py-1.5 text-xs text-ink-soft ring-1 ring-inset ring-line">
+                  {endpoint.url}
+                </code>
+                <p className="text-xs text-ink-muted">
+                  Created {formatDate(endpoint.created)} · last used {formatDate(endpoint.last_used_at)}
+                </p>
               </li>
             ))}
           </ul>

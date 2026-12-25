@@ -415,3 +415,23 @@ export interface ApiTokenRecord {
 export interface ApiTokenIssued extends ApiTokenRecord {
   token: string;
 }
+
+export interface McpEndpointRecord {
+  id: string;
+  label: string;
+  slug: string;
+  url: string;
+  allow_write: boolean;
+  created: string;
+  last_used_at: string | null;
+}
+
+export interface McpEndpointCreatePayload {
+  label: string;
+  allow_write?: boolean;
+}
+
+export interface McpEndpointUpdatePayload {
+  label?: string;
+  allow_write?: boolean;
+}

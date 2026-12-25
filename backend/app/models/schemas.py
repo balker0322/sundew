@@ -246,6 +246,38 @@ class ApiTokenIssued(ApiTokenRead):
 
 
 # --------------------------------------------------------------------------- #
+# MCP endpoints
+# --------------------------------------------------------------------------- #
+class McpEndpointCreate(BaseModel):
+    """Create a remote MCP endpoint for the signed-in account.
+
+    Endpoints are read-only unless ``allow_write`` is explicitly enabled.
+    """
+
+    label: str = Field(min_length=1, max_length=80)
+    allow_write: bool = False
+
+
+class McpEndpointUpdate(BaseModel):
+    """Change an MCP endpoint's label or grant/revoke write access."""
+
+    label: str | None = Field(default=None, min_length=1, max_length=80)
+    allow_write: bool | None = None
+
+
+class McpEndpointRead(BaseModel):
+    """An MCP endpoint, including the full URL clients connect to."""
+
+    id: str
+    label: str
+    slug: str
+    url: str
+    allow_write: bool = False
+    created: datetime
+    last_used_at: datetime | None = None
+
+
+# --------------------------------------------------------------------------- #
 # Commodities
 # --------------------------------------------------------------------------- #
 class CommodityRead(BaseModel):

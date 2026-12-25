@@ -22,6 +22,7 @@ from app.routers import (
     commodities,
     entries,
     locations,
+    mcp,
     prices,
     tokens,
     trades,
@@ -67,6 +68,8 @@ app.include_router(entries.router, prefix=api_prefix)
 app.include_router(backup.router, prefix=api_prefix)
 app.include_router(analytics.router, prefix=api_prefix)
 app.include_router(tokens.router, prefix=api_prefix)
+app.include_router(mcp.management_router, prefix=api_prefix)
+app.include_router(mcp.router, prefix=api_prefix)
 
 
 @app.get("/health", tags=["health"], summary="Liveness probe")

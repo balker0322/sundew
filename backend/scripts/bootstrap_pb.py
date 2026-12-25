@@ -201,6 +201,30 @@ COLLECTIONS: list[dict[str, Any]] = [
         "updateRule": '@request.auth.id != "" && user = @request.auth.id',
         "deleteRule": '@request.auth.id != "" && user = @request.auth.id',
     },
+    {
+        # Remote MCP (Model Context Protocol) endpoints for an account. The
+        # random ``slug`` is embedded in the public URL and acts as the only
+        # credential an external MCP client needs. Endpoints are read-only
+        # unless ``allow_write`` is explicitly enabled by the owner.
+        "name": "mcp_endpoints",
+        "type": "base",
+        "schema": [
+            {"name": "user", "type": "relation", "required": True, "options": {"collectionId": "users"}},
+            {"name": "label", "type": "text", "required": True},
+            {"name": "slug", "type": "text", "required": True},
+            {"name": "allow_write", "type": "bool", "required": False},
+            {"name": "last_used_at", "type": "date"},
+        ],
+        "indexes": [
+            "CREATE UNIQUE INDEX idx_mcp_endpoints_slug ON mcp_endpoints (slug)",
+            "CREATE INDEX idx_mcp_endpoints_user ON mcp_endpoints (user)",
+        ],
+        "listRule": '@request.auth.id != "" && user = @request.auth.id',
+        "viewRule": '@request.auth.id != "" && user = @request.auth.id',
+        "createRule": '@request.auth.id != "" && @request.body.user = @request.auth.id',
+        "updateRule": '@request.auth.id != "" && user = @request.auth.id',
+        "deleteRule": '@request.auth.id != "" && user = @request.auth.id',
+    },
 ]
 
 

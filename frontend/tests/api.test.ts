@@ -229,6 +229,54 @@ describe("api client", () => {
     expect(init.method).toBe("DELETE");
   });
 
+  it("lists and creates MCP endpoints", async () => {
+    const endpoint = {
+      id: "m1",
+      label: "Claude",
+      slug: "abc",
+      url: "https://example.com/api/v1/mcp/abc",
+      allow_write: false,
+      created: "2026-01-01T00:00:00Z",
+      last_used_at: null,
+    };
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, [endpoint]));
+    await expect(api.listMcpEndpoints()).resolves.toEqual([endpoint]);
+    const [listUrl, listInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(listUrl).toBe(`${API_BASE_URL}/mcp-endpoints`);
+    expect(listInit.method).toBeUndefined();
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(201, endpoint));
+    await expect(api.createMcpEndpoint({ label: "Claude", allow_write: false })).resolves.toEqual(endpoint);
+    const [createUrl, createInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(createUrl).toBe(`${API_BASE_URL}/mcp-endpoints`);
+    expect(createInit.method).toBe("POST");
+    expect(JSON.parse(String(createInit.body))).toEqual({ label: "Claude", allow_write: false });
+  });
+
+  it("updates and revokes MCP endpoints", async () => {
+    const endpoint = {
+      id: "m1",
+      label: "Claude",
+      slug: "abc",
+      url: "https://example.com/api/v1/mcp/abc",
+      allow_write: true,
+      created: "2026-01-01T00:00:00Z",
+      last_used_at: null,
+    };
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, endpoint));
+    await expect(api.updateMcpEndpoint("m1", { allow_write: true })).resolves.toEqual(endpoint);
+    const [updateUrl, updateInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(updateUrl).toBe(`${API_BASE_URL}/mcp-endpoints/m1`);
+    expect(updateInit.method).toBe("PATCH");
+    expect(JSON.parse(String(updateInit.body))).toEqual({ allow_write: true });
+
+    fetchMock.mockResolvedValueOnce(emptyResponse(204));
+    await expect(api.deleteMcpEndpoint("m1")).resolves.toBeUndefined();
+    const [deleteUrl, deleteInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(deleteUrl).toBe(`${API_BASE_URL}/mcp-endpoints/m1`);
+    expect(deleteInit.method).toBe("DELETE");
+  });
+
   it("streams import progress across chunks and resolves with the result", async () => {
     const result = {
       created: 2,
