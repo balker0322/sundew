@@ -1,7 +1,14 @@
 FROM node:20-alpine AS dependencies
 WORKDIR /app
 COPY package.json ./
-RUN npm install
+# Self-hosted runners can hit transient registry connection resets; retry
+# downloads with exponential backoff instead of failing the whole deployment.
+RUN npm config set fund false \
+  && npm config set audit false \
+  && npm config set fetch-retries 5 \
+  && npm config set fetch-retry-mintimeout 20000 \
+  && npm config set fetch-retry-maxtimeout 120000 \
+  && npm install --no-audit --no-fund
 
 FROM node:20-alpine AS builder
 ARG NEXT_PUBLIC_BASE_PATH=/sundew
