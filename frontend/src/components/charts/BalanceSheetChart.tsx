@@ -49,6 +49,7 @@ export function BalanceSheetChart({ points }: { points: NetWorthPoint[] }): JSX.
           <Tooltip content={<ChartTooltip />} cursor={{ stroke: CHART.grid, strokeOpacity: 0.3 }} />
           <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
           <Line
+            isAnimationActive={false}
             dataKey="assets"
             name="Assets"
             type="monotone"
@@ -58,6 +59,7 @@ export function BalanceSheetChart({ points }: { points: NetWorthPoint[] }): JSX.
             activeDot={{ r: 4, strokeWidth: 0 }}
           />
           <Line
+            isAnimationActive={false}
             dataKey="liabilities"
             name="Liabilities"
             type="monotone"
@@ -67,6 +69,7 @@ export function BalanceSheetChart({ points }: { points: NetWorthPoint[] }): JSX.
             activeDot={{ r: 4, strokeWidth: 0 }}
           />
           <Line
+            isAnimationActive={false}
             dataKey="net_worth"
             name="Net worth"
             type="monotone"

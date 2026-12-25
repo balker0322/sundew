@@ -51,11 +51,11 @@ export default function OverviewPage(): JSX.Element {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (fresh = false) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.dashboard();
+      const data = await api.dashboard({ fresh });
       setOverview(data.overview);
       setCashflow(data.cashflow_series.buckets);
       setNetworth(data.networth_series.points);
@@ -151,7 +151,7 @@ export default function OverviewPage(): JSX.Element {
     return (
       <div className="mx-auto max-w-lg space-y-3 py-12">
         <ErrorBanner message={error} />
-        <Button variant="secondary" onClick={() => void load()}>
+        <Button variant="secondary" onClick={() => void load(true)}>
           Try again
         </Button>
       </div>
@@ -208,7 +208,7 @@ export default function OverviewPage(): JSX.Element {
             Books {overview.books_balanced ? "balanced" : "out of balance"}
           </span>
           <RangeSelector value={range} onChange={setRange} />
-          <Button variant="secondary" size="sm" loading={loading} onClick={() => void load()}>
+          <Button variant="secondary" size="sm" loading={loading} onClick={() => void load(true)}>
             Refresh
           </Button>
         </div>

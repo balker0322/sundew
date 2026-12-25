@@ -37,7 +37,7 @@ export function ExpenseTrendChart({ buckets }: { buckets: CashFlowBucket[] }): J
           />
           <Tooltip content={<ChartTooltip />} cursor={{ fill: CHART.grid, fillOpacity: 0.07 }} />
           <ReferenceLine y={average} stroke={CHART.dew} strokeDasharray="4 4" />
-          <Bar dataKey="expense" name="Expenses" fill={CHART.expense} radius={[4, 4, 0, 0]} maxBarSize={24} />
+          <Bar isAnimationActive={false} dataKey="expense" name="Expenses" fill={CHART.expense} radius={[4, 4, 0, 0]} maxBarSize={24} />
         </BarChart>
       </ResponsiveContainer>
     </div>

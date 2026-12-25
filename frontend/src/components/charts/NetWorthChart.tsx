@@ -42,6 +42,7 @@ export function NetWorthChart({ points }: { points: NetWorthPoint[] }): JSX.Elem
           />
           <Tooltip content={<ChartTooltip />} cursor={{ stroke: CHART.grid, strokeOpacity: 0.3 }} />
           <Area
+            isAnimationActive={false}
             dataKey="net_worth"
             name="Net worth"
             type="monotone"

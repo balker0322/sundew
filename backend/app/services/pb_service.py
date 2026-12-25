@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -108,6 +109,20 @@ ENTRIES_COLLECTION = "entries"
 JOURNAL_COLLECTION = "journal"
 COMMODITIES_COLLECTION = "commodities"
 PRICES_COLLECTION = "prices"
+
+# Only fetch columns the ledger readers actually use. A large account can have
+# tens of thousands of entries and journal lines; PocketBase serialises every
+# requested column, so trimming system/unused fields meaningfully reduces both
+# PocketBase query work and response bytes. All fields used by the read models
+# (including backup export/restore) are listed here.
+_READ_FIELDS: dict[str, str] = {
+    ENTRIES_COLLECTION: "id,date,note,created,updated",
+    JOURNAL_COLLECTION: "id,entry,location,budget,commodity,qty,sequence",
+    LOCATIONS_COLLECTION: "id,user,name,type,liquid,created,updated",
+    BUDGETS_COLLECTION: "id,user,name,parent,created,updated",
+    COMMODITIES_COLLECTION: "id,user,symbol,name,kind,precision,source,ref,created,updated",
+    PRICES_COLLECTION: "id,user,commodity,date,price,source,as_of,created,updated",
+}
 
 # Price-feed credentials that travel in the account backup, mapped from the
 # feed's name in the bundle to its ``users`` field. Add new feeds here.
@@ -337,16 +352,44 @@ class LedgerService:
     # ------------------------------------------------------------------ #
     def _fetch_collection(self, collection: str, order: str = "-created") -> list[Any]:
         # PocketBase >= v0.40 renamed the list `sort` parameter to `order`.
-        # Older generations simply ignore the unknown `order` param. Ask for
-        # a larger 500-row page so a big ledger takes a handful of round trips
-        # instead of dozens of 100-row pages.
+        # Older generations simply ignore the unknown `order` param. Read a
+        # full page first to learn the page count, then fetch remaining pages
+        # concurrently: a large ledger otherwise makes dozens of sequential
+        # round trips, which dominated dashboard/report load time.
+        params: dict[str, Any] = {
+            "filter": f'user = "{self.user_id}"',
+            "order": order,
+        }
+        if collection in _READ_FIELDS:
+            params["fields"] = _READ_FIELDS[collection]
+        service = self.client.collection(collection)
         try:
-            return list(
-                self.client.collection(collection).get_full_list(
-                    batch=500,
-                    query_params={"filter": f'user = "{self.user_id}"', "order": order},
+            get_list = getattr(service, "get_list", None)
+            if get_list is None:
+                # Older SDK/double without get_list support.
+                return list(service.get_full_list(batch=1000, query_params=params))
+
+            first = get_list(page=1, per_page=1000, query_params=dict(params))
+            items = list(first.items)
+            total_pages = int(getattr(first, "total_pages", 0) or 0)
+            if total_pages <= 1:
+                return items
+
+            def fetch_page(page: int) -> list[Any]:
+                result = get_list(
+                    page=page,
+                    per_page=1000,
+                    # Subsequent pages do not need a total count; skipping it
+                    # avoids an extra COUNT(*) per page in PocketBase.
+                    query_params={**params, "skipTotal": 1},
                 )
-            )
+                return list(result.items)
+
+            workers = min(6, total_pages - 1)
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for page_items in pool.map(fetch_page, range(2, total_pages + 1)):
+                    items.extend(page_items)
+            return items
         except ClientResponseError as exc:
             raise self._translate_error(exc) from exc
 
@@ -948,9 +991,15 @@ class LedgerService:
         return self._memoized("all_entry_lines", self._fetch_all_entry_lines)
 
     def _fetch_all_entry_lines(self) -> tuple[list[Any], dict[str, list[Any]]]:
-        entries = self._fetch_collection(ENTRIES_COLLECTION, "-date")
+        # Fetch headers and legs at the same time; each full scan is
+        # paginated in parallel, so doing them sequentially doubles latency.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            entries_future = pool.submit(self._fetch_collection, ENTRIES_COLLECTION, "-date")
+            journal_future = pool.submit(self._fetch_collection, JOURNAL_COLLECTION, "sequence")
+            entries = entries_future.result()
+            journal = journal_future.result()
         by_entry: dict[str, list[Any]] = defaultdict(list)
-        for line in self._fetch_collection(JOURNAL_COLLECTION, "sequence"):
+        for line in journal:
             by_entry[_field(line, "entry")].append(line)
         return entries, by_entry
 
@@ -1012,11 +1061,11 @@ class LedgerService:
     def _load_valued_movements_uncached(
         self, price_book: PriceBook, latest: bool
     ) -> list[LedgerMovement]:
-        entries, by_entry = self._entry_lines()
+        movements = self.load_movements()
+        now = datetime.now(UTC) if latest else None
         valued: list[LedgerMovement] = []
-        for entry in entries:
-            movement = self._entry_domain(entry, by_entry.get(_field(entry, "id"), []))
-            target = datetime.now(UTC) if latest else movement.transaction_date
+        for movement in movements:
+            target = now or movement.transaction_date
             _, _, value = price_book.value(movement.commodity, movement.amount, target)
             if value is None:
                 continue

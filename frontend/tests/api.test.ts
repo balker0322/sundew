@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { API_BASE_URL, ApiError, api, clearSession, getStoredToken, storeSession } from "@/lib/api";
+import {
+  API_BASE_URL,
+  ApiError,
+  api,
+  clearSession,
+  getStoredToken,
+  invalidateDashboardCache,
+  storeSession,
+} from "@/lib/api";
 
 function jsonResponse(status: number, body: unknown): Response {
   return {
@@ -61,12 +69,33 @@ describe("api client", () => {
 
   beforeEach(() => {
     localStorage.clear();
+    invalidateDashboardCache();
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("caches the dashboard payload until forced or invalidated by a mutation", async () => {
+    storeSession("tok");
+    const dashboard = { overview: { entry_count: 0 }, entries: [] };
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, dashboard));
+
+    await expect(api.dashboard()).resolves.toEqual(dashboard);
+    await expect(api.dashboard()).resolves.toEqual(dashboard);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, dashboard));
+    await expect(api.dashboard({ fresh: true })).resolves.toEqual(dashboard);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    fetchMock.mockResolvedValueOnce(emptyResponse(204));
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, dashboard));
+    await api.deleteLocation("loc-1");
+    await expect(api.dashboard()).resolves.toEqual(dashboard);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it("sends login payload and returns the session", async () => {

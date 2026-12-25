@@ -78,9 +78,10 @@ export function RollingTrendChart({
           />
           <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
           {as === "bar" ? (
-            <Bar dataKey="value" name={valueName} fill={color} radius={[4, 4, 0, 0]} maxBarSize={24} />
+            <Bar isAnimationActive={false} dataKey="value" name={valueName} fill={color} radius={[4, 4, 0, 0]} maxBarSize={24} />
           ) : (
             <Line
+              isAnimationActive={false}
               dataKey="value"
               name={valueName}
               type="monotone"
@@ -91,6 +92,7 @@ export function RollingTrendChart({
             />
           )}
           <Line
+            isAnimationActive={false}
             dataKey="average"
             name={averageName}
             type="monotone"

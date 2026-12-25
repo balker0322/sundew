@@ -59,8 +59,36 @@ class FakePBCollection:
             records.sort(key=lambda record: (record.get(field) is None, record.get(field)), reverse=descending)
         return records
 
+    @staticmethod
+    def _project(record: dict[str, Any], query_params: dict[str, Any] | None) -> dict[str, Any]:
+        fields = (query_params or {}).get("fields")
+        if not fields:
+            return dict(record)
+        names = [name.strip() for name in str(fields).split(",") if name.strip()]
+        projected = {name: record[name] for name in names if name in record}
+        projected.setdefault("id", record.get("id"))
+        return projected
+
     def get_full_list(self, batch: int = 100, query_params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-        return [dict(record) for record in self._scoped(query_params)]
+        return [self._project(record, query_params) for record in self._scoped(query_params)]
+
+    def get_list(
+        self,
+        page: int = 1,
+        per_page: int = 30,
+        query_params: dict[str, Any] | None = None,
+    ) -> SimpleNamespace:
+        records = self._scoped(query_params)
+        total_items = len(records)
+        total_pages = (total_items + per_page - 1) // per_page if total_items else 0
+        start = (page - 1) * per_page
+        return SimpleNamespace(
+            page=page,
+            per_page=per_page,
+            total_items=total_items,
+            total_pages=total_pages,
+            items=[self._project(record, query_params) for record in records[start : start + per_page]],
+        )
 
     def get_one(self, record_id: str, query_params: dict[str, Any] | None = None) -> dict[str, Any]:
         for record in self.store:

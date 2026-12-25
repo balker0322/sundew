@@ -41,12 +41,12 @@ export default function CatalogPage(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (fresh = false) => {
     setLoading(true);
     setError(null);
     try {
       const [data, holdings, trades, commodities, prices] = await Promise.all([
-        api.dashboard(),
+        api.dashboard({ fresh }),
         api.holdings(),
         api.listTrades(),
         api.listCommodities(),
@@ -136,7 +136,7 @@ export default function CatalogPage(): JSX.Element {
             aria-label="Filter widgets"
             className="w-full sm:w-64"
           />
-          <Button variant="secondary" size="sm" loading={loading} onClick={() => void load()}>
+          <Button variant="secondary" size="sm" loading={loading} onClick={() => void load(true)}>
             Refresh
           </Button>
         </div>

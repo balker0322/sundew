@@ -47,11 +47,11 @@ export default function ExpensesReportPage(): JSX.Element {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (fresh = false) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.dashboard();
+      const data = await api.dashboard({ fresh });
       setEntries(data.entries);
       setLocations(data.locations);
       setBudgets(data.budgets);
@@ -166,7 +166,7 @@ export default function ExpensesReportPage(): JSX.Element {
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <RangeSelector value={range} onChange={setRange} />
-          <Button variant="secondary" size="sm" onClick={() => void load()}>
+          <Button variant="secondary" size="sm" onClick={() => void load(true)}>
             Refresh
           </Button>
         </div>

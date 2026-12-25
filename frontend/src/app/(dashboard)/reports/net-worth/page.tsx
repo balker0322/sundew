@@ -55,11 +55,11 @@ export default function NetWorthReportPage(): JSX.Element {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (fresh = false) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.dashboard();
+      const data = await api.dashboard({ fresh });
       setOverview(data.overview);
       setCashflow(data.cashflow_series.buckets);
       setNetworth(data.networth_series.points);
@@ -157,7 +157,7 @@ export default function NetWorthReportPage(): JSX.Element {
     return (
       <div className="mx-auto max-w-lg space-y-3 py-12">
         <ErrorBanner message={error} />
-        <Button variant="secondary" onClick={() => void load()}>
+        <Button variant="secondary" onClick={() => void load(true)}>
           Try again
         </Button>
       </div>
@@ -220,7 +220,7 @@ export default function NetWorthReportPage(): JSX.Element {
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <RangeSelector value={range} onChange={setRange} />
-          <Button variant="secondary" size="sm" onClick={() => void load()}>
+          <Button variant="secondary" size="sm" onClick={() => void load(true)}>
             Refresh
           </Button>
         </div>

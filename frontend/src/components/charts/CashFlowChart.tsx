@@ -48,9 +48,10 @@ export function CashFlowChart({ buckets }: { buckets: CashFlowBucket[] }): JSX.E
           />
           <Tooltip content={<ChartTooltip />} cursor={{ fill: CHART.grid, fillOpacity: 0.07 }} />
           <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
-          <Bar dataKey="income" name="Income" fill={CHART.income} radius={[4, 4, 0, 0]} maxBarSize={22} />
-          <Bar dataKey="expense" name="Expenses" fill={CHART.expense} radius={[4, 4, 0, 0]} maxBarSize={22} />
+          <Bar isAnimationActive={false} dataKey="income" name="Income" fill={CHART.income} radius={[4, 4, 0, 0]} maxBarSize={22} />
+          <Bar isAnimationActive={false} dataKey="expense" name="Expenses" fill={CHART.expense} radius={[4, 4, 0, 0]} maxBarSize={22} />
           <Line
+            isAnimationActive={false}
             dataKey="net"
             name="Net"
             type="monotone"

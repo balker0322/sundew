@@ -347,24 +347,25 @@ def test_refresh_all_passes_the_users_coingecko_key(
 # --------------------------------------------------------------------------- #
 # Request-scoped memoisation
 # --------------------------------------------------------------------------- #
-def _count_full_list_calls(pb: FakePBClient, counters: dict[str, int]) -> list[tuple[object, object]]:
-    originals: list[tuple[object, object]] = []
+def _count_full_list_calls(pb: FakePBClient, counters: dict[str, int]) -> list[tuple[object, str, object]]:
+    originals: list[tuple[object, str, object]] = []
     for name in ("entries", "journal", "locations", "budgets", "commodities", "prices"):
         collection = pb.collection(name)
-        real = collection.get_full_list
+        for method in ("get_list", "get_full_list"):
+            real = getattr(collection, method)
 
-        def counted(*args, __real=real, __name=name, **kwargs):
-            counters[__name] = counters.get(__name, 0) + 1
-            return __real(*args, **kwargs)
+            def counted(*args, __real=real, __name=name, **kwargs):
+                counters[__name] = counters.get(__name, 0) + 1
+                return __real(*args, **kwargs)
 
-        originals.append((collection, real))
-        collection.get_full_list = counted
+            originals.append((collection, method, real))
+            setattr(collection, method, counted)
     return originals
 
 
-def _restore_full_list(originals: list[tuple[object, object]]) -> None:
-    for collection, real in originals:
-        collection.get_full_list = real
+def _restore_full_list(originals: list[tuple[object, str, object]]) -> None:
+    for collection, method, real in originals:
+        setattr(collection, method, real)
 
 
 def test_repeated_ledger_reads_scan_the_collections_once(

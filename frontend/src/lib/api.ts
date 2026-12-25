@@ -56,6 +56,21 @@ export const API_BASE_URL = (
 
 const TOKEN_KEY = "sundew_token";
 
+// The dashboard/report pages all share one relatively large analytics payload.
+// Cache it briefly in memory so switching between Overview, Expenses, Net
+// Worth and Catalog is instant, while mutations and the Refresh button clear
+// it immediately.
+const DASHBOARD_CACHE_TTL_MS = 30_000;
+let dashboardCache: {
+  token: string | null;
+  at: number;
+  data: AnalyticsDashboard;
+} | null = null;
+
+export function invalidateDashboardCache(): void {
+  dashboardCache = null;
+}
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -72,10 +87,12 @@ export function getStoredToken(): string | null {
 }
 
 export function storeSession(token: string): void {
+  if (window.localStorage.getItem(TOKEN_KEY) !== token) invalidateDashboardCache();
   window.localStorage.setItem(TOKEN_KEY, token);
 }
 
 export function clearSession(): void {
+  invalidateDashboardCache();
   window.localStorage.removeItem(TOKEN_KEY);
 }
 
@@ -90,6 +107,8 @@ async function rawFetch(path: string, init: RequestInit): Promise<Response> {
   const headers = new Headers(init.headers);
   const token = getStoredToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
+  const method = (init.method ?? "GET").toUpperCase();
+  if (method !== "GET" && method !== "HEAD") invalidateDashboardCache();
   const response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers });
 
   if (!response.ok) {
@@ -419,8 +438,20 @@ export const api = {
   overview(): Promise<AnalyticsOverview> {
     return request("/analytics/overview");
   },
-  dashboard(): Promise<AnalyticsDashboard> {
-    return request("/analytics/dashboard");
+  dashboard(options: { fresh?: boolean } = {}): Promise<AnalyticsDashboard> {
+    const token = getStoredToken();
+    if (
+      !options.fresh &&
+      dashboardCache &&
+      dashboardCache.token === token &&
+      Date.now() - dashboardCache.at < DASHBOARD_CACHE_TTL_MS
+    ) {
+      return Promise.resolve(dashboardCache.data);
+    }
+    return request<AnalyticsDashboard>("/analytics/dashboard").then((data) => {
+      dashboardCache = { token, at: Date.now(), data };
+      return data;
+    });
   },
   holdings(): Promise<Holdings> {
     return request("/analytics/holdings");

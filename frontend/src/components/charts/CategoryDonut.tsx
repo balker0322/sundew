@@ -34,6 +34,7 @@ export function CategoryDonut({
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
             <Pie
+              isAnimationActive={false}
               data={series}
               dataKey="value"
               nameKey="name"
