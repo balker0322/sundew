@@ -39,7 +39,7 @@ services:
       - POCKETBASE_URL=http://pocketbase:8090
       - ENVIRONMENT=production
       - CORS_ORIGINS=["http://localhost:${NEXTJS_PORT:-34349}","http://localhost:${NGINX_PORT:-41302}"]
-      # Required at runtime only for personal-access-token API keys.
+      # Required at runtime for personal-access-token API keys and MCP endpoints.
       - PB_SUPERUSER_EMAIL=${PB_SUPERUSER_EMAIL:-}
       - PB_SUPERUSER_PASSWORD=${PB_SUPERUSER_PASSWORD:-}
     depends_on:

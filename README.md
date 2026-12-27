@@ -475,9 +475,10 @@ Server prerequisites:
    configure the optional `PB_SUPERUSER_EMAIL` / `PB_SUPERUSER_PASSWORD`
    repository secrets, that superuser is used; otherwise the workflow creates
    or rotates a dedicated `automation@sundew.local` superuser with an
-   ephemeral random password (never printed) and runs
-   `scripts/bootstrap_pb.py` with it. On an already-running server, the new
-   collections are created on the next deploy.
+   ephemeral random password (never printed). The workflow passes the same
+   credentials to both `scripts/bootstrap_pb.py` and the `fastapi` container,
+   so API-key and MCP slug validation work without a server-side `.env`. On an
+   already-running server, the new collections are created on the next deploy.
 
    To create the first human superuser for the PocketBase admin UI, run once:
 

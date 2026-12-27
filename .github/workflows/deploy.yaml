@@ -50,6 +50,32 @@ jobs:
           fi
           df -h / 2>/dev/null || true
 
+      - name: Prepare PocketBase superuser credentials
+        shell: bash
+        env:
+          STORED_PB_SUPERUSER_EMAIL: ${{ secrets.PB_SUPERUSER_EMAIL }}
+          STORED_PB_SUPERUSER_PASSWORD: ${{ secrets.PB_SUPERUSER_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${STORED_PB_SUPERUSER_EMAIL:-}" ] && [ -n "${STORED_PB_SUPERUSER_PASSWORD:-}" ]; then
+            email="$STORED_PB_SUPERUSER_EMAIL"
+            password="$STORED_PB_SUPERUSER_PASSWORD"
+            generated=0
+          else
+            # No stored superuser secrets: create/rotate a dedicated automation
+            # superuser with an ephemeral random password (never printed). It is
+            # shared with the gateway so API-key and MCP slug validation work.
+            email="automation@sundew.local"
+            password="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+            generated=1
+          fi
+          echo "::add-mask::$password"
+          {
+            echo "PB_SUPERUSER_EMAIL=$email"
+            echo "PB_SUPERUSER_PASSWORD=$password"
+            echo "PB_SUPERUSER_GENERATED=$generated"
+          } >> "$GITHUB_ENV"
+
       - name: Build and start containers
         shell: bash
         run: |
@@ -58,12 +84,28 @@ jobs:
           # exhaust memory on the small self-hosted VM and kill the runner.
           docker compose build fastapi
           docker compose build nextjs
+          # PB_SUPERUSER_* from the previous step are injected into fastapi by
+          # docker-compose.yml, so API keys and MCP endpoints can authenticate.
           docker compose up -d --remove-orphans
           # nginx's config is a bind-mounted file, so compose keeps the old
           # container running even when default.conf changes. Restart it so
           # every deployment loads the current config.
           docker compose restart nginx
           docker compose ps
+
+      - name: Sync PocketBase schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${PB_SUPERUSER_GENERATED:-0}" = "1" ]; then
+            docker compose exec -T pocketbase \
+              /usr/local/bin/pocketbase superuser upsert \
+              "$PB_SUPERUSER_EMAIL" "$PB_SUPERUSER_PASSWORD" --dir=/pb_data
+          fi
+          docker compose exec -T \
+            -e PB_SUPERUSER_EMAIL="$PB_SUPERUSER_EMAIL" \
+            -e PB_SUPERUSER_PASSWORD="$PB_SUPERUSER_PASSWORD" \
+            fastapi python scripts/bootstrap_pb.py
 
       - name: Clean up build artifacts
         if: always()
@@ -76,25 +118,3 @@ jobs:
           docker image prune -af || true
           docker container prune -f || true
           df -h / 2>/dev/null || true
-
-      - name: Sync PocketBase schema
-        shell: bash
-        env:
-          PB_SUPERUSER_EMAIL: ${{ secrets.PB_SUPERUSER_EMAIL }}
-          PB_SUPERUSER_PASSWORD: ${{ secrets.PB_SUPERUSER_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [ -z "${PB_SUPERUSER_EMAIL:-}" ] || [ -z "${PB_SUPERUSER_PASSWORD:-}" ]; then
-            # No stored superuser secrets: create/rotate a dedicated automation
-            # superuser with an ephemeral random password (never printed) so
-            # the schema can still be created and kept in sync on every deploy.
-            PB_SUPERUSER_EMAIL="automation@sundew.local"
-            PB_SUPERUSER_PASSWORD="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-            docker compose exec -T pocketbase \
-              /usr/local/bin/pocketbase superuser upsert \
-              "$PB_SUPERUSER_EMAIL" "$PB_SUPERUSER_PASSWORD" --dir=/pb_data
-          fi
-          docker compose exec -T \
-            -e PB_SUPERUSER_EMAIL="$PB_SUPERUSER_EMAIL" \
-            -e PB_SUPERUSER_PASSWORD="$PB_SUPERUSER_PASSWORD" \
-            fastapi python scripts/bootstrap_pb.py
